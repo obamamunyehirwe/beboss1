@@ -617,6 +617,42 @@ pub fn qnx_build_ipc_client(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+pub fn qnx_build_pos_resource_manager(
+    app: tauri::AppHandle,
+    install_root: Option<String>,
+    target_arch: String,
+) -> Result<QnxOperationResult, String> {
+    let status = required_status(&app, install_root)?;
+    compile_artifact(
+        &app,
+        &status,
+        &target_arch,
+        "beboss-qnx-pos-resmgr.c",
+        POS_RESMGR_SOURCE,
+        "beboss-qnx-pos-resmgr",
+        "BeBoss QNX POS resource manager",
+    )
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn qnx_build_pos_resource_manager_test(
+    app: tauri::AppHandle,
+    install_root: Option<String>,
+    target_arch: String,
+) -> Result<QnxOperationResult, String> {
+    let status = required_status(&app, install_root)?;
+    compile_artifact(
+        &app,
+        &status,
+        &target_arch,
+        "beboss-qnx-pos-resmgr-test.c",
+        POS_RESMGR_TEST_SOURCE,
+        "beboss-qnx-pos-resmgr-test",
+        "BeBoss QNX POS resource-manager test client",
+    )
+}
+
+#[tauri::command(rename_all = "camelCase")]
 pub fn qnx_build_ifs(
     app: tauri::AppHandle,
     install_root: Option<String>,
