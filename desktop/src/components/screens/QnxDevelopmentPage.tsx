@@ -123,7 +123,7 @@ export function QnxDevelopmentPage() {
         installRoot: installRoot.trim() || null,
         architecture: effectiveTargetArch
       });
-      const match = next.stdout.match(/\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b/);
+      const match = next.stdout.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/);
       if (!match) throw new Error("QNX did not return a guest IPv4 address.");
       setEscposRoute((current) => ({ ...current, targetIp: match[0] }));
       setResult(next);
