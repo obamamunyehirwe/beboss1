@@ -1,6 +1,6 @@
 import type React from "react";
 import { useEffect, useState } from "react";
-import { AlertTriangle, Archive, Check, Clipboard, Download, FileCheck2, Save, Share2, Upload } from "lucide-react";
+import { AlertTriangle, Archive, Check, Clipboard, CloudDownload, Database, Download, FileCheck2, Save, Share2, ShieldCheck, Upload } from "lucide-react";
 import { errorText, rows, s } from "../../lib/format";
 import { mergeSnapshots } from "../../lib/snapshot-merge";
 import {
@@ -17,7 +17,7 @@ import {
   type ShareRecordCounts
 } from "../../lib/data-share";
 import type { CloudState, CommitSnapshot, Snapshot } from "../../lib/types";
-import { PageHeading } from "../ui";
+import { PageHeading, StatCard, StatusPill } from "../ui";
 
 const PORTABLE_PREFIX = "BBPORTABLE1:";
 const PORTABLE_KDF_ITERATIONS = 310_000;

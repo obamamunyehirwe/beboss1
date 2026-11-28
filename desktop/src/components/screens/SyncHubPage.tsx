@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, Clock3, CloudDownload, CloudUpload, Databa
 import { dateTime, n, s } from "../../lib/format";
 import type { CloudState, Snapshot } from "../../lib/types";
 import { formatSyncAge, summarizeDeviceFleet } from "../../lib/sync-operations";
-import { PageHeading, StatCard } from "../ui";
+import { PageHeading, StatCard, StatusPill } from "../ui";
 
 type Pending = { id: string; payload: any; hlc: number; expectedUpdatedAt: number; queued?: boolean };
 type LanImportCandidate = {
