@@ -184,6 +184,111 @@ fn output_text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).trim().to_string()
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|error| format!("Could not read {}: {error}", path.display()))?;
+    Ok(sha256_hex(&bytes))
+}
+
+fn write_sha256_sidecar(path: &Path, digest: &str) -> Result<(), String> {
+    let file_name = path.file_name().and_then(|value| value.to_str())
+        .ok_or("The generated QNX artifact has an invalid filename.")?;
+    let sidecar = path.with_file_name(format!("{file_name}.sha256"));
+    fs::write(sidecar, format!("{digest}  {file_name}\n")).map_err(|error| error.to_string())
+}
+
+fn verify_sha256_sidecar(path: &Path) -> Result<(String, u64), String> {
+    let metadata = fs::metadata(path)
+        .map_err(|error| format!("Required QNX binary is missing: {} ({error})", path.display()))?;
+    if !metadata.is_file() || metadata.len() == 0 {
+        return Err(format!("QNX binary is empty or not a regular file: {}", path.display()));
+    }
+    let file_name = path.file_name().and_then(|value| value.to_str())
+        .ok_or("The generated QNX artifact has an invalid filename.")?;
+    let actual = sha256_file(path)?;
+    let sidecar = path.with_file_name(format!("{file_name}.sha256"));
+    let recorded = fs::read_to_string(&sidecar)
+        .map_err(|error| format!("The recorded SHA-256 file is missing for {}: {error}", path.display()))?;
+    let recorded_hash = recorded.split_whitespace().next().unwrap_or_default();
+    if recorded_hash != actual {
+        return Err(format!(
+            "SHA-256 verification failed for {}. Rebuild the artifact before staging it.",
+            path.display()
+        ));
+    }
+    Ok((actual, metadata.len()))
+}
+
+fn target_variant(target_arch: &str) -> Result<&'static str, String> {
+    match target_arch {
+        "x86_64" => Ok("gcc_ntox86_64"),
+        "aarch64le" => Ok("gcc_ntoaarch64le"),
+        _ => Err("Choose x86_64 or aarch64le as the QNX target architecture.".into()),
+    }
+}
+
+fn compile_artifact(
+    app: &tauri::AppHandle,
+    status: &QnxToolchainStatus,
+    target_arch: &str,
+    source_file_name: &str,
+    source_text: &str,
+    output_file_name: &str,
+    description: &str,
+) -> Result<QnxOperationResult, String> {
+    let variant = target_variant(target_arch)?;
+    if !status.qcc_variants.iter().any(|available| available == variant) {
+        return Err(format!("The installed qcc toolchain did not pass compile/link verification for {variant}."));
+    }
+    let qcc = PathBuf::from(status.qcc_path.as_deref().ok_or("qcc is unavailable.")?);
+    let (host, target) = status_paths(status);
+    let build_directory = application_data_directory(app)?
+        .join("qnx-workbench")
+        .join("edge-agent");
+    fs::create_dir_all(&build_directory).map_err(|error| error.to_string())?;
+    fs::write(build_directory.join("protocol.h"), EDGE_PROTOCOL_HEADER)
+        .map_err(|error| error.to_string())?;
+
+    let source = build_directory.join(source_file_name);
+    let output = build_directory.join(format!("{output_file_name}-{target_arch}"));
+    fs::write(&source, source_text).map_err(|error| error.to_string())?;
+
+    let args = vec![
+        format!("-V{variant}"),
+        "-Wall".into(), "-Wextra".into(), "-O2".into(),
+        source.display().to_string(),
+        "-o".into(), output.display().to_string(),
+    ];
+    let (stdout, stderr) = run_checked(&qcc, &host, &target, &args, Some(&build_directory))?;
+    let (sha256, _) = verify_nonempty_output(&output)?;
+    write_sha256_sidecar(&output, &sha256)?;
+
+    Ok(QnxOperationResult {
+        success: true,
+        message: format!("Compiled {description} for {target_arch}."),
+        command: format!("qcc -V{variant} -Wall -Wextra -O2 <source> -o <binary>"),
+        output_path: Some(output.display().to_string()),
+        sha256: Some(sha256),
+        process_id: None,
+        stdout,
+        stderr,
+        manifest_json: None,
+    })
+}
+
+fn verify_nonempty_output(path: &Path) -> Result<(String, u64), String> {
+    let metadata = fs::metadata(path)
+        .map_err(|error| format!("qcc reported success but the output binary could not be read: {error}"))?;
+    if !metadata.is_file() || metadata.len() == 0 {
+        return Err("The QNX compiler did not produce a non-empty output file.".into());
+    }
+    Ok((sha256_file(path)?, metadata.len()))
+}
+
 fn known_variants(qcc_output: &str) -> Vec<String> {
     ["gcc_ntox86_64", "gcc_ntoaarch64le"]
         .into_iter()
