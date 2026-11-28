@@ -93,7 +93,7 @@ export function StatCard({
           </span>
         ) : null}
       </div>
-      <p className="mt-2 font-display text-2xl font-bold">{value}</p>
+      <p className="mt-2 font-display text-xl font-bold">{value}</p>
       {sub ? <p className="mt-1 text-xs text-muted-foreground">{typeof sub === "string" ? a(sub) : sub}</p> : null}
     </div>
   );

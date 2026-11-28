@@ -1714,7 +1714,7 @@ a:hover .brand-mark {
 }
 .admin-heading h1 {
   color:var(--foreground);
-  font:780 clamp(25px,3vw,35px)/1.08 var(--font-display);
+  font:780 clamp(22px,2.4vw,30px)/1.12 var(--font-display);
   letter-spacing:-.05em;
 }
 .admin-heading p { max-width:70ch;line-height:1.65; }
