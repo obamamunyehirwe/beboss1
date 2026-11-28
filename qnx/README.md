@@ -1,100 +1,256 @@
-# BeBoss QNX Development Center
+# Building a Deterministic Retail Edge Agent on QNX 8.0 with the BeBoss Workbench
 
-BeBoss Desktop includes a host-side workbench for QNX SDP 8.0 development. It does not claim that the retail desktop, Android, or web clients run directly on QNX.
+**A reproducible developer-tooling codelab for QNX SDP 8.0, Neutrino IPC, a QNX resource manager, and a QEMU guest.**
 
-## Capabilities
+BeBoss is a retail operating system with Android, web, and desktop clients. Its desktop application also contains a **host-based QNX Development Center**. The retail application itself is not claimed to run natively on QNX. This tutorial demonstrates how the desktop workbench builds native QNX programs, stages them into a QEMU image, and routes a test ESC/POS receipt into the guest through TCP and native Neutrino message passing.
 
-- Detects QNX_BASE, QNX_HOST, QNX_TARGET, QNX SDP target headers, compiler variants, qcc, q++, mkifs and mkqnximage.
-- Runs a compile-and-link smoke test with each reported qcc target variant, including the QNX target headers, before marking that architecture as available.
-- Cross-compiles a native Neutrino edge agent for x86-64 or AArch64 with qcc.
-- Calculates SHA-256 for the generated target executable and IFS output.
-- Builds a user-supplied QNX IFS buildfile with mkifs without overwriting existing output.
-- Uses mkqnximage to prepare, launch and stop a QEMU target when the official QNX reference image package is installed.
+## What you will build
 
-The edge agent registers the beboss-edge-gateway service and processes health/echo requests with QNX Neutrino name_attach, MsgReceive and MsgReply. It handles disconnect pulses and uses an application message type outside the reserved QNX I/O message range. The companion IPC client uses name_open and MsgSend to run health and echo request/reply checks. These are native IPC/toolchain demonstrations, not a production point-of-sale client or a complete retail system port.
+The sample is split into independent processes so each QNX primitive has a clear responsibility:
 
-## Host requirements
+| Process | QNX technology | Responsibility |
+|---|---|---|
+| \`beboss-qnx-edge-agent\` | \`name_attach\`, \`MsgReceive\`, \`MsgReply\`, pulses, timer | Named IPC endpoint, health/echo/receipt messages, heartbeat watchdog |
+| \`beboss-qnx-ipc-client\` | \`name_open\`, \`MsgSend\`, \`MsgSendPulse\` | Health and echo checks plus non-blocking heartbeat pulses |
+| \`beboss-qnx-pos-resmgr\` | \`resmgr_attach\`, \`read\`, \`write\`, \`resmgr_msgget\`, \`resmgr_msgwrite\` | POSIX device interface at \`/dev/beboss/pos0\` backed by Neutrino IPC |
+| \`beboss-qnx-pos-resmgr-test\` | POSIX \`open/write/read\` | Writes a diagnostic-only ESC/POS test receipt and reads its acknowledgement |
+| \`beboss-qnx-tcp-pos-bridge\` | TCP sockets and \`name_open/MsgSend\` | Receives a bounded host receipt frame and forwards it to the Neutrino edge agent |
 
-Use a supported 64-bit x86 Windows or Linux development host with QNX SDP 8.0 installed and licensed. QNX SDP 8.0 is not supported as a macOS or ARM-host development environment. Check the release notes for the precise maintenance-release host operating-system support.
+The host-side BeBoss desktop sends the existing receipt encoder's exact ESC/POS bytes to the QNX TCP bridge when the route is explicitly enabled. The guest bridge accepts private/link-local IPv4 peers only, limits a receipt frame to 16 KiB, and requires an accepted acknowledgement from the Neutrino agent before the desktop reports successful QNX delivery. With the route disabled, the existing host printer queue remains the default.
 
-**QEMU host restriction:** the QNX SDP 8.0 quick-start QEMU reference-image workflow is supported on an x86-64 Ubuntu 22.04 or Ubuntu 24.04 host. On other supported QNX development hosts, SDK detection, qcc cross-compilation and mkifs workflows can still be used, but the BeBoss QEMU controls remain disabled.
+## Prerequisites
 
-The QEMU workflow requires the QNX SDP 8.0 quick-start/reference-image package installed from QNX Software Center and unpacked into:
+### QNX development host
 
-    <QNX_BASE>/images/qemu/qemu
+- A 64-bit x86 development host supported by your installed QNX SDP 8.0 maintenance release.
+- A licensed QNX SDP 8.0 installation with the matching target packages.
+- A working QNX \`qcc\`, target headers, \`mkifs\`, and \`mkqnximage\` installation.
+- BeBoss Desktop with the QNX Development Center integrated.
 
-From an Ubuntu terminal, unpack the installed package with:
+### QEMU host
 
-    cd "$QNX_BASE/images/qemu"
-    ./unpack_qemu_image.sh
+QNX SDP 8.0's documented \`mkqnximage\` QEMU configuration uses an Ubuntu host and supports x86-64 and AArch64 QNX guests. This workbench enables its QEMU controls only on x86-64 Ubuntu 22.04 or 24.04. SDK probing, qcc cross-compilation, and the separate mkifs command remain host-tool workflows on other supported QNX SDP hosts.
 
-The workbench treats a non-empty unpacked image directory as a preliminary package-presence check; it does not claim the image is bootable. The actual `mkqnximage --build` command must complete successfully, and a QEMU boot must be confirmed in the guest window or serial console.
+The QEMU reference-image package must be installed with QNX Software Center and unpacked according to the package's QNX instructions. The BeBoss workbench keeps each generated image under the current user's application-data folder:
 
-## Environment
+\`\`\`text
+qnx-workbench/
+  edge-agent/
+    beboss-qnx-edge-agent-x86_64
+    beboss-qnx-edge-agent-x86_64.sha256
+    beboss-qnx-ipc-client-x86_64
+    ...
+  qemu/
+    x86_64/
+      local/
+        snippets/
+        beboss-edge/
+      output/
+    aarch64le/
+      local/
+      output/
+\`\`\`
 
-On Linux, source the SDK environment before launching BeBoss Desktop or building from a terminal:
+Each architecture has a separate \`mkqnximage\` working directory because the utility operates on the image in its current directory.
 
-    source "$QNX_BASE/qnxsdp-env.sh"
+## Five-minute build path
 
-On Windows, run qnxsdp-env.bat from the QNX SDP installation base directory before starting BeBoss Desktop.
+### 1. Configure the QNX SDK
 
-The expected QNX 8 target tree is:
+On Linux, source the QNX environment before starting BeBoss Desktop:
 
-    <QNX_BASE>/target/qnx8
+\`\`\`bash
+source "$QNX_BASE/qnxsdp-env.sh"
+\`\`\`
 
-## Build and run in BeBoss Desktop
+On Windows, run \`qnxsdp-env.bat\` from the QNX Software Center installation base before starting BeBoss Desktop. QEMU image management is not enabled on Windows by this workbench.
 
-1. Open Administration, then QNX Development Center.
-2. Enter the QNX SDP installation directory, or set QNX_BASE before starting BeBoss Desktop.
-3. Select Refresh status. The workbench probes qcc, q++, mkifs, mkqnximage and target headers, then compiles and links a minimal QNX test program for each reported architecture. Only variants that pass this check are shown as verified and enabled for building.
-4. Select x86_64 or aarch64le, then choose Build edge agent and Build IPC client. The generated target binaries and SHA-256 digests appear in the evidence panel.
-5. To create a custom image, enter a valid QNX board-specific .build file and a new output path, then choose Build IFS.
-6. Install and unpack the QNX QEMU quick-start image package. Choose Prepare image, then Launch QEMU. Choose Stop QEMU to request shutdown.
+### 2. Detect and verify the toolchain
 
-The workbench saves the sample C source and built binary in the per-user BeBoss application-data directory under qnx-workbench/edge-agent.
+Open:
 
-## Run the IPC smoke test on the QNX target
+**BeBoss Desktop → Administration → QNX Development Center**
 
-After copying both built binaries to the same running QNX 8.0 target (QEMU or supported hardware), start the service first and then execute the client:
+Enter the QNX SDP installation root (or leave it blank to use the inherited environment), then select **Refresh status**.
 
-    ./beboss-qnx-edge-agent-x86_64 &
-    ./beboss-qnx-ipc-client-x86_64
+The backend resolves \`QNX_BASE\`, \`QNX_HOST\`, and \`QNX_TARGET\`, locates \`qcc\`, \`q++\`, \`mkifs\`, and \`mkqnximage\`, and asks \`qcc\` to report the target variants. It then compiles and links a temporary test program that includes \`<sys/neutrino.h>\` for each reported variant. An architecture is enabled only if that compile-and-link check succeeds.
 
-Use the matching aarch64le binary names for an AArch64 target. A successful client run prints PASS for both the health response and the echo response, followed by a final message confirming the BeBoss QNX message-passing smoke test. The server handles QNX connection messages and disconnect pulses; the application message type is kept outside the reserved QNX I/O message range.
+Supported targets in this workbench:
 
+- \`gcc_ntox86_64\` — QNX x86-64
+- \`gcc_ntoaarch64le\` — QNX AArch64 little-endian
 
-## Command-line equivalents
+A detected executable is not treated as a verified compiler. A missing license, missing target package, broken SDK environment, or failed target link check appears in the readiness diagnostics.
 
-After sourcing the SDP environment, cross-compile for QNX x86-64:
+### 3. Build all five native QNX programs
 
-    qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 qnx/edge-agent/main.c -o beboss-qnx-edge-agent-x86_64
+Select a verified target architecture and build each artifact:
 
-Cross-compile for QNX AArch64:
+1. **Build edge agent**
+2. **Build IPC client**
+3. **Build POS resource manager**
+4. **Build POS test client**
+5. **Build TCP POS bridge**
 
-    qcc -Vgcc_ntoaarch64le -Wall -Wextra -O2 qnx/edge-agent/main.c -o beboss-qnx-edge-agent-aarch64le
+The backend compiles the checked-in C source with the actual QNX \`qcc\` command. The shared protocol header is copied beside the source so the C programs use the same message layout and operation codes.
 
-Inspect compiler variants:
+Every generated executable is checked for a non-empty output and receives a SHA-256 sidecar file. The workbench shows the compiler command, output path, build output, and hash.
 
-    qcc -V
+Equivalent command-line examples, after sourcing the QNX environment:
 
-Build a custom OS image using a valid target-specific buildfile:
+\`\`\`bash
+qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -I qnx/edge-agent qnx/edge-agent/main.c -o beboss-qnx-edge-agent-x86_64
+qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -I qnx/edge-agent qnx/edge-agent/client.c -o beboss-qnx-ipc-client-x86_64
+qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -I qnx/edge-agent qnx/edge-agent/pos_resmgr.c -o beboss-qnx-pos-resmgr-x86_64
+qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -I qnx/edge-agent qnx/edge-agent/pos_resmgr_test.c -o beboss-qnx-pos-resmgr-test-x86_64
+qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -I qnx/edge-agent qnx/edge-agent/tcp_bridge.c -o beboss-qnx-tcp-pos-bridge-x86_64
+\`\`\`
 
-    mkifs -v path/to/board.build path/to/source-directory path/to/new-image.ifs
+Use \`gcc_ntoaarch64le\` and \`-aarch64le\` output suffixes for AArch64.
 
-From an x86-64 Ubuntu 22.04 or 24.04 host, unpack the quick-start package and run the commands from the nested image directory:
+### 4. Stage the binaries into the QEMU image
 
-    cd "$QNX_BASE/images/qemu"
-    ./unpack_qemu_image.sh
-    cd "$QNX_BASE/images/qemu/qemu"
-    mkqnximage --type=qemu --arch=x86_64 --build
-    mkqnximage --run
-    mkqnximage --stop
+Select **Stage verified binaries**.
 
-## Reviewer evidence and limitations
+The workbench:
 
-- qnx/edge-agent/main.c — Neutrino message-passing service source.
-- qnx/edge-agent/client.c — name_open/MsgSend IPC smoke-test client source.
-- desktop/src-tauri/src/qnx.rs — real SDK detection, qcc compilation, mkifs image build and QEMU lifecycle commands.
-- desktop/src/components/screens/QnxDevelopmentPage.tsx — interactive desktop workbench.
+- Verifies each binary against its SHA-256 sidecar.
+- Copies all five binaries into the architecture-specific \`local/beboss-edge\` staging folder.
+- Re-hashes each copied binary and rejects any mismatch.
+- Writes a JSON manifest containing target architecture, binary names, target paths, sizes, and SHA-256 hashes.
+- Writes a manifest SHA-256 sidecar.
+- Generates \`local/snippets/ifs_files.beboss\` using absolute, canonical host paths and executable permissions.
+- Generates \`local/snippets/post_start.beboss\` to start the edge agent, POS resource manager, and TCP bridge, then run both smoke-test clients.
 
-The qcc status probe validates each listed compiler variant by compiling and linking a temporary test program. The actual BeBoss edge-agent/client builds and IFS generation still require a licensed QNX SDP 8.0 installation, matching target packages and a supported development host. Starting `mkqnximage --run` only confirms that the launch command was handed off; confirm the guest boot independently in the QEMU window or serial console. The repository alone cannot establish that the SDK, license or reference image is installed on a user's computer. BeBoss retail desktop itself remains a Windows/macOS/Linux Tauri product; this integration provides host-based QNX 8.0 development support.
+The image-build command refuses to proceed if the manifest is missing, belongs to another architecture, has been modified, has an incorrect artifact count, or if any staged binary no longer matches its recorded hash.
+
+### 5. Build and boot the QNX guest
+
+Select **Prepare QEMU image**. The backend invokes the installed QNX utility from the selected per-architecture working directory:
+
+\`\`\`bash
+mkqnximage --type=qemu --arch=x86_64 --build
+\`\`\`
+
+After the build succeeds, select **Launch headless QEMU**. The backend invokes:
+
+\`\`\`bash
+mkqnximage --run=-h
+\`\`\`
+
+QNX documents that headless QEMU console output is redirected to:
+
+\`\`\`text
+output/qemu.out
+\`\`\`
+
+The BeBoss desktop polls that file and displays new guest output in the embedded **QNX serial console** panel. A successful launch command is not considered proof of a successful guest boot. Look for the actual guest startup and PASS lines.
+
+To stop the image:
+
+\`\`\`bash
+mkqnximage --stop
+\`\`\`
+
+### 6. Verify Neutrino IPC and heartbeat watchdog output
+
+The QEMU post-start script launches the edge agent first. The agent registers the named endpoint:
+
+\`\`\`text
+beboss/edge_agent
+\`\`\`
+
+The IPC client uses \`name_open\` and synchronous \`MsgSend\` requests for health and echo. It also sends five non-blocking \`MsgSendPulse\` heartbeat messages. A \`CLOCK_MONOTONIC\` periodic timer delivers watchdog pulses to the agent. If a client heartbeat becomes stale, the agent prints a watchdog timeout; the next heartbeat prints a recovery line.
+
+Expected console markers include:
+
+\`\`\`text
+READY service=beboss/edge_agent ...
+HEARTBEAT received=...
+PASS ipc opcode=...
+PASS heartbeat_pulse sequence=...
+PASS BeBoss QNX IPC and heartbeat smoke test completed.
+\`\`\`
+
+These are expected output formats defined by the sample programs. They become runtime evidence only after you run the binaries on the configured QNX guest.
+
+### 7. Verify the QNX POS resource manager
+
+The guest POS resource manager registers:
+
+\`\`\`text
+/dev/beboss/pos0
+\`\`\`
+
+A process can use standard POSIX operations:
+
+\`\`\`c
+int fd = open("/dev/beboss/pos0", O_RDWR);
+write(fd, escpos_bytes, escpos_length);
+lseek(fd, 0, SEEK_SET);
+read(fd, status_buffer, sizeof(status_buffer));
+close(fd);
+\`\`\`
+
+The resource manager validates the incoming write, obtains the payload with \`resmgr_msgget\`, sends the receipt operation to the edge-agent via \`MsgSend\`, and returns the latest JSON acknowledgement through \`read\` using \`resmgr_msgwrite\`.
+
+The bundled test client prints a clearly marked **TEST ONLY — NO SALE** ESC/POS sample. It does not insert a sale into the BeBoss database or print an actual customer receipt.
+
+Expected guest output includes:
+
+\`\`\`text
+READY resource_manager=/dev/beboss/pos0 ipc=beboss/edge_agent
+POS_RECEIPT_ACCEPTED sequence=... bytes=... checksum=...
+POS_RES MGR write=accepted sequence=... bytes=...
+PASS BeBoss QNX POS resource-manager test completed (diagnostic only; no sale recorded).
+\`\`\`
+
+### 8. Route BeBoss ESC/POS receipts to the QNX guest
+
+After the QEMU image has booted, select **Detect guest IP**. The workbench calls \`mkqnximage --getip\`, which waits until the image is running and reports its address.
+
+In **Route ESC/POS receipts to QNX**:
+
+1. Confirm the detected QEMU guest IP.
+2. Keep the configured port at **8799**.
+3. Enable **QNX receipt routing** and save the setting.
+4. Trigger a BeBoss thermal receipt from the existing POS receipt preview.
+
+The existing BeBoss Rust command \`print_escpos_thermal\` still generates and preserves the normal encoded ESC/POS bytes. When QNX routing is enabled, it sends those exact bytes to the guest's private-network TCP bridge using a 4-byte network-order length prefix followed by the receipt payload. The bridge limits payloads to 16 KiB, accepts private/link-local IPv4 peers only, and forwards the payload to the Neutrino agent with \`MsgSend\`. The desktop requires a valid JSON acknowledgement with \`accepted: true\` before reporting the QNX route as successful.
+
+When routing is disabled, BeBoss continues to submit receipts to the existing host operating-system printer queue.
+
+**This is a development/demo bridge, not a production payment or printer security boundary.** Use it only on a trusted, isolated test network. The QNX quick-start VM is intentionally a development image with demo credentials and a root console; do not expose it to an untrusted network or use it as a production retail endpoint.
+
+## Source map for reviewers
+
+| File | What to inspect |
+|---|---|
+| \`desktop/src/components/screens/QnxDevelopmentPage.tsx\` | SDK status, target selection, build actions, staging workflow, embedded headless console, guest IP and receipt-route UI |
+| \`desktop/src-tauri/src/qnx.rs\` | SDK/compiler checks, qcc build commands, artifact hashes, staged manifest verification, mkqnximage integration, QEMU log polling, route configuration and host TCP receipt delivery |
+| \`desktop/src-tauri/src/main.rs\` | Tauri command registration and the existing ESC/POS print path that now conditionally routes to QNX |
+| \`qnx/edge-agent/protocol.h\` | Shared versioned IPC protocol and bounded payloads |
+| \`qnx/edge-agent/main.c\` | Named channel, Neutrino receive/reply, health/echo/receipt processing, pulse heartbeat and monotonic watchdog |
+| \`qnx/edge-agent/client.c\` | Synchronous IPC checks and non-blocking heartbeat pulses |
+| \`qnx/edge-agent/pos_resmgr.c\` | POSIX resource manager at \`/dev/beboss/pos0\` |
+| \`qnx/edge-agent/pos_resmgr_test.c\` | Diagnostic POSIX open/write/read client |
+| \`qnx/edge-agent/tcp_bridge.c\` | Private-network TCP receipt ingress that forwards to Neutrino IPC |
+
+## Troubleshooting
+
+- **SDK detected but no verified target:** check the QNX license, target package selection, \`QNX_TARGET\`, and qcc compiler diagnostics in the workbench.
+- **QEMU actions unavailable:** use x86-64 Ubuntu 22.04 or 24.04 and make sure the QNX \`mkqnximage\` utility is installed.
+- **Staging fails:** build all five artifacts again. A modified executable, missing sidecar, wrong architecture, or outdated manifest prevents staging.
+- **IFS build fails:** inspect the command output and files under \`output/build\`. Check that the staged binary paths are accessible to the QNX host tools.
+- **No guest log:** confirm the QEMU build completed and that \`output/qemu.out\` exists. Headless mode redirects console output to that file.
+- **Guest IP not detected:** \`mkqnximage --getip\` requires the guest to be running and its network to be ready. Check the guest console and network configuration.
+- **Receipt routing fails:** confirm the guest started \`beboss-qnx-tcp-pos-bridge\`, the IP is reachable from the host, TCP port 8799 is allowed on the test network, and the edge agent printed its READY line.
+- **POS device cannot open:** confirm the resource manager printed its READY line and successfully registered \`/dev/beboss/pos0\`.
+
+## Validation status and honest limits
+
+The repository contains the host-side workbench, native QNX C sources, qcc command integration, QEMU staging/boot scripts, receipt routing code, and this reviewer tutorial. These source files and workflows can be inspected from GitHub.
+
+A licensed QNX SDP 8.0 installation is required to verify the actual compiler output. The complete end-to-end runtime proof still requires a real run of all five qcc builds, the QEMU IFS build, guest boot, IPC/heartbeat test, resource-manager test, and a routed ESC/POS delivery. Do not describe those runtime tests as passed until their console output has been captured.
+
+The QNX QEMU quick-start image is intentionally intended for development and demonstration. It includes insecure defaults such as a root console and demo account passwords; do not treat it as a hardened production image.
