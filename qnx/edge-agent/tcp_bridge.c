@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <netinet/in.h>
 #include <stdint.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -127,6 +128,7 @@ int main(void)
     int reuse = 1;
     uint32_t sequence = 1000u;
 
+    (void)signal(SIGPIPE, SIG_IGN);
     edge_connection = name_open(BEBOSS_QNX_SERVICE_NAME, 0);
     if (edge_connection == -1) {
         perror("BeBoss POS bridge: name_open edge agent");
