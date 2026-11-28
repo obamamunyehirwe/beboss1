@@ -1,8 +1,21 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import * as Keychain from 'react-native-keychain';
 import { getCloudRestConfiguration } from './cloud';
+import { getVerifiedGatewaySettlementNote, type AdminTeamRole } from '../core/admin';
 
 export type AdminRow = Record<string, any>;
+export type AdminTeamMember = {
+  userId: string;
+  email: string;
+  role: string;
+  roleKey: string;
+  permissions: string[];
+  active: boolean;
+  expiresAt: number | string | null;
+  since: number | string;
+  lastSignIn: string | null;
+};
+
 export type AdminDashboard = {
   paymentRequests: AdminRow[];
   shops: AdminRow[];
@@ -173,13 +186,9 @@ async function audit(api: SupabaseClient, email: string, action: string, target:
 
 export async function approvePaymentAndIssueBB3(request: AdminRow, verificationNote: string): Promise<string> {
   const { api, email, name } = await requireMasterAdmin();
-  const note = verificationNote.trim();
-  const isGatewayVerified = Number(request.gateway_verified_at || 0) > 0 &&
-    String(request.gateway_currency || '').toUpperCase() === 'RWF' &&
-    Number(request.gateway_amount_rwf) === Number(request.amount_rwf) &&
-    !!String(request.gateway_reference || '').trim() &&
-    !!String(request.gateway_transaction_id || '').trim();
-  if (!isGatewayVerified && note.length < 5) {
+  const gatewayNote = getVerifiedGatewaySettlementNote(request);
+  const note = gatewayNote || verificationNote.trim();
+  if (!gatewayNote && note.length < 5) {
     throw new Error('Enter the provider-portal verification reference and note (at least 5 characters) before issuing BB3.');
   }
   if (['APPROVED', 'REDEEMED'].includes(String(request.status))) {
@@ -314,6 +323,71 @@ export async function approvePaymentAndIssueBB3(request: AdminRow, verificationN
   }
   await audit(api, email, 'APPROVE_PAYMENT', String(request.owner_username || ''), 'Verified payment ' + request.id + ' (' + amount + ' RWF); payment-linked BB3 issued and licence extended.');
   return codeToUse;
+}
+
+export type BatchApprovalSummary = {
+  approvedCount: number;
+  failedCount: number;
+  skippedCount: number;
+};
+
+/** Bulk approval is restricted to complete webhook-verified settlements. */
+export async function approvePendingVerifiedMasterPayments(requests: AdminRow[]): Promise<BatchApprovalSummary> {
+  const pending = requests.filter(request => String(request.status) === 'PENDING_VERIFICATION');
+  let approvedCount = 0;
+  let failedCount = 0;
+  let skippedCount = 0;
+
+  for (const request of pending) {
+    if (!getVerifiedGatewaySettlementNote(request)) {
+      skippedCount += 1;
+      continue;
+    }
+    try {
+      await approvePaymentAndIssueBB3(request, '');
+      approvedCount += 1;
+    } catch {
+      failedCount += 1;
+    }
+  }
+  return { approvedCount, failedCount, skippedCount };
+}
+
+async function invokeAdminTeam<T>(body: Record<string, unknown>): Promise<T> {
+  const { api } = await requireMasterAdmin();
+  const result = await api.functions.invoke('admin-team', { body });
+  if (result.error) {
+    let message = result.error.message || 'The administrator-team service rejected the request.';
+    const context = (result.error as any).context;
+    if (context && typeof context.json === 'function') {
+      try {
+        const payload = await context.json();
+        if (typeof payload?.message === 'string' && payload.message.trim()) message = payload.message;
+      } catch {
+        // Preserve the original Functions error when the response body is unavailable.
+      }
+    }
+    throw new Error(message);
+  }
+  return result.data as T;
+}
+
+export async function loadMasterAdminTeam(): Promise<{ members: AdminTeamMember[]; me: string }> {
+  const result = await invokeAdminTeam<{ members?: AdminTeamMember[]; me?: string }>({ action: 'list' });
+  if (!Array.isArray(result.members) || typeof result.me !== 'string') {
+    throw new Error('Supabase returned an invalid administrator-team directory.');
+  }
+  return { members: result.members, me: result.me };
+}
+
+export async function grantMasterAdminRole(email: string, role: AdminTeamRole): Promise<{
+  ok: boolean; invited: boolean; email: string; role: string; permissions: string[]; auditWarning?: string;
+}> {
+  return invokeAdminTeam({ action: 'grant', email: email.trim(), role });
+}
+
+export async function revokeMasterAdminRole(userId: string): Promise<{ ok: boolean; auditWarning?: string }> {
+  return invokeAdminTeam({ action: 'revoke', userId });
 }
 
 export async function rejectMasterAdminPayment(request: AdminRow, reason: string): Promise<void> {

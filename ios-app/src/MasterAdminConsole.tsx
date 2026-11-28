@@ -1,19 +1,26 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
-  AdminDashboard, AdminRow, approvePaymentAndIssueBB3, deleteMasterBranchSnapshot, deleteMasterDevice, deleteMasterShopAccount,
-  deleteMasterShopUser, extendMasterShopLicense, loadMasterAdminDashboard,
-  rejectMasterAdminPayment, resetMasterShopTrial, revokeMasterUnlockCode, saveMasterPaymentConfiguration,
-  setMasterDeviceActive, setMasterShopStatus, signInMasterAdmin, signOutMasterAdmin, updateMasterShopLimits,
-  updateMasterShopUser, masterAdminCsv
+  AdminDashboard, AdminRow, AdminTeamMember, approvePendingVerifiedMasterPayments, approvePaymentAndIssueBB3,
+  deleteMasterBranchSnapshot, deleteMasterDevice, deleteMasterShopAccount, deleteMasterShopUser,
+  extendMasterShopLicense, grantMasterAdminRole, loadMasterAdminDashboard, loadMasterAdminTeam,
+  rejectMasterAdminPayment, resetMasterShopTrial, revokeMasterAdminRole, revokeMasterUnlockCode,
+  saveMasterPaymentConfiguration, setMasterDeviceActive, setMasterShopStatus, signInMasterAdmin,
+  signOutMasterAdmin, updateMasterShopLimits, updateMasterShopUser, masterAdminCsv
 } from './services/master-admin';
+import { ADMIN_TEAM_ROLES, type AdminTeamRole } from './core/admin';
 import RNFS from 'react-native-fs';
 import Share from 'react-native-share';
 
-type Tab = 'OVERVIEW' | 'PAYMENTS' | 'SHOPS' | 'DEVICES' | 'STAFF' | 'CODES' | 'OPERATIONS' | 'CONFIG';
-const TABS: Tab[] = ['OVERVIEW', 'PAYMENTS', 'SHOPS', 'DEVICES', 'STAFF', 'CODES', 'OPERATIONS', 'CONFIG'];
+type Tab = 'OVERVIEW' | 'PAYMENTS' | 'SHOPS' | 'DEVICES' | 'STAFF' | 'TEAM' | 'CODES' | 'OPERATIONS' | 'CONFIG';
+const TABS: Tab[] = ['OVERVIEW', 'PAYMENTS', 'SHOPS', 'DEVICES', 'STAFF', 'TEAM', 'CODES', 'OPERATIONS', 'CONFIG'];
 const fmt = (value: unknown) => Number(value || 0).toLocaleString();
-const when = (value: unknown) => value ? new Date(Number(value)).toLocaleString() : '—';
+const when = (value: unknown) => {
+  if (!value) return '—';
+  const numeric = Number(value);
+  const date = Number.isFinite(numeric) && String(value).trim() !== '' ? new Date(numeric) : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
+};
 const s = (value: unknown) => String(value ?? '');
 
 export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.JSX.Element {
@@ -27,9 +34,25 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [limits, setLimits] = useState<Record<string, { branches: string; workers: string; devices: string }>>({});
   const [config, setConfig] = useState({ whatsapp: '', mtnCode: '', mtnPhone: '', mtnName: '', airtelPhone: '', airtelName: '', apkUrl: '', apkVersion: '' });
+  const [teamMembers, setTeamMembers] = useState<AdminTeamMember[]>([]);
+  const [teamMe, setTeamMe] = useState('');
+  const [teamError, setTeamError] = useState('');
+  const [teamEmail, setTeamEmail] = useState('');
+  const [teamRole, setTeamRole] = useState<AdminTeamRole>('SUPPORT');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+
+  const refreshTeam = useCallback(async () => {
+    setTeamError('');
+    try {
+      const loaded = await loadMasterAdminTeam();
+      setTeamMembers(loaded.members);
+      setTeamMe(loaded.me);
+    } catch (caught: any) {
+      setTeamError(caught?.message || 'The administrator-team directory could not be loaded.');
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -96,6 +119,8 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
     } finally {
       setSession(null);
       setData(null);
+      setTeamMembers([]);
+      setTeamMe('');
       setBusy(false);
       onClose();
     }
@@ -155,9 +180,36 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
     </View>
   );
 
+  const runVerifiedGatewayBatch = () => {
+    Alert.alert(
+      'Process gateway-verified payments',
+      'Only pending claims with a complete, matching Flutterwave, Stripe or MTN MoMo webhook settlement will be approved. Manual payment proofs remain pending and still require individual merchant-portal verification.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Continue', onPress: () => {
+          void (async () => {
+            setBusy(true); setError(''); setNotice('');
+            try {
+              const result = await approvePendingVerifiedMasterPayments(data?.paymentRequests || []);
+              await refresh();
+              setNotice('Batch review complete: ' + result.approvedCount + ' approved, ' +
+                result.failedCount + ' failed, ' + result.skippedCount +
+                ' manual/unverified claim(s) left pending.');
+            } catch (caught: any) {
+              setError(caught?.message || 'The verified payment batch could not be processed.');
+            } finally {
+              setBusy(false);
+            }
+          })();
+        }}
+      ]
+    );
+  };
+
   const renderPayments = () => (
     <View>
       <Text style={styles.muted}>Approve only after checking the transaction in the official merchant portal. The server signs a unique payment-linked BB3 code; the iPhone never stores the private signing key.</Text>
+      {pendingCount > 0 ? <Action title="Process verified gateway payments" secondary disabled={busy} onPress={runVerifiedGatewayBatch} /> : null}
       {filtered(data?.paymentRequests || []).map(item => (
         <View key={item.id} style={styles.card}>
           <View style={styles.rowBetween}><Text style={styles.cardTitle}>{s(item.shop_name)}</Text><Tag value={s(item.status)} /></View>
@@ -243,6 +295,93 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
     </View>
   );
 
+  const renderTeam = () => (
+    <View>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Invite or assign platform administrator access</Text>
+        <Text style={styles.muted}>Only an active SUPER_ADMIN can grant roles. Delegated roles receive only their defined permissions; SUPER_ADMIN grants full platform access. Invitations use Supabase Auth email delivery.</Text>
+        <Text style={styles.label}>Administrator email</Text>
+        <TextInput
+          style={styles.input}
+          value={teamEmail}
+          onChangeText={setTeamEmail}
+          placeholder="teammate@example.com"
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
+        <Text style={styles.label}>Platform role</Text>
+        <View style={styles.teamRoles}>
+          {ADMIN_TEAM_ROLES.map(role => (
+            <Pressable
+              key={role}
+              onPress={() => setTeamRole(role)}
+              style={[styles.teamRole, teamRole === role && styles.teamRoleSelected]}
+            >
+              <Text style={[styles.teamRoleText, teamRole === role && styles.teamRoleTextSelected]}>
+                {role.replace(/_/g, ' ')}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        <Action
+          title={'Invite / assign ' + teamRole.replace(/_/g, ' ')}
+          disabled={busy || !teamEmail.trim()}
+          onPress={() => confirm(
+            'Grant administrator access?',
+            'This invites the email if it has no BeBoss account, or changes its current platform role. Choose SUPER_ADMIN only for a trusted administrator who needs full access.',
+            async () => {
+              const result = await grantMasterAdminRole(teamEmail, teamRole);
+              setTeamEmail('');
+              await refreshTeam();
+              if (result.auditWarning) setTeamError(result.auditWarning);
+              return result;
+            },
+            'Administrator invitation or role assignment completed.'
+          )}
+        />
+      </View>
+      <View style={styles.card}>
+        <View style={styles.rowBetween}>
+          <Text style={styles.cardTitle}>Live administrator directory</Text>
+          <Action title="Refresh team" secondary disabled={busy} onPress={refreshTeam} />
+        </View>
+        <Text style={styles.muted}>The list is read from Supabase Auth and the live administrator role/grant tables. Your current account is marked and cannot remove itself.</Text>
+        {teamError ? <Text style={styles.error}>{teamError}</Text> : null}
+        {teamMembers.filter(member => !search.trim() || JSON.stringify(member).toLowerCase().includes(search.trim().toLowerCase())).map(member => (
+          <View key={member.userId} style={styles.card}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.cardTitle}>{member.email}</Text>
+              <Tag value={member.active ? 'ACTIVE' : 'SUSPENDED'} />
+            </View>
+            <Text style={styles.rowText}>{member.roleKey.replace(/_/g, ' ')} · {member.role}</Text>
+            <Text style={styles.muted}>User ID: {member.userId}</Text>
+            <Text style={styles.muted}>Assigned {when(member.since)} · Last sign-in {member.lastSignIn ? when(new Date(member.lastSignIn).getTime()) : 'Never'}</Text>
+            <Text style={styles.muted}>Permissions: {member.permissions.length ? member.permissions.join(', ') : member.roleKey === 'SUPER_ADMIN' ? 'Full platform access' : 'None recorded'}</Text>
+            {member.expiresAt ? <Text style={styles.muted}>Expires {when(member.expiresAt)}</Text> : null}
+            {member.userId !== teamMe ? <Action
+              title="Remove administrator access"
+              danger
+              disabled={busy}
+              onPress={() => confirm(
+                'Remove administrator access?',
+                'All BeBoss platform-admin roles and delegated permissions will be revoked. The underlying Supabase account and shop records remain.',
+                async () => {
+                  const result = await revokeMasterAdminRole(member.userId);
+                  await refreshTeam();
+                  if (result.auditWarning) setTeamError(result.auditWarning);
+                  return result;
+                },
+                'Administrator access removed.'
+              )}
+            /> : <Text style={styles.muted}>Current signed-in administrator</Text>}
+          </View>
+        ))}
+        {!teamMembers.length && !teamError ? <Empty text="No administrator accounts have been assigned yet." /> : null}
+      </View>
+    </View>
+  );
+
   const renderCodes = () => (
     <View>
       <Text style={styles.muted}>Only payment-linked BB3 codes are supported. Standalone unlock-code generation is disabled, matching the Android security policy.</Text>
@@ -319,7 +458,7 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
         <Action title="Back" secondary onPress={() => { void closeConsole(); }} />
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
-        {TABS.map(item => <Pressable key={item} onPress={() => { setTab(item); setSearch(''); }} style={[styles.tab, tab === item && styles.tabSelected]}><Text style={[styles.tabText, tab === item && styles.tabTextSelected]}>{item}</Text></Pressable>)}
+        {TABS.map(item => <Pressable key={item} onPress={() => { setTab(item); setSearch(''); if (item === 'TEAM') void refreshTeam(); }} style={[styles.tab, tab === item && styles.tabSelected]}><Text style={[styles.tabText, tab === item && styles.tabTextSelected]}>{item}</Text></Pressable>)}
       </ScrollView>
       {tab !== 'OVERVIEW' && tab !== 'CONFIG' ? <TextInput style={styles.input} value={search} onChangeText={setSearch} placeholder="Search current records" /> : null}
       <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
@@ -328,6 +467,7 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
         {tab === 'SHOPS' ? renderShops() : null}
         {tab === 'DEVICES' ? renderDevices() : null}
         {tab === 'STAFF' ? renderStaff() : null}
+        {tab === 'TEAM' ? renderTeam() : null}
         {tab === 'CODES' ? renderCodes() : null}
         {tab === 'OPERATIONS' ? renderOperations() : null}
         {tab === 'CONFIG' ? renderConfig() : null}
@@ -336,7 +476,7 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
         {notice ? <Text style={styles.notice}>{notice}</Text> : null}
       </ScrollView>
       <View style={styles.footer}>
-        <Action title="Refresh" secondary onPress={refresh} disabled={busy} />
+        <Action title="Refresh" secondary onPress={tab === 'TEAM' ? refreshTeam : refresh} disabled={busy} />
         <Action title="Sign out admin" danger onPress={() => confirm('Sign out?', 'The Master Admin session will be removed from this iPhone Keychain.', async () => { await signOutMasterAdmin(); setSession(null); setData(null); }, 'Master Admin signed out.')} />
       </View>
     </View>
@@ -387,6 +527,11 @@ const styles = StyleSheet.create({
   tagText: { color: '#684124', fontSize: 9, fontWeight: '900' },
   code: { color: '#222', fontSize: 12, fontWeight: '900' },
   limit: { flex: 1, minWidth: 60 },
+  teamRoles: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginVertical: 8 },
+  teamRole: { backgroundColor: '#ececef', borderRadius: 16, paddingVertical: 8, paddingHorizontal: 10 },
+  teamRoleSelected: { backgroundColor: '#ef6c1a' },
+  teamRoleText: { color: '#444', fontSize: 10, fontWeight: '800' },
+  teamRoleTextSelected: { color: '#fff' },
   footer: { flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, borderColor: '#dedee2', paddingTop: 8 },
   error: { color: '#b42318', fontSize: 12, fontWeight: '700', marginVertical: 8 },
   notice: { color: '#067647', fontSize: 12, fontWeight: '700', marginVertical: 8 }
