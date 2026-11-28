@@ -983,14 +983,31 @@ pub fn qnx_stage_qemu_overlay(
     let manifest_json = serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
     let manifest_sha256 = sha256_hex(manifest_json.as_bytes());
 
-    let ifs_snippet = String::from(
-        "[search=.]\n\
-         [perms=0755] /usr/bin/beboss-qnx-edge-agent = local/beboss-edge/beboss-qnx-edge-agent\n\
-         [perms=0755] /usr/bin/beboss-qnx-ipc-client = local/beboss-edge/beboss-qnx-ipc-client\n\
-         [perms=0755] /usr/bin/beboss-qnx-pos-resmgr = local/beboss-edge/beboss-qnx-pos-resmgr\n\
-         [perms=0755] /usr/bin/beboss-qnx-pos-resmgr-test = local/beboss-edge/beboss-qnx-pos-resmgr-test\n\
-         [perms=0755] /usr/bin/beboss-qnx-tcp-pos-bridge = local/beboss-edge/beboss-qnx-tcp-pos-bridge\n"
-    );
+    let canonical_stage_directory = stage_directory.canonicalize()
+        .map_err(|error| format!("Could not resolve the staged QNX binary directory: {error}"))?;
+    let staged_files = [
+        "beboss-qnx-edge-agent",
+        "beboss-qnx-ipc-client",
+        "beboss-qnx-pos-resmgr",
+        "beboss-qnx-pos-resmgr-test",
+        "beboss-qnx-tcp-pos-bridge",
+    ];
+    let mut ifs_snippet = String::new();
+    for file_name in staged_files {
+        let host_path = canonical_stage_directory.join(file_name);
+        if !host_path.is_file() {
+            return Err(format!("The staged QNX binary is missing: {}", host_path.display()));
+        }
+        let host_path_text = host_path.to_string_lossy();
+        if host_path_text.contains('"') || host_path_text.contains('\n') || host_path_text.contains('\r') {
+            return Err("The QNX staging path contains unsupported quote or newline characters.".into());
+        }
+        ifs_snippet.push_str(&format!(
+            "[perms=0755] /usr/bin/{file_name} = \"{}\"\\n",
+            host_path_text
+        ));
+    }
+
     let post_start = String::from(
         "# BeBoss QNX demo services and smoke tests; this file is a mkqnximage post_start snippet.\n\
          /usr/bin/beboss-qnx-edge-agent &\n\
