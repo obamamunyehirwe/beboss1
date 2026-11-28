@@ -1389,6 +1389,23 @@ fn print_escpos_thermal(app: tauri::AppHandle, payload: ReceiptPrintPayload) -> 
     fs::write(&spool_file, &bytes)
         .map_err(|error| format!("Could not preserve the ESC/POS spool artifact: {error}"))?;
 
+    if let Some(delivery) = qnx::route_escpos_receipt_if_enabled(&app, &bytes)? {
+        let job_id = format!("QNX-{}", now_millis()?);
+        return Ok(EscposPrintResult {
+            success: true,
+            base64_bytes: BASE64_STANDARD.encode(&bytes),
+            spool_path: spool_file.to_string_lossy().to_string(),
+            printer_name: format!("QNX Edge Agent ({})", delivery.target),
+            job_id: job_id.clone(),
+            message: format!(
+                "ESC/POS receipt {job_id} was accepted by the QNX Neutrino edge agent at {}. {} bytes were delivered and acknowledged; SHA-256 {}. The host printer queue was not used because QNX routing is enabled.",
+                delivery.target,
+                delivery.payload_bytes,
+                delivery.sha256
+            ),
+        });
+    }
+
     let printer_name = default_printer_name().map_err(|error| {
         format!("{error} The generated receipt bytes were preserved at {}.", spool_file.display())
     })?;
@@ -2007,12 +2024,16 @@ fn main() {
             qnx::qnx_build_ipc_client,
             qnx::qnx_build_pos_resource_manager,
             qnx::qnx_build_pos_resource_manager_test,
+            qnx::qnx_build_tcp_pos_bridge,
             qnx::qnx_build_ifs,
             qnx::qnx_stage_qemu_overlay,
             qnx::qnx_build_qemu_image,
+            qnx::qnx_get_qemu_ip,
             qnx::qnx_run_qemu,
             qnx::qnx_read_qemu_log,
-            qnx::qnx_stop_qemu
+            qnx::qnx_stop_qemu,
+            qnx::qnx_get_escpos_route,
+            qnx::qnx_set_escpos_route
         ])
         .run(tauri::generate_context!())
         .expect("error while running BeBoss Desktop");
