@@ -782,8 +782,8 @@ fn validate_qemu_stage(directory: &Path, architecture: &str) -> Result<(String, 
     }
     let files = manifest.get("artifacts").and_then(serde_json::Value::as_array)
         .ok_or("The QEMU staging manifest has no artifact list.")?;
-    if files.len() != 4 {
-        return Err("The QEMU stage must contain the edge agent, IPC client, POS resource manager and POS test client.".into());
+    if files.len() != 5 {
+        return Err("The QEMU stage must contain the edge agent, IPC client, POS resource manager, POS test client and TCP POS bridge.".into());
     }
     for artifact in files {
         let name = artifact.get("name").and_then(serde_json::Value::as_str)
@@ -825,6 +825,7 @@ pub fn qnx_stage_qemu_overlay(
         stage_artifact(&build_directory, &stage_directory, "beboss-qnx-ipc-client", &architecture)?,
         stage_artifact(&build_directory, &stage_directory, "beboss-qnx-pos-resmgr", &architecture)?,
         stage_artifact(&build_directory, &stage_directory, "beboss-qnx-pos-resmgr-test", &architecture)?,
+        stage_artifact(&build_directory, &stage_directory, "beboss-qnx-tcp-pos-bridge", &architecture)?,
     ];
     let manifest = serde_json::json!({
         "schemaVersion": 1,
@@ -836,6 +837,7 @@ pub fn qnx_stage_qemu_overlay(
         "bootSequence": [
             "start /usr/bin/beboss-qnx-edge-agent",
             "start /usr/bin/beboss-qnx-pos-resmgr",
+            "start /usr/bin/beboss-qnx-tcp-pos-bridge",
             "run /usr/bin/beboss-qnx-ipc-client",
             "run /usr/bin/beboss-qnx-pos-resmgr-test"
         ]
@@ -848,13 +850,15 @@ pub fn qnx_stage_qemu_overlay(
          [perms=0755] /usr/bin/beboss-qnx-edge-agent = local/beboss-edge/beboss-qnx-edge-agent\n\
          [perms=0755] /usr/bin/beboss-qnx-ipc-client = local/beboss-edge/beboss-qnx-ipc-client\n\
          [perms=0755] /usr/bin/beboss-qnx-pos-resmgr = local/beboss-edge/beboss-qnx-pos-resmgr\n\
-         [perms=0755] /usr/bin/beboss-qnx-pos-resmgr-test = local/beboss-edge/beboss-qnx-pos-resmgr-test\n"
+         [perms=0755] /usr/bin/beboss-qnx-pos-resmgr-test = local/beboss-edge/beboss-qnx-pos-resmgr-test\n\
+         [perms=0755] /usr/bin/beboss-qnx-tcp-pos-bridge = local/beboss-edge/beboss-qnx-tcp-pos-bridge\n"
     );
     let post_start = String::from(
         "# BeBoss QNX demo services and smoke tests; this file is a mkqnximage post_start snippet.\n\
          /usr/bin/beboss-qnx-edge-agent &\n\
          sleep 2\n\
          /usr/bin/beboss-qnx-pos-resmgr &\n\
+         /usr/bin/beboss-qnx-tcp-pos-bridge &\n\
          sleep 2\n\
          /usr/bin/beboss-qnx-ipc-client\n\
          /usr/bin/beboss-qnx-pos-resmgr-test\n"
@@ -871,12 +875,12 @@ pub fn qnx_stage_qemu_overlay(
 
     Ok(QnxOperationResult {
         success: true,
-        message: format!("Verified and staged four QNX binaries for {architecture}; mkqnximage will include them and run the smoke tests at boot."),
+        message: format!("Verified and staged five QNX binaries for {architecture}; mkqnximage will include them and run the smoke tests at boot."),
         command: "BeBoss staging: verify SHA-256, copy binaries, write ifs_files and post_start snippets".into(),
         output_path: Some(image_directory.display().to_string()),
         sha256: Some(manifest_sha256),
         process_id: None,
-        stdout: "Staged four verified target executables. The post-start script runs the IPC client and POSIX resource-manager test after the services start.".into(),
+        stdout: "Staged five verified target executables. The post-start script runs the IPC and POSIX resource-manager tests and starts the private-network TCP bridge.".into(),
         stderr: String::new(),
         manifest_json: Some(manifest_json),
     })
