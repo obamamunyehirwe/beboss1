@@ -235,8 +235,8 @@ fn load_escpos_route(app: &tauri::AppHandle) -> Result<QnxEscposRoute, String> {
         .map_err(|error| format!("The QNX POS bridge settings are invalid: {error}"))?;
     if route.enabled {
         let _ = validate_private_route_ip(&route.target_ip)?;
-        if route.port == 0 {
-            return Err("The QNX POS bridge port must be between 1 and 65535.".into());
+        if route.port != QNX_POS_TCP_PORT {
+            return Err(format!("The saved QNX POS route uses an unsupported port; the guest bridge listens on {}.", QNX_POS_TCP_PORT));
         }
     }
     Ok(route)
