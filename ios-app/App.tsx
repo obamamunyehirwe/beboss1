@@ -29,7 +29,7 @@ import {
   checkSubscriptionPaymentStatus, cloudConfigured, cloudSessionState, createSubscriptionCheckout, downloadIosCloudSnapshots, enrollIosDevice,
   getIosCloudSyncStatus, getIosDeviceCredential, requestOwnerPhoneVerification,
   requestSecureIosSyncReadiness, signOutCloud, uploadIosCloudSnapshot, verifyOwnerPhoneCode,
-  exportIosDataShareFile, importIosDataShareFile, importIosDataSharePackage
+  exportIosDataShareFile, exportIosDataSharePackage, importIosDataShareFile, importIosDataSharePackage
 } from './src/services/cloud';
 import { calculateSubscriptionQuote, isSubscriptionActive, roundMoney } from './src/core/domain';
 import { buildReorderSuggestions } from './src/core/forecast';
@@ -911,6 +911,31 @@ function AppRoot(): React.JSX.Element {
     } finally { setBusy(false); }
   };
 
+  const exportSignedDataSharePackage = async () => {
+    if (!snapshot || !actor) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      requireRoleFeature('canExportImportData', 'export signed DataShare packages');
+      if (actor.role === 'CASHIER') throw new Error('Cashier iPhones cannot export shop DataShare packages. Ask the owner or branch manager.');
+      if (!iosDeviceEnrolled) throw new Error('Enroll this iPhone with the registered owner and an active device invitation before using DataShare.');
+      const captured = await buildIosCloudSnapshot(actor);
+      const exported = await exportIosDataSharePackage(captured.snapshot as unknown as Record<string, unknown>);
+      const safeName = (profile?.shopName || 'BeBoss').replace(/[^A-Za-z0-9_-]/g, '_');
+      const path = RNFS.DocumentDirectoryPath + '/' + safeName + '_BBSHARE2_' + Date.now() + '.beboss';
+      await RNFS.writeFile(path, JSON.stringify({
+        format: 'BEBOSS_BBSHARE2_PACKAGE_V1',
+        shopName: exported.shopName,
+        createdAt: exported.createdAt,
+        tokenCount: exported.tokenCount,
+        tokens: exported.tokens
+      }), 'utf8');
+      await Share.open({ url: 'file://' + path, type: 'application/octet-stream', title: 'Share signed BeBoss BBSHARE2 package' });
+      setNotice('Signed BBSHARE2 package exported with ' + exported.tokenCount + ' authenticated chunk(s).');
+    } catch (caught: any) {
+      if (!String(caught?.message || '').toLowerCase().includes('cancel')) setError(caught?.message || 'Signed DataShare export failed.');
+    } finally { setBusy(false); }
+  };
+
   const importDataShareFile = async () => {
     if (!actor) return;
     setBusy(true); setError(''); setNotice('');
@@ -1782,6 +1807,7 @@ function AppRoot(): React.JSX.Element {
       <SectionHeader title="Android / iPhone shop DataShare" />
       <Text style={styles.muted}>Exchange v3 .beboss shop and branch files with Android. Signed BBSHARE2 transfer tokens are also accepted. Raw Android-compatible files are owner-only; manager transfers require a signed shop-scoped token package.</Text>
       <ButtonSecondary title="Export Android-compatible .beboss file" onPress={() => { void exportDataShareFile(); }} disabled={!actor.canExportImportData || busy || !iosDeviceEnrolled || actor.role === 'CASHIER'} />
+      <ButtonSecondary title="Export signed BBSHARE2 package" onPress={() => { void exportSignedDataSharePackage(); }} disabled={!actor.canExportImportData || busy || !iosDeviceEnrolled || actor.role === 'CASHIER'} />
       <ButtonSecondary title="Import .beboss / BBSHARE2 file" onPress={() => { void importDataShareFile(); }} disabled={!actor.canExportImportData || busy || !iosDeviceEnrolled} />
       <SectionHeader title="Master administration" />
       <Text style={styles.muted}>The Master Admin Console uses a separate Supabase SUPER_ADMIN session. Shop staff PINs do not grant administrator access.</Text>
