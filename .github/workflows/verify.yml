@@ -450,6 +450,9 @@ jobs:
         shell: pwsh
         run: ./scripts/test-android-signing-tools.ps1
 
+      - name: Verify Android signing material and history-purge safeguards
+        run: node ./.github/scripts/check-android-signing-history.mjs
+
       - name: Run Android unit tests (retry transient Maven Central rate limits)
         shell: bash
         run: |
