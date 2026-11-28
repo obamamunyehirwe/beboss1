@@ -233,6 +233,12 @@ export function QnxDevelopmentPage() {
           <button className="btn-outline" disabled={!sdkReady || !selectedTargetVerified || Boolean(busy)} onClick={() => void runOperation("client", () => invoke<QnxResult>("qnx_build_ipc_client", { installRoot: installRoot.trim() || null, targetArch: effectiveTargetArch }))}>
             {busy === "client" ? <LoaderCircle size={15} className="spin" /> : <Terminal size={15} />} Build IPC client
           </button>
+          <button className="btn-outline" disabled={!sdkReady || !selectedTargetVerified || Boolean(busy)} onClick={() => void runOperation("resmgr", () => invoke<QnxResult>("qnx_build_pos_resource_manager", { installRoot: installRoot.trim() || null, targetArch: effectiveTargetArch }))}>
+            {busy === "resmgr" ? <LoaderCircle size={15} className="spin" /> : <Wrench size={15} />} Build POS resource manager
+          </button>
+          <button className="btn-outline" disabled={!sdkReady || !selectedTargetVerified || Boolean(busy)} onClick={() => void runOperation("resmgr-test", () => invoke<QnxResult>("qnx_build_pos_resource_manager_test", { installRoot: installRoot.trim() || null, targetArch: effectiveTargetArch }))}>
+            {busy === "resmgr-test" ? <LoaderCircle size={15} className="spin" /> : <Terminal size={15} />} Build POS test client
+          </button>
         </div>
       </section>
 
