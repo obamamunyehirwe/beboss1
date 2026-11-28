@@ -57,8 +57,9 @@ static int beboss_pos_write(resmgr_context_t *ctp, io_write_t *msg,
     size_t data_offset;
     ssize_t received;
 
-    if (iofunc_write_verify(ctp, msg, ocb, NULL) != EOK) {
-        return EBADF;
+    {
+        int verify_status = iofunc_write_verify(ctp, msg, ocb, NULL);
+        if (verify_status != EOK) return verify_status;
     }
 
     if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {
@@ -136,8 +137,9 @@ static int beboss_pos_read(resmgr_context_t *ctp, io_read_t *msg,
     size_t count;
     ssize_t written;
 
-    if (iofunc_read_verify(ctp, msg, ocb, NULL) != EOK) {
-        return EBADF;
+    {
+        int verify_status = iofunc_read_verify(ctp, msg, ocb, NULL);
+        if (verify_status != EOK) return verify_status;
     }
     if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {
         return ENOSYS;
