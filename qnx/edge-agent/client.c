@@ -1,50 +1,33 @@
 /*
- * BeBoss QNX Neutrino edge-agent IPC smoke-test client.
- * Run this on the same QNX target after starting beboss-qnx-edge-agent.
+ * BeBoss QNX Neutrino IPC smoke-test client.
+ *
+ * Verifies health and echo MsgSend/MsgReply calls and sends nonblocking
+ * MsgSendPulse heartbeats to the edge-agent watchdog.
  */
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <sys/iofunc.h>
-#include <sys/iomsg.h>
 #include <sys/dispatch.h>
 #include <sys/neutrino.h>
 
-#define BEBOSS_QNX_SERVICE_NAME "beboss-edge-gateway"
-#define BEBOSS_EDGE_PROTOCOL_VERSION 1u
-#define BEBOSS_EDGE_PAYLOAD_BYTES 240u
-#define BEBOSS_EDGE_MSG_TYPE (_IO_MAX + 0x31)
-
-enum {
-    BEBOSS_EDGE_OP_HEALTH = 1u,
-    BEBOSS_EDGE_OP_ECHO = 2u
-};
-
-typedef struct {
-    uint16_t type;
-    uint16_t version;
-    uint16_t opcode;
-    uint16_t reserved;
-    uint32_t sequence;
-    char payload[BEBOSS_EDGE_PAYLOAD_BYTES];
-} beboss_edge_request_t;
-
-typedef struct {
-    uint16_t version;
-    uint16_t status;
-    uint32_t sequence;
-    char payload[BEBOSS_EDGE_PAYLOAD_BYTES];
-} beboss_edge_reply_t;
+#include "protocol.h"
 
 static int send_request(int connection, uint16_t opcode, uint32_t sequence,
-                        const char *payload)
+                        const void *payload, uint32_t payload_length)
 {
     beboss_edge_request_t request;
     beboss_edge_reply_t reply;
     int result;
+
+    if (payload_length > BEBOSS_EDGE_PAYLOAD_BYTES) {
+        (void)fprintf(stderr, "IPC request is larger than the protocol payload limit.\n");
+        return EXIT_FAILURE;
+    }
 
     memset(&request, 0, sizeof(request));
     memset(&reply, 0, sizeof(reply));
@@ -52,8 +35,9 @@ static int send_request(int connection, uint16_t opcode, uint32_t sequence,
     request.version = BEBOSS_EDGE_PROTOCOL_VERSION;
     request.opcode = opcode;
     request.sequence = sequence;
-    if (payload != NULL) {
-        (void)snprintf(request.payload, sizeof(request.payload), "%s", payload);
+    request.payload_length = payload_length;
+    if (payload != NULL && payload_length > 0) {
+        memcpy(request.payload, payload, payload_length);
     }
 
     result = MsgSend(connection, &request, sizeof(request), &reply, sizeof(reply));
@@ -63,14 +47,16 @@ static int send_request(int connection, uint16_t opcode, uint32_t sequence,
     }
 
     if (reply.version != BEBOSS_EDGE_PROTOCOL_VERSION ||
-        reply.sequence != sequence || reply.status != EOK) {
+        reply.sequence != sequence || reply.status != EOK ||
+        reply.payload_length > BEBOSS_EDGE_PAYLOAD_BYTES) {
         (void)fprintf(stderr,
-                      "Invalid reply: version=%u status=%u sequence=%u payload=%s\n",
-                      reply.version, reply.status, reply.sequence, reply.payload);
+                      "Invalid reply: version=%u status=%u sequence=%u\n",
+                      reply.version, reply.status, reply.sequence);
         return EXIT_FAILURE;
     }
 
-    (void)printf("PASS sequence=%u response=%s\n", sequence, reply.payload);
+    (void)printf("PASS ipc opcode=%u sequence=%u response=%.*s\n",
+                 opcode, sequence, (int)reply.payload_length, reply.payload);
     return EXIT_SUCCESS;
 }
 
@@ -78,6 +64,7 @@ int main(void)
 {
     int connection = name_open(BEBOSS_QNX_SERVICE_NAME, 0);
     int result = EXIT_SUCCESS;
+    int index;
 
     if (connection == -1) {
         perror("BeBoss QNX IPC smoke test: name_open");
@@ -85,17 +72,31 @@ int main(void)
         return EXIT_FAILURE;
     }
 
-    if (send_request(connection, BEBOSS_EDGE_OP_HEALTH, 1u, NULL) != EXIT_SUCCESS) {
+    if (send_request(connection, BEBOSS_EDGE_OP_HEALTH, 1u, NULL, 0u) != EXIT_SUCCESS) {
         result = EXIT_FAILURE;
     }
-    if (result == EXIT_SUCCESS &&
-        send_request(connection, BEBOSS_EDGE_OP_ECHO, 2u, "BeBoss Neutrino IPC is working") != EXIT_SUCCESS) {
-        result = EXIT_FAILURE;
+
+    for (index = 1; result == EXIT_SUCCESS && index <= 5; ++index) {
+        if (MsgSendPulse(connection, 10, BEBOSS_PULSE_CLIENT_HEARTBEAT,
+                         (long)index) == -1) {
+            perror("BeBoss QNX IPC smoke test: MsgSendPulse heartbeat");
+            result = EXIT_FAILURE;
+            break;
+        }
+        (void)printf("PASS heartbeat_pulse sequence=%d\n", index);
+        (void)fflush(stdout);
+        (void)usleep(500000);
+    }
+
+    if (result == EXIT_SUCCESS) {
+        static const char echo_text[] = "BeBoss Neutrino IPC is working";
+        result = send_request(connection, BEBOSS_EDGE_OP_ECHO, 2u,
+                              echo_text, (uint32_t)(sizeof(echo_text) - 1u));
     }
 
     (void)name_close(connection);
     if (result == EXIT_SUCCESS) {
-        (void)puts("PASS BeBoss QNX message-passing smoke test completed.");
+        (void)puts("PASS BeBoss QNX IPC and heartbeat smoke test completed.");
     }
     return result;
 }
