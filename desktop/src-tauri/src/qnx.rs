@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
@@ -19,6 +19,23 @@ const POS_RESMGR_TEST_SOURCE: &str = include_str!("../../../qnx/edge-agent/pos_r
 const POS_TCP_BRIDGE_SOURCE: &str = include_str!("../../../qnx/edge-agent/tcp_bridge.c");
 const QNX_COMPILER_PROBE_SOURCE: &str =
     "#include <sys/neutrino.h>\nint main(void) { return 0; }\n";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QnxEscposRoute {
+    pub enabled: bool,
+    pub target_ip: String,
+    pub port: u16,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QnxEscposDelivery {
+    pub target: String,
+    pub payload_bytes: usize,
+    pub sha256: String,
+    pub acknowledgement: String,
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -181,6 +198,123 @@ fn configured_command(executable: &Path, host: Option<&Path>, target: Option<&Pa
         command.env("QNX_TARGET", target);
     }
     command
+}
+
+fn escpos_route_config_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(application_data_directory(app)?.join("qnx-workbench").join("escpos-route.json"))
+}
+
+fn default_escpos_route() -> QnxEscposRoute {
+    QnxEscposRoute {
+        enabled: false,
+        target_ip: String::new(),
+        port: 8799,
+    }
+}
+
+fn validate_private_route_ip(value: &str) -> Result<IpAddr, String> {
+    let address: IpAddr = value.trim().parse()
+        .map_err(|_| "Enter a valid private IPv4 or IPv6 address for the QNX target.".to_string())?;
+    let private = match address {
+        IpAddr::V4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
+        IpAddr::V6(ip) => ip.is_unique_local() || ip.is_loopback() || ip.is_unicast_link_local(),
+    };
+    if !private {
+        return Err("The QNX POS bridge only accepts private, link-local or loopback target IP addresses.".into());
+    }
+    Ok(address)
+}
+
+fn load_escpos_route(app: &tauri::AppHandle) -> Result<QnxEscposRoute, String> {
+    let path = escpos_route_config_path(app)?;
+    if !path.is_file() {
+        return Ok(default_escpos_route());
+    }
+    let text = fs::read_to_string(&path).map_err(|error| format!("Could not read the QNX POS bridge settings: {error}"))?;
+    let route: QnxEscposRoute = serde_json::from_str(&text)
+        .map_err(|error| format!("The QNX POS bridge settings are invalid: {error}"))?;
+    if route.enabled {
+        let _ = validate_private_route_ip(&route.target_ip)?;
+        if route.port == 0 {
+            return Err("The QNX POS bridge port must be between 1 and 65535.".into());
+        }
+    }
+    Ok(route)
+}
+
+#[tauri::command]
+pub fn qnx_get_escpos_route(app: tauri::AppHandle) -> Result<QnxEscposRoute, String> {
+    load_escpos_route(&app)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn qnx_set_escpos_route(
+    app: tauri::AppHandle,
+    enabled: bool,
+    target_ip: String,
+    port: u16,
+) -> Result<QnxEscposRoute, String> {
+    if port == 0 {
+        return Err("The QNX POS bridge port must be between 1 and 65535.".into());
+    }
+    if enabled {
+        let _ = validate_private_route_ip(&target_ip)?;
+    }
+    let route = QnxEscposRoute {
+        enabled,
+        target_ip: target_ip.trim().to_string(),
+        port,
+    };
+    let path = escpos_route_config_path(&app)?;
+    let directory = path.parent().ok_or("Could not resolve the QNX settings directory.")?;
+    fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    let serialized = serde_json::to_vec_pretty(&route).map_err(|error| error.to_string())?;
+    let temporary = path.with_extension("json.tmp");
+    fs::write(&temporary, serialized).map_err(|error| format!("Could not save the QNX POS bridge settings: {error}"))?;
+    if path.exists() {
+        fs::remove_file(&path).map_err(|error| format!("Could not replace the QNX POS bridge settings: {error}"))?;
+    }
+    fs::rename(&temporary, &path).map_err(|error| format!("Could not finalize the QNX POS bridge settings: {error}"))?;
+    Ok(route)
+}
+
+pub fn route_escpos_receipt_if_enabled(
+    app: &tauri::AppHandle,
+    payload: &[u8],
+) -> Result<Option<QnxEscposDelivery>, String> {
+    let route = load_escpos_route(app)?;
+    if !route.enabled {
+        return Ok(None);
+    }
+    if payload.is_empty() || payload.len() > 4096 {
+        return Err("QNX POS bridge receipt payload must contain between 1 and 4096 bytes.".into());
+    }
+    let ip = validate_private_route_ip(&route.target_ip)?;
+    let address = SocketAddr::new(ip, route.port);
+    let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(5))
+        .map_err(|error| format!("Could not connect to the QNX POS bridge at {address}: {error}"))?;
+    stream.set_read_timeout(Some(Duration::from_secs(5))).map_err(|error| error.to_string())?;
+    stream.set_write_timeout(Some(Duration::from_secs(5))).map_err(|error| error.to_string())?;
+    let length = (payload.len() as u32).to_be_bytes();
+    stream.write_all(&length).map_err(|error| format!("Could not send the ESC/POS frame length: {error}"))?;
+    stream.write_all(payload).map_err(|error| format!("Could not send the ESC/POS receipt to QNX: {error}"))?;
+    stream.flush().map_err(|error| error.to_string())?;
+
+    let mut reader = BufReader::new(stream);
+    let mut acknowledgement = String::new();
+    reader.take(8192).read_line(&mut acknowledgement)
+        .map_err(|error| format!("Could not read the QNX Neutrino receipt acknowledgement: {error}"))?;
+    let response: serde_json::Value = serde_json::from_str(acknowledgement.trim())
+        .map_err(|error| format!("The QNX POS bridge returned an invalid acknowledgement: {error}"))?;
+    if response.get("accepted").and_then(serde_json::Value::as_bool) != Some(true) {
+        return Err(format!("The QNX edge agent rejected the ESC/POS receipt: {}", acknowledgement.trim()));
+    }
+    Ok(Some(QnxEscposDelivery {
+        target: address.to_string(),
+        payload_bytes: payload.len(),
+        sha256: sha256_hex(payload),
+        acknowledgement: acknowledgement.trim().to_string(),
+    }))
 }
 
 fn output_text(bytes: &[u8]) -> String {
