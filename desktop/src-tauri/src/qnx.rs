@@ -1108,6 +1108,36 @@ pub fn qnx_build_qemu_image(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+pub fn qnx_get_qemu_ip(
+    app: tauri::AppHandle,
+    install_root: Option<String>,
+    architecture: String,
+) -> Result<QnxOperationResult, String> {
+    let status = required_status(&app, install_root)?;
+    let mkqnximage = PathBuf::from(status.mkqnximage_path.as_deref().ok_or("mkqnximage is unavailable.")?);
+    let (host, target) = status_paths(&status);
+    let directory = qemu_directory(&app, &status, &architecture)?;
+    let (stdout, stderr) = run_checked(&mkqnximage, &host, &target, &["--getip".into()], Some(&directory))?;
+    let ip = stdout.lines().find(|line| !line.trim().is_empty())
+        .ok_or("mkqnximage --getip returned no IP address. Confirm the QEMU guest is booted and its network is ready.")?
+        .trim()
+        .to_string();
+    let _ = validate_private_route_ip(&ip)?;
+
+    Ok(QnxOperationResult {
+        success: true,
+        message: format!("QNX QEMU guest address detected: {ip}. The POS bridge listens on TCP port 8799."),
+        command: "mkqnximage --getip".into(),
+        output_path: Some(directory.display().to_string()),
+        sha256: None,
+        process_id: None,
+        stdout: ip,
+        stderr,
+        manifest_json: None,
+    })
+}
+
+#[tauri::command(rename_all = "camelCase")]
 pub fn qnx_run_qemu(
     app: tauri::AppHandle,
     install_root: Option<String>,
