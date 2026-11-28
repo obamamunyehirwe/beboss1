@@ -37,6 +37,18 @@ foreach ($pattern in @(
         throw "Android signing helper is missing its rotation/compatibility check: $pattern"
     }
 }
+$lineage = Get-Content -Raw -LiteralPath (Join-Path $root "scripts/create-android-signing-lineage.ps1")
+foreach ($pattern in @(
+    '"--set-installed-data", "true"',
+    '"--set-shared-uid", "false"',
+    '"--set-permission", "false"',
+    '"--set-rollback", "false"',
+    '"--set-auth", "false"'
+)) {
+    if (-not $lineage.Contains($pattern)) {
+        throw "Android signing lineage must constrain the previous compromised signer capability: $pattern"
+    }
+}
 $gradleConfig = Get-Content -Raw -LiteralPath (Join-Path $root "app/build.gradle.kts")
 foreach ($approvalName in @(
     "ANDROID_FIRST_PRODUCTION_RELEASE",

@@ -63,6 +63,13 @@ if ($ExistingLineage) {
 $arguments += @(
     "--out", $OutputLineage,
     "--old-signer", "--ks", $OldKeystore, "--ks-key-alias", $OldAlias,
+    # Preserve user data during the first migration, but never allow the exposed
+    # previous key to roll the app back or retain unrelated trust capabilities.
+    "--set-installed-data", "true",
+    "--set-shared-uid", "false",
+    "--set-permission", "false",
+    "--set-rollback", "false",
+    "--set-auth", "false",
     "--new-signer", "--ks", $NewKeystore, "--ks-key-alias", $NewAlias
 )
 
@@ -80,4 +87,6 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host "Signing lineage generated and inspected:"
 Write-Host "  $([IO.Path]::GetFullPath($OutputLineage))"
 Write-Host ($details -join [Environment]::NewLine)
-Write-Host "Use this lineage only with the matching old/new signer keys and test the APK across supported Android API levels."
+Write-Host "Previous signer capabilities are explicitly constrained: installed-data=true for migration; shared-uid=false; permission=false; rollback=false; auth=false."
+Write-Host "Do not enable rollback for the exposed key: Android warns that this can let a compromised previous signer retake control."
+Write-Host "Android 7/8 (API 24–27) still require the historical signer; rotation does not secure those devices."
