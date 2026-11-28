@@ -1003,7 +1003,7 @@ pub fn qnx_stage_qemu_overlay(
             return Err("The QNX staging path contains unsupported quote or newline characters.".into());
         }
         ifs_snippet.push_str(&format!(
-            "[perms=0755] /usr/bin/{file_name} = \"{}\"\\n",
+            "[perms=0755] /usr/bin/{file_name} = \"{}\"\n",
             host_path_text
         ));
     }
