@@ -706,6 +706,158 @@ pub fn qnx_build_ifs(
     })
 }
 
+fn edge_build_directory(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(application_data_directory(app)?
+        .join("qnx-workbench")
+        .join("edge-agent"))
+}
+
+fn stage_artifact(
+    build_directory: &Path,
+    stage_directory: &Path,
+    artifact_stem: &str,
+    architecture: &str,
+) -> Result<serde_json::Value, String> {
+    let file_name = format!("{artifact_stem}-{architecture}");
+    let source = build_directory.join(&file_name);
+    let (sha256, size_bytes) = verify_sha256_sidecar(&source)?;
+    let staged_name = artifact_stem.to_string();
+    let destination = stage_directory.join(&staged_name);
+    fs::copy(&source, &destination).map_err(|error| {
+        format!("Could not stage {} into the QEMU image: {error}", source.display())
+    })?;
+    let (staged_sha256, staged_size) = verify_nonempty_output(&destination)?;
+    if staged_sha256 != sha256 || staged_size != size_bytes {
+        return Err(format!("Staged copy verification failed for {file_name}."));
+    }
+    Ok(serde_json::json!({
+        "name": staged_name,
+        "sourceFile": file_name,
+        "imagePath": format!("/usr/bin/{staged_name}"),
+        "sha256": sha256,
+        "sizeBytes": size_bytes
+    }))
+}
+
+fn validate_qemu_stage(directory: &Path, architecture: &str) -> Result<(String, String), String> {
+    let edge_dir = directory.join("local").join("beboss-edge");
+    let manifest_path = edge_dir.join("manifest.json");
+    let manifest_hash_path = edge_dir.join("manifest.sha256");
+    let manifest_text = fs::read_to_string(&manifest_path)
+        .map_err(|error| format!("Stage the QNX binaries before building the QEMU image: {error}"))?;
+    let recorded_hash = fs::read_to_string(&manifest_hash_path)
+        .map_err(|error| format!("The staged binary manifest hash is missing: {error}"))?;
+    let actual_hash = sha256_hex(manifest_text.as_bytes());
+    if recorded_hash.trim() != actual_hash {
+        return Err("The QEMU staging manifest has changed. Stage the binaries again before building.".into());
+    }
+    let manifest: serde_json::Value = serde_json::from_str(&manifest_text)
+        .map_err(|error| format!("The QEMU staging manifest is invalid: {error}"))?;
+    if manifest.get("targetArchitecture").and_then(serde_json::Value::as_str) != Some(architecture) {
+        return Err("The staged QNX binaries do not match the selected QEMU architecture. Stage them again.".into());
+    }
+    let files = manifest.get("artifacts").and_then(serde_json::Value::as_array)
+        .ok_or("The QEMU staging manifest has no artifact list.")?;
+    if files.len() != 4 {
+        return Err("The QEMU stage must contain the edge agent, IPC client, POS resource manager and POS test client.".into());
+    }
+    for artifact in files {
+        let name = artifact.get("name").and_then(serde_json::Value::as_str)
+            .ok_or("A staged QNX artifact is missing its name.")?;
+        let expected = artifact.get("sha256").and_then(serde_json::Value::as_str)
+            .ok_or("A staged QNX artifact is missing its SHA-256 hash.")?;
+        let path = edge_dir.join(name);
+        let actual = sha256_file(&path)?;
+        if actual != expected {
+            return Err(format!("Staged QNX artifact {name} failed SHA-256 verification. Stage the binaries again."));
+        }
+    }
+    Ok((actual_hash, manifest_text))
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn qnx_stage_qemu_overlay(
+    app: tauri::AppHandle,
+    install_root: Option<String>,
+    architecture: String,
+) -> Result<QnxOperationResult, String> {
+    let status = required_status(&app, install_root)?;
+    if !status.qemu_host_supported {
+        return Err("The QNX SDP 8.0 QEMU workflow requires an x86-64 Ubuntu 22.04 or 24.04 host.".into());
+    }
+    if !["x86_64", "aarch64le"].contains(&architecture.as_str()) {
+        return Err("Choose x86_64 or aarch64le for QEMU staging.".into());
+    }
+
+    let build_directory = edge_build_directory(&app)?;
+    let image_directory = qemu_image_directory(&app, &architecture)?;
+    let snippet_directory = image_directory.join("local").join("snippets");
+    let stage_directory = image_directory.join("local").join("beboss-edge");
+    fs::create_dir_all(&snippet_directory).map_err(|error| error.to_string())?;
+    fs::create_dir_all(&stage_directory).map_err(|error| error.to_string())?;
+
+    let artifacts = vec![
+        stage_artifact(&build_directory, &stage_directory, "beboss-qnx-edge-agent", &architecture)?,
+        stage_artifact(&build_directory, &stage_directory, "beboss-qnx-ipc-client", &architecture)?,
+        stage_artifact(&build_directory, &stage_directory, "beboss-qnx-pos-resmgr", &architecture)?,
+        stage_artifact(&build_directory, &stage_directory, "beboss-qnx-pos-resmgr-test", &architecture)?,
+    ];
+    let manifest = serde_json::json!({
+        "schemaVersion": 1,
+        "targetArchitecture": architecture,
+        "targetOs": "QNX SDP 8.0 / Neutrino",
+        "artifacts": artifacts,
+        "ifsSnippet": "local/snippets/ifs_files.beboss",
+        "postStartSnippet": "local/snippets/post_start.beboss",
+        "bootSequence": [
+            "start /usr/bin/beboss-qnx-edge-agent",
+            "start /usr/bin/beboss-qnx-pos-resmgr",
+            "run /usr/bin/beboss-qnx-ipc-client",
+            "run /usr/bin/beboss-qnx-pos-resmgr-test"
+        ]
+    });
+    let manifest_json = serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
+    let manifest_sha256 = sha256_hex(manifest_json.as_bytes());
+
+    let ifs_snippet = String::from(
+        "[search=.]\n\
+         [perms=0755] /usr/bin/beboss-qnx-edge-agent = local/beboss-edge/beboss-qnx-edge-agent\n\
+         [perms=0755] /usr/bin/beboss-qnx-ipc-client = local/beboss-edge/beboss-qnx-ipc-client\n\
+         [perms=0755] /usr/bin/beboss-qnx-pos-resmgr = local/beboss-edge/beboss-qnx-pos-resmgr\n\
+         [perms=0755] /usr/bin/beboss-qnx-pos-resmgr-test = local/beboss-edge/beboss-qnx-pos-resmgr-test\n"
+    );
+    let post_start = String::from(
+        "# BeBoss QNX demo services and smoke tests; this file is a mkqnximage post_start snippet.\n\
+         /usr/bin/beboss-qnx-edge-agent &\n\
+         sleep 2\n\
+         /usr/bin/beboss-qnx-pos-resmgr &\n\
+         sleep 2\n\
+         /usr/bin/beboss-qnx-ipc-client\n\
+         /usr/bin/beboss-qnx-pos-resmgr-test\n"
+    );
+
+    fs::write(&snippet_directory.join("ifs_files.beboss"), ifs_snippet)
+        .map_err(|error| format!("Could not write the mkqnximage IFS files snippet: {error}"))?;
+    fs::write(&snippet_directory.join("post_start.beboss"), post_start)
+        .map_err(|error| format!("Could not write the mkqnximage post-start snippet: {error}"))?;
+    fs::write(stage_directory.join("manifest.json"), &manifest_json)
+        .map_err(|error| error.to_string())?;
+    fs::write(stage_directory.join("manifest.sha256"), format!("{manifest_sha256}\n"))
+        .map_err(|error| error.to_string())?;
+
+    Ok(QnxOperationResult {
+        success: true,
+        message: format!("Verified and staged four QNX binaries for {architecture}; mkqnximage will include them and run the smoke tests at boot."),
+        command: "BeBoss staging: verify SHA-256, copy binaries, write ifs_files and post_start snippets".into(),
+        output_path: Some(image_directory.display().to_string()),
+        sha256: Some(manifest_sha256),
+        process_id: None,
+        stdout: "Staged four verified target executables. The post-start script runs the IPC client and POSIX resource-manager test after the services start.".into(),
+        stderr: String::new(),
+        manifest_json: Some(manifest_json),
+    })
+}
+
 fn qemu_directory(status: &QnxToolchainStatus) -> Result<PathBuf, String> {
     if !status.qemu_host_supported {
         return Err("The QNX SDP 8.0 QEMU quick-start image workflow requires an x86-64 Ubuntu 22.04 or 24.04 host.".into());
