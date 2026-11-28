@@ -60,6 +60,7 @@ export function QnxDevelopmentPage() {
   const [error, setError] = useState("");
   const [lastChecked, setLastChecked] = useState<number | null>(null);
   const [stagedArchitecture, setStagedArchitecture] = useState("");
+  const [builtArchitecture, setBuiltArchitecture] = useState("");
   const [qemuLogActive, setQemuLogActive] = useState(false);
   const [qemuLog, setQemuLog] = useState("");
   const [qemuLogOffset, setQemuLogOffset] = useState(0);
@@ -102,11 +103,16 @@ export function QnxDevelopmentPage() {
     setResult(null);
     if (["agent", "client", "resmgr", "resmgr-test"].includes(name)) {
       setStagedArchitecture("");
+      setBuiltArchitecture("");
     }
     try {
       const next = await operation();
       setResult(next);
-      if (name === "qemu-stage") setStagedArchitecture(effectiveTargetArch);
+      if (name === "qemu-stage") {
+        setStagedArchitecture(effectiveTargetArch);
+        setBuiltArchitecture("");
+      }
+      if (name === "qemu-build") setBuiltArchitecture(effectiveTargetArch);
       await refresh();
       return next;
     } catch (cause) {
@@ -170,7 +176,9 @@ export function QnxDevelopmentPage() {
   const canStageQemu = sdkReady && selectedTargetVerified && Boolean(status?.qemuHostSupported)
     && Boolean(status?.mkqnximagePath);
   const qemuStageReady = stagedArchitecture === effectiveTargetArch;
-  const canRunQemu = canStageQemu && qemuStageReady;
+  const qemuImageReady = builtArchitecture === effectiveTargetArch;
+  const canBuildQemu = canStageQemu && qemuStageReady;
+  const canRunQemu = canBuildQemu && qemuImageReady;
 
   return <div className="page-stack">
     <PageHeading eyebrow="DEVELOPER TOOLING · QNX SDP 8.0" title="QNX Development Center"
@@ -220,7 +228,7 @@ export function QnxDevelopmentPage() {
         <div className="panel-heading"><div><span className="eyebrow muted">NEUTRINO SAMPLE</span><h3>Build BeBoss edge agent</h3></div><Terminal size={18} className="muted-icon" /></div>
         <p className="settings-section-description">Compile a native QNX service that registers beboss-edge-gateway and processes health/echo messages with name_attach, MsgReceive and MsgReply.</p>
         <label className="field-wide">Target architecture
-          <select value={effectiveTargetArch} onChange={(event) => setTargetArch(event.target.value)}>
+          <select value={effectiveTargetArch} disabled={Boolean(busy) || qemuLogActive} onChange={(event) => setTargetArch(event.target.value)}>
             <option value="x86_64" disabled={!status?.qccVariants.includes("gcc_ntox86_64")}>QNX x86-64{status?.qccVariants.includes("gcc_ntox86_64") ? "" : " · compiler not verified"}</option>
             <option value="aarch64le" disabled={!status?.qccVariants.includes("gcc_ntoaarch64le")}>QNX AArch64 little-endian{status?.qccVariants.includes("gcc_ntoaarch64le") ? "" : " · compiler not verified"}</option>
           </select>
@@ -261,6 +269,7 @@ export function QnxDevelopmentPage() {
         <DetailRow label="QEMU host" value={status?.qemuHostSupported ? "Ubuntu 22.04 / 24.04 x86-64" : "Unsupported host for this QEMU workflow"} ok={Boolean(status?.qemuHostSupported)} />
         <DetailRow label="Workspace" value={status?.qemuImageDir || "Not created"} />
         <DetailRow label="Staged architecture" value={qemuStageReady ? effectiveTargetArch + " · hashes verified" : "Not staged for selected architecture"} ok={qemuStageReady} />
+        <DetailRow label="QEMU image" value={qemuImageReady ? "Build command succeeded" : "Not built for selected architecture"} ok={qemuImageReady} />
         <div className="form-footer">
           <span className="muted small-text">All four binaries must have valid SHA-256 sidecars.</span>
           <button className="btn-primary" disabled={!canStageQemu || Boolean(busy)} onClick={() => void runOperation("qemu-stage", () => invoke<QnxResult>("qnx_stage_qemu_overlay", { installRoot: installRoot.trim() || null, architecture: effectiveTargetArch }))}>
@@ -269,7 +278,7 @@ export function QnxDevelopmentPage() {
         </div>
         <div className="form-footer">
           <span className="muted small-text">mkqnximage --type=qemu --arch={effectiveTargetArch} --build</span>
-          <button className="btn-outline" disabled={!canRunQemu || Boolean(busy)} onClick={() => void runOperation("qemu-build", () => invoke<QnxResult>("qnx_build_qemu_image", { installRoot: installRoot.trim() || null, architecture: effectiveTargetArch }))}>
+          <button className="btn-outline" disabled={!canBuildQemu || Boolean(busy)} onClick={() => void runOperation("qemu-build", () => invoke<QnxResult>("qnx_build_qemu_image", { installRoot: installRoot.trim() || null, architecture: effectiveTargetArch }))}>
             {busy === "qemu-build" ? <LoaderCircle size={15} className="spin" /> : <Wrench size={15} />} Prepare QEMU image
           </button>
         </div>
