@@ -11,7 +11,8 @@
     "start": "react-native start",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "jest"
+    "test": "jest",
+    "postinstall": "node scripts/patch-ios-dependencies.mjs"
   },
   "dependencies": {
     "@op-engineering/op-sqlite": "19.0.6",
