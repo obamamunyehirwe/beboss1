@@ -215,15 +215,14 @@ fn default_escpos_route() -> QnxEscposRoute {
 
 fn validate_private_route_ip(value: &str) -> Result<IpAddr, String> {
     let address: IpAddr = value.trim().parse()
-        .map_err(|_| "Enter a valid private IPv4 or IPv6 address for the QNX target.".to_string())?;
-    let private = match address {
-        IpAddr::V4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
-        IpAddr::V6(ip) => ip.is_unique_local() || ip.is_loopback() || ip.is_unicast_link_local(),
-    };
-    if !private {
-        return Err("The QNX POS bridge only accepts private, link-local or loopback target IP addresses.".into());
+        .map_err(|_| "Enter a valid private IPv4 address for the QNX target.".to_string())?;
+    match address {
+        IpAddr::V4(ip) if ip.is_private() || ip.is_loopback() || ip.is_link_local() => {
+            Ok(IpAddr::V4(ip))
+        }
+        IpAddr::V4(_) => Err("The QNX POS bridge only accepts private, link-local or loopback IPv4 addresses.".into()),
+        IpAddr::V6(_) => Err("The QNX POS bridge currently listens on IPv4 only. Use the guest's private IPv4 address.".into()),
     }
-    Ok(address)
 }
 
 fn load_escpos_route(app: &tauri::AppHandle) -> Result<QnxEscposRoute, String> {
