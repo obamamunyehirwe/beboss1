@@ -114,15 +114,18 @@ Select **Stage verified binaries**.
 
 The workbench:
 
-- Verifies each binary against its SHA-256 sidecar.
-- Copies all five binaries into the architecture-specific \`local/beboss-edge\` staging folder.
-- Re-hashes each copied binary and rejects any mismatch.
-- Writes a JSON manifest containing target architecture, binary names, target paths, sizes, and SHA-256 hashes.
+- Verifies each compiled binary against its SHA-256 sidecar.
+- Creates one same-filesystem hard link per executable in the architecture-specific \`local/beboss-edge\` folder. No executable bytes are copied during host-side staging; cross-volume copy fallbacks are deliberately refused.
+- Verifies each staged path is the same underlying file as its compiled source and re-hashes it.
+- Writes a JSON manifest containing the target architecture, binary names, target paths, sizes, SHA-256 hashes, and explicit hard-link mode.
+- Publishes rebuilt binaries through a new source inode instead of truncating an existing inode, so an older staged link cannot silently change beneath its manifest.
 - Writes a manifest SHA-256 sidecar.
 - Generates \`local/snippets/ifs_files.beboss\` using absolute, canonical host paths and executable permissions.
 - Generates \`local/snippets/post_start.beboss\` to start the edge agent, POS resource manager, and TCP bridge, then run both smoke-test clients.
 
-The image-build command refuses to proceed if the manifest is missing, belongs to another architecture, has been modified, has an incorrect artifact count, or if any staged binary no longer matches its recorded hash.
+The image-build command refuses to proceed if the manifest is missing, belongs to another architecture, has been modified, has an incorrect artifact count, if a source hash has changed, or if any staged path is no longer a hard link to its current compiled source.
+
+**Scope of zero-copy:** this is zero-copy host workspace staging only. QNX \`mkqnximage\`/\`mkifs\` still reads the host files and embeds their contents into the guest IFS image. The stock quick-start flow does not expose a host/guest shared-RAM mapping, so this is not runtime shared-memory zero-copy between the host and QNX guest.
 
 ### 5. Build and boot the QNX guest
 
@@ -241,7 +244,7 @@ When routing is disabled, BeBoss continues to submit receipts to the existing ho
 
 - **SDK detected but no verified target:** check the QNX license, target package selection, \`QNX_TARGET\`, and qcc compiler diagnostics in the workbench.
 - **QEMU actions unavailable:** use x86-64 Ubuntu 22.04 or 24.04 and make sure the QNX \`mkqnximage\` utility is installed.
-- **Staging fails:** build all five artifacts again. A modified executable, missing sidecar, wrong architecture, or outdated manifest prevents staging.
+- **Staging fails:** keep the QNX build outputs and QEMU workspace on the same filesystem with hard-link support, then build all five artifacts again. Cross-volume staging is deliberately rejected; a modified executable, missing sidecar, wrong architecture, or stale manifest prevents image creation.
 - **IFS build fails:** inspect the command output and files under \`output/build\`. Check that the staged binary paths are accessible to the QNX host tools.
 - **No guest log:** confirm the QEMU build completed and that \`output/qemu.out\` exists. Headless mode redirects console output to that file.
 - **Guest IP not detected:** \`mkqnximage --getip\` requires the guest to be running and its network to be ready. Check the guest console and network configuration.

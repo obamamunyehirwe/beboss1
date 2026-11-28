@@ -64,3 +64,12 @@ A new local PostgreSQL regression file, web/supabase/tests/admin_release_definer
 - The service_role retains the required release-management function grants.
 
 This is regression coverage for the permission boundary, not removal of the advisor warnings. The security advisor is expected to continue listing the authenticated-executable functions because they are deliberately callable and internally guarded. The separate Auth leaked-password-protection warning remains a dashboard-level task and has not been changed by this code work.
+
+
+## 2026-11-28 follow-up — owner-operated signing rotation and history purge
+
+A PowerShell 7 helper now publishes the replacement PKCS#12 and certificate fingerprint to the five protected GitHub Actions secrets. It imports the PFX locally, checks that the public PEM matches the keypair, and streams secret values to GitHub CLI standard input rather than command-line arguments. The GitHub CLI must be authenticated on the release owner's machine.
+
+A manual GitHub Actions workflow now supports a coordinated rewrite of every fetched branch and tag, rather than only `main`. It records the old root keystore blob IDs, strips both the path and those blob contents, checks that no old blob remains reachable, aborts if the remote reference set changes during the operation, and uses an atomic force push. It is deliberately gated by explicit owner confirmation and is not run automatically.
+
+**Neither action is claimed complete.** The connector used to edit this repository cannot read/write protected GitHub Actions secret values or use the owner's Google Play Console account. The owner must create/register the replacement signing identity, run the local secret publisher, validate release upgrades, then manually trigger the history workflow. Cached GitHub views/PR refs, forks, and collaborator clones require separate cleanup after the ref rewrite.

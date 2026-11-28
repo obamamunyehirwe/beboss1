@@ -5,6 +5,7 @@ $required = @(
     "scripts/sign-android-apk-with-lineage.ps1",
     "scripts/verify-android-release-signing.ps1",
     "scripts/rotate-android-upload-key.ps1",
+    "scripts/publish-android-signing-secrets.ps1",
     "scripts/build-first-production-apk.ps1"
 )
 foreach ($relative in $required) {
@@ -64,6 +65,19 @@ foreach ($pattern in @(
 $verify = Get-Content -Raw -LiteralPath (Join-Path $root "scripts/verify-android-release-signing.ps1")
 if (-not $verify.Contains('Signer #\d+')) {
     throw "Android release verifier does not inspect every signing certificate."
+}
+$publisher = Get-Content -Raw -LiteralPath (Join-Path $root "scripts/publish-android-signing-secrets.ps1")
+foreach ($requiredSecret in @(
+    "ANDROID_RELEASE_KEYSTORE_BASE64",
+    "ANDROID_RELEASE_STORE_PASSWORD",
+    "ANDROID_RELEASE_KEY_PASSWORD",
+    "ANDROID_RELEASE_KEY_ALIAS",
+    "ANDROID_RELEASE_CERT_SHA256",
+    "StandardInput"
+)) {
+    if (-not $publisher.Contains($requiredSecret)) {
+        throw "The protected GitHub signing-secret publisher is missing required behavior: $requiredSecret"
+    }
 }
 Write-Host "Android standalone signing helper PowerShell syntax and structure checks passed."
 Write-Host "A real signing run still requires owner-held old/new keystores, a generated lineage and physical/emulator acceptance."

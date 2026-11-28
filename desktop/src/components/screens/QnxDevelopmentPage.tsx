@@ -327,15 +327,15 @@ export function QnxDevelopmentPage() {
 
       <section className="panel diag-card">
         <div className="panel-heading"><div><span className="eyebrow muted">VIRTUAL TARGET</span><h3>QNX QEMU deployment</h3></div><Activity size={18} className="muted-icon" /></div>
-        <p className="settings-section-description">Build the Neutrino agent, IPC client, POS resource manager and POS test client, then stage the verified executables into a per-architecture mkqnximage workspace. The generated IFS snippet installs them in /usr/bin and the post-start snippet runs the health, heartbeat and POS resource-manager smoke tests.</p>
+        <p className="settings-section-description">Build the Neutrino agent, IPC client, POS resource manager and POS test client, then link the verified executables into a per-architecture mkqnximage workspace without copying host file data. The IFS build still embeds those files in the guest image; the post-start snippet runs the health, heartbeat and POS resource-manager smoke tests.</p>
         <DetailRow label="QEMU host" value={status?.qemuHostSupported ? "Ubuntu 22.04 / 24.04 x86-64" : "Unsupported host for this QEMU workflow"} ok={Boolean(status?.qemuHostSupported)} />
         <DetailRow label="Workspace" value={status?.qemuImageDir || "Not created"} />
         <DetailRow label="Staged architecture" value={qemuStageReady ? effectiveTargetArch + " · hashes verified" : "Not staged for selected architecture"} ok={qemuStageReady} />
         <DetailRow label="QEMU image" value={qemuImageReady ? "Build command succeeded" : "Not built for selected architecture"} ok={qemuImageReady} />
         <div className="form-footer">
-          <span className="muted small-text">All five binaries must have valid SHA-256 sidecars.</span>
+          <span className="muted small-text">All five binaries need valid SHA-256 sidecars. Build outputs and the QEMU workspace must share one filesystem for hard links.</span>
           <button className="btn-primary" disabled={!canStageQemu || Boolean(busy)} onClick={() => void runOperation("qemu-stage", () => invoke<QnxResult>("qnx_stage_qemu_overlay", { installRoot: installRoot.trim() || null, architecture: effectiveTargetArch }))}>
-            {busy === "qemu-stage" ? <LoaderCircle size={15} className="spin" /> : <HardDrive size={15} />} Stage verified binaries
+            {busy === "qemu-stage" ? <LoaderCircle size={15} className="spin" /> : <HardDrive size={15} />} Link verified binaries (no copy)
           </button>
         </div>
         <div className="form-footer">

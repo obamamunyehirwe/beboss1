@@ -22,6 +22,7 @@ if (Test-Path $certificate) {
 
 Write-Host "Creating a new PKCS#12 Android release key outside the repository."
 Write-Host "Store and key passwords will be requested securely by keytool."
+Write-Host "At the private-key password prompt, press Enter to reuse the store password; the protected publisher validates the PKCS#12 certificate with that password."
 & keytool -genkeypair -v -storetype PKCS12 -keystore $keystore -alias $alias -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=BeBoss Android Upload,O=BeBoss Retail,C=RW"
 if ($LASTEXITCODE -ne 0) { throw "keytool failed to create the new upload key." }
 
