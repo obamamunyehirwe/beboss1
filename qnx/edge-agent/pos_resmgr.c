@@ -18,6 +18,7 @@
 #include <sys/dispatch.h>
 #include <sys/iofunc.h>
 #include <sys/neutrino.h>
+#include <sys/procmgr.h>
 #include <sys/resmgr.h>
 
 #include "protocol.h"
@@ -65,6 +66,10 @@ static int beboss_pos_write(resmgr_context_t *ctp, io_write_t *msg,
     }
 
     nbytes = _IO_WRITE_GET_NBYTES(msg);
+    if ((size_t)ctp->info.srcmsglen < (size_t)ctp->offset + sizeof(io_write_t) ||
+        nbytes > (size_t)ctp->info.srcmsglen - (size_t)ctp->offset - sizeof(io_write_t)) {
+        return EBADMSG;
+    }
     if (nbytes == 0u) {
         _IO_SET_WRITE_NBYTES(ctp, 0);
         return EOK;
@@ -169,8 +174,10 @@ static int beboss_pos_read(resmgr_context_t *ctp, io_read_t *msg,
 
 int main(void)
 {
+    unsigned domain = (geteuid() == 0) ? PROCMGR_ADN_ROOT : PROCMGR_ADN_NONROOT;
     dispatch_t *dpp;
     dispatch_context_t *ctp;
+    int channel_id;
     resmgr_attr_t resmgr_attr;
     resmgr_connect_funcs_t connect_funcs;
     resmgr_io_funcs_t io_funcs;
@@ -181,15 +188,30 @@ int main(void)
         return EXIT_FAILURE;
     }
 
+    if (procmgr_ability(0,
+            domain | PROCMGR_AOP_ALLOW | PROCMGR_AID_PUBLIC_CHANNEL,
+            PROCMGR_AID_EOL) != EOK) {
+        perror("BeBoss POS resource manager: public-channel ability");
+        return EXIT_FAILURE;
+    }
+
     g_edge_connection = connect_edge_agent();
     if (g_edge_connection == -1) {
         perror("BeBoss POS resource manager: connect to edge agent");
         return EXIT_FAILURE;
     }
 
-    dpp = dispatch_create_channel(-1, DISPATCH_FLAG_NOLOCK);
+    channel_id = ChannelCreate(_NTO_CHF_UNBLOCK | _NTO_CHF_DISCONNECT);
+    if (channel_id == -1) {
+        perror("BeBoss POS resource manager: ChannelCreate");
+        (void)name_close(g_edge_connection);
+        return EXIT_FAILURE;
+    }
+
+    dpp = dispatch_create_channel(channel_id, DISPATCH_FLAG_NOLOCK);
     if (dpp == NULL) {
         perror("BeBoss POS resource manager: dispatch_create_channel");
+        (void)ChannelDestroy(channel_id);
         (void)name_close(g_edge_connection);
         return EXIT_FAILURE;
     }
