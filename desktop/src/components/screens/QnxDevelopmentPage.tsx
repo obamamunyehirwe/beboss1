@@ -160,7 +160,7 @@ export function QnxDevelopmentPage() {
     setBusy(name);
     setError("");
     setResult(null);
-    if (["agent", "client", "resmgr", "resmgr-test"].includes(name)) {
+    if (["agent", "client", "resmgr", "resmgr-test", "tcp-bridge"].includes(name)) {
       setStagedArchitecture("");
       setBuiltArchitecture("");
     }
@@ -306,6 +306,9 @@ export function QnxDevelopmentPage() {
           <button className="btn-outline" disabled={!sdkReady || !selectedTargetVerified || Boolean(busy)} onClick={() => void runOperation("resmgr-test", () => invoke<QnxResult>("qnx_build_pos_resource_manager_test", { installRoot: installRoot.trim() || null, targetArch: effectiveTargetArch }))}>
             {busy === "resmgr-test" ? <LoaderCircle size={15} className="spin" /> : <Terminal size={15} />} Build POS test client
           </button>
+          <button className="btn-outline" disabled={!sdkReady || !selectedTargetVerified || Boolean(busy)} onClick={() => void runOperation("tcp-bridge", () => invoke<QnxResult>("qnx_build_tcp_pos_bridge", { installRoot: installRoot.trim() || null, targetArch: effectiveTargetArch }))}>
+            {busy === "tcp-bridge" ? <LoaderCircle size={15} className="spin" /> : <Activity size={15} />} Build TCP POS bridge
+          </button>
         </div>
       </section>
 
@@ -330,7 +333,7 @@ export function QnxDevelopmentPage() {
         <DetailRow label="Staged architecture" value={qemuStageReady ? effectiveTargetArch + " · hashes verified" : "Not staged for selected architecture"} ok={qemuStageReady} />
         <DetailRow label="QEMU image" value={qemuImageReady ? "Build command succeeded" : "Not built for selected architecture"} ok={qemuImageReady} />
         <div className="form-footer">
-          <span className="muted small-text">All four binaries must have valid SHA-256 sidecars.</span>
+          <span className="muted small-text">All five binaries must have valid SHA-256 sidecars.</span>
           <button className="btn-primary" disabled={!canStageQemu || Boolean(busy)} onClick={() => void runOperation("qemu-stage", () => invoke<QnxResult>("qnx_stage_qemu_overlay", { installRoot: installRoot.trim() || null, architecture: effectiveTargetArch }))}>
             {busy === "qemu-stage" ? <LoaderCircle size={15} className="spin" /> : <HardDrive size={15} />} Stage verified binaries
           </button>
