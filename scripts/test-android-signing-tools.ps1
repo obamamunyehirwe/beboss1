@@ -31,7 +31,9 @@ foreach ($pattern in @(
     "--rotation-min-sdk-version",
     "Min=24;\s*Max=27",
     "Min=28;\s*Max=32",
-    "Min=33;\s*Max=100"
+    "Min=33;\s*Max=100",
+    "API 24–27 still use the exposed historical signer",
+    "remain dependent on the exposed historical private key"
 )) {
     if ($sign -notmatch $pattern) {
         throw "Android signing helper is missing its rotation/compatibility check: $pattern"

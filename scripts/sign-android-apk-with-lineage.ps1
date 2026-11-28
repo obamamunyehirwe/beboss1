@@ -57,7 +57,8 @@ if (-not (Test-Path -LiteralPath $outputDirectory)) {
 }
 
 Write-Warning "Signing needs the old and new private keys. apksigner will prompt; passwords are not passed as command-line arguments."
-Write-Warning "Android 7/8 devices (API 24–27) still verify with the historical signer. Test these devices separately; they remain dependent on the old key."
+Write-Warning "Android 7/8 devices (API 24–27) still use the exposed historical signer. This helper only verifies their legacy signature; it does not remediate key compromise on those devices."
+Write-Warning "Do not declare the Android 7/8 cohort migrated or secure. Keep this cohort on hold until the owner approves a separate support-retirement or app-identity migration plan."
 $arguments = @(
     "sign",
     "--ks", $OldKeystore, "--ks-key-alias", $OldAlias,
@@ -83,7 +84,8 @@ foreach ($range in @(@{Min=24; Max=27}, @{Min=28; Max=32}, @{Min=33; Max=100})) 
 
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $OutputApk).Hash
 Write-Host ""
-Write-Host "Rotated APK signature verification passed for API 24–27, 28–32 and 33+."
+Write-Host "APK signature verification passed: API 24–27 (historical signer only), API 28–32 (rotated lineage), API 33+ (rotated lineage)."
+Write-Host "SECURITY STATUS: API 24–27 remain dependent on the exposed historical private key and are not remediated by this APK."
 Write-Host "  Output: $([IO.Path]::GetFullPath($OutputApk))"
 Write-Host "  SHA-256: $hash"
 Write-Host "Next: independently inspect package ID, versionCode and signing lineage, install over a backed-up test device, then publish the final signed APK through BeBoss Admin."
