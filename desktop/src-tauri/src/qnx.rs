@@ -858,84 +858,178 @@ pub fn qnx_stage_qemu_overlay(
     })
 }
 
-fn qemu_directory(status: &QnxToolchainStatus) -> Result<PathBuf, String> {
+fn qemu_directory(
+    app: &tauri::AppHandle,
+    status: &QnxToolchainStatus,
+    architecture: &str,
+) -> Result<PathBuf, String> {
     if !status.qemu_host_supported {
-        return Err("The QNX SDP 8.0 QEMU quick-start image workflow requires an x86-64 Ubuntu 22.04 or 24.04 host.".into());
+        return Err("The QNX SDP 8.0 QEMU workflow requires an x86-64 Ubuntu 22.04 or 24.04 host.".into());
     }
-    let directory = status.qemu_image_dir.as_deref()
-        .ok_or("The unpacked QNX QEMU image directory was not found at QNX_BASE/images/qemu/qemu.")?;
-    let path = PathBuf::from(directory);
-    if !has_qemu_package_files(Some(&path)) {
-        return Err("The unpacked QNX QEMU image directory is empty. Install the QNX quick-start image package and run unpack_qemu_image.sh first.".into());
+    qemu_image_directory(app, architecture)
+}
+
+fn sha256_directory_tree(directory: &Path) -> Result<String, String> {
+    fn collect(root: &Path, current: &Path, entries: &mut Vec<(String, String, u64)>) -> Result<(), String> {
+        for item in fs::read_dir(current).map_err(|error| error.to_string())? {
+            let item = item.map_err(|error| error.to_string())?;
+            let path = item.path();
+            let file_type = item.file_type().map_err(|error| error.to_string())?;
+            if file_type.is_dir() {
+                collect(root, &path, entries)?;
+            } else if file_type.is_file() {
+                let relative = path.strip_prefix(root).map_err(|error| error.to_string())?;
+                let relative_text = relative.to_string_lossy().replace('\\', "/");
+                let metadata = item.metadata().map_err(|error| error.to_string())?;
+                entries.push((relative_text, sha256_file(&path)?, metadata.len()));
+            }
+        }
+        Ok(())
     }
-    Ok(path)
+
+    if !directory.is_dir() {
+        return Err(format!("QNX image output directory is missing: {}", directory.display()));
+    }
+    let mut entries = Vec::new();
+    collect(directory, directory, &mut entries)?;
+    entries.sort_by(|left, right| left.0.cmp(&right.0));
+    if entries.is_empty() {
+        return Err("mkqnximage did not produce any image output files.".into());
+    }
+    let mut digest = Sha256::new();
+    for (relative, file_hash, size) in entries {
+        digest.update(relative.as_bytes());
+        digest.update(b"\0");
+        digest.update(file_hash.as_bytes());
+        digest.update(b"\0");
+        digest.update(size.to_le_bytes());
+        digest.update(b"\n");
+    }
+    let value = digest.finalize();
+    Ok(value.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 #[tauri::command(rename_all = "camelCase")]
 pub fn qnx_build_qemu_image(
+    app: tauri::AppHandle,
     install_root: Option<String>,
     architecture: String,
 ) -> Result<QnxOperationResult, String> {
-    let status = required_status(install_root)?;
+    let status = required_status(&app, install_root)?;
     if !["x86_64", "aarch64le"].contains(&architecture.as_str()) {
         return Err("Choose x86_64 or aarch64le for the QEMU target.".into());
     }
     let mkqnximage = PathBuf::from(status.mkqnximage_path.as_deref().ok_or("mkqnximage is unavailable.")?);
     let (host, target) = status_paths(&status);
-    let directory = qemu_directory(&status)?;
+    let directory = qemu_directory(&app, &status, &architecture)?;
+    let (manifest_hash, manifest_json) = validate_qemu_stage(&directory, &architecture)?;
     let args = vec![
         "--type=qemu".into(),
         format!("--arch={architecture}"),
         "--build".into(),
     ];
     let (stdout, stderr) = run_checked(&mkqnximage, &host, &target, &args, Some(&directory))?;
+    let output_directory = directory.join("output");
+    let image_tree_hash = sha256_directory_tree(&output_directory)?;
 
     Ok(QnxOperationResult {
         success: true,
-        message: format!("Generated or updated the QNX QEMU image for {architecture}."),
+        message: format!("mkqnximage built the staged QNX {architecture} image. Image output-tree SHA-256 is {image_tree_hash}; staged-manifest SHA-256 is {manifest_hash}."),
         command: format!("mkqnximage --type=qemu --arch={architecture} --build"),
-        output_path: Some(directory.display().to_string()),
-        sha256: None,
+        output_path: Some(output_directory.display().to_string()),
+        sha256: Some(image_tree_hash),
         process_id: None,
         stdout,
         stderr,
+        manifest_json: Some(manifest_json),
     })
 }
 
 #[tauri::command(rename_all = "camelCase")]
 pub fn qnx_run_qemu(
+    app: tauri::AppHandle,
     install_root: Option<String>,
+    architecture: String,
 ) -> Result<QnxOperationResult, String> {
-    let status = required_status(install_root)?;
+    let status = required_status(&app, install_root)?;
     let mkqnximage = PathBuf::from(status.mkqnximage_path.as_deref().ok_or("mkqnximage is unavailable.")?);
     let (host, target) = status_paths(&status);
-    let directory = qemu_directory(&status)?;
+    let directory = qemu_directory(&app, &status, &architecture)?;
+    let _ = validate_qemu_stage(&directory, &architecture)?;
+    if !directory.join("output").is_dir() {
+        return Err("Build the staged QEMU image before launching it.".into());
+    }
 
-    let mut command = configured_command(&mkqnximage, Some(&host), Some(&target));
-    command.arg("--run").current_dir(&directory)
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    let child = command.spawn().map_err(|error| format!("Could not start the QNX QEMU target: {error}"))?;
+    let args = vec!["--run=-h".into()];
+    let (stdout, stderr) = run_checked(&mkqnximage, &host, &target, &args, Some(&directory))?;
+    let log_path = directory.join("output").join("qemu.out");
 
     Ok(QnxOperationResult {
         success: true,
-        message: "QEMU launch was handed to mkqnximage. Confirm the target boot in the QEMU window or serial console.".into(),
-        command: "mkqnximage --run".into(),
-        output_path: Some(directory.display().to_string()),
+        message: "mkqnximage --run=-h returned successfully. Guest boot is not assumed; watch output/qemu.out for the READY and PASS smoke-test lines.".into(),
+        command: "mkqnximage --run=-h".into(),
+        output_path: Some(log_path.display().to_string()),
         sha256: None,
-        process_id: Some(child.id()),
-        stdout: String::new(),
-        stderr: String::new(),
+        process_id: None,
+        stdout,
+        stderr,
+        manifest_json: None,
+    })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QnxLogChunk {
+    pub next_offset: u64,
+    pub text: String,
+    pub available: bool,
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn qnx_read_qemu_log(
+    app: tauri::AppHandle,
+    architecture: String,
+    offset: u64,
+) -> Result<QnxLogChunk, String> {
+    let directory = qemu_image_directory(&app, &architecture)?;
+    let log_path = directory.join("output").join("qemu.out");
+    if !log_path.is_file() {
+        return Ok(QnxLogChunk {
+            next_offset: 0,
+            text: "QEMU console log has not been created yet. Start the headless QEMU target first.\n".into(),
+            available: false,
+        });
+    }
+
+    let mut file = fs::File::open(&log_path).map_err(|error| error.to_string())?;
+    let length = file.metadata().map_err(|error| error.to_string())?.len();
+    let start = if offset > length { 0 } else { offset };
+    file.seek(SeekFrom::Start(start)).map_err(|error| error.to_string())?;
+
+    const MAX_LOG_CHUNK_BYTES: usize = 64 * 1024;
+    let mut bytes = Vec::new();
+    file.take(MAX_LOG_CHUNK_BYTES as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    let next_offset = start.saturating_add(bytes.len() as u64);
+
+    Ok(QnxLogChunk {
+        next_offset,
+        text: String::from_utf8_lossy(&bytes).to_string(),
+        available: true,
     })
 }
 
 #[tauri::command(rename_all = "camelCase")]
 pub fn qnx_stop_qemu(
+    app: tauri::AppHandle,
     install_root: Option<String>,
+    architecture: String,
 ) -> Result<QnxOperationResult, String> {
-    let status = required_status(install_root)?;
+    let status = required_status(&app, install_root)?;
     let mkqnximage = PathBuf::from(status.mkqnximage_path.as_deref().ok_or("mkqnximage is unavailable.")?);
     let (host, target) = status_paths(&status);
-    let directory = qemu_directory(&status)?;
+    let directory = qemu_directory(&app, &status, &architecture)?;
     let args = vec!["--stop".into()];
     let (stdout, stderr) = run_checked(&mkqnximage, &host, &target, &args, Some(&directory))?;
 
@@ -948,6 +1042,7 @@ pub fn qnx_stop_qemu(
         process_id: None,
         stdout,
         stderr,
+        manifest_json: None,
     })
 }
 
