@@ -474,9 +474,13 @@ function validateSnapshot(input: unknown, owner: IosDeviceContext): Snapshot {
   }
   const shopProfile = source.shopProfile && typeof source.shopProfile === "object" ? source.shopProfile as Row : null;
   if (!shopProfile) throw new Error("The iPhone shop profile is missing.");
-  if (text(shopProfile.username).trim().toLowerCase() !== owner.ownerUsername ||
+  // Some Android v3 file exports predate the explicit shopProfile.username field.
+  // Their tenant binding is still authenticated by the shop-scoped BBSHARE2 key,
+  // and raw .beboss file import is restricted to the already owner-enrolled iPhone.
+  const packageUsername = text(shopProfile.username || shopProfile.ownerUsername).trim().toLowerCase();
+  if ((packageUsername && packageUsername !== owner.ownerUsername) ||
       normalizePhone(text(shopProfile.phone)) !== normalizePhone(owner.ownerPhone)) {
-    throw new Error("The local iPhone profile does not match the owner identity registered to this cloud shop.");
+    throw new Error("The DataShare package does not match the owner identity registered to this cloud shop.");
   }
   const limits: Record<SnapshotCollection, number> = {
     products: 100000, customers: 100000, sales: 500000, saleItems: 1000000,
@@ -867,8 +871,90 @@ async function handleIosSnapshotAction(
     };
   }
 
-  if (action !== "sync_upload") throw new Error("Unsupported iPhone snapshot operation.");
-  const incoming = scopeIosSnapshotByDeviceRole(validateSnapshot(body.snapshot, device), cloud.snapshot, device);
+  if (action === "share_export_file") {
+    if (device.role === "CASHIER") {
+      throw new Error("Cashier iPhones cannot export whole-shop DataShare files. Ask the owner or branch manager.");
+    }
+    const raw = validateSnapshot(body.snapshot, device);
+    const scoped = scopeIosSnapshotByDeviceRole(raw, cloud.snapshot, device);
+    return {
+      ok: true,
+      format: "beboss_branch_datashare_v3",
+      shopName: device.shopName,
+      createdAt: Date.now(),
+      snapshot: scoped
+    };
+  }
+
+  if (action === "share_export") {
+    if (device.role === "CASHIER") {
+      throw new Error("Cashier iPhones cannot export whole-shop DataShare packages. Ask the owner or branch manager.");
+    }
+    const raw = validateSnapshot(body.snapshot, device);
+    const scoped = scopeIosSnapshotByDeviceRole(raw, cloud.snapshot, device);
+    const parts = splitSnapshot(scoped);
+    if (parts.length > 200) throw new Error("This DataShare export is too large for one iPhone file. Sync first and export a smaller branch package.");
+    const tokens: string[] = [];
+    let totalBytes = 0;
+    for (const part of parts) {
+      const token = await encodeIosSnapshotToken(part, secrets.shopSecret);
+      totalBytes += token.length;
+      if (token.length > 4 * 1024 * 1024 || totalBytes > 10 * 1024 * 1024) {
+        throw new Error("The BBSHARE2 package exceeds the safe 10 MB iPhone transfer limit. Export a smaller branch package.");
+      }
+      tokens.push(token);
+    }
+    return {
+      ok: true,
+      format: "BEBOSS_BBSHARE2_PACKAGE_V1",
+      shopName: device.shopName,
+      ownerUsername: device.ownerUsername,
+      createdAt: Date.now(),
+      tokenCount: tokens.length,
+      tokens
+    };
+  }
+
+  if (action !== "sync_upload" && action !== "share_import" && action !== "share_import_raw") {
+    throw new Error("Unsupported iPhone snapshot operation.");
+  }
+  let rawIncoming: Snapshot;
+  if (action === "share_import_raw") {
+    if (device.role !== "OWNER") {
+      throw new Error("Only the registered owner iPhone can import an unsigned Android-compatible .beboss file. Use a signed BBSHARE2 token for manager-to-manager transfers.");
+    }
+    rawIncoming = validateSnapshot(body.snapshot, device);
+  } else if (action === "share_import") {
+    if (device.role === "CASHIER") {
+      throw new Error("Cashier iPhones cannot import whole-shop DataShare packages. Ask the owner or branch manager.");
+    }
+    if (!Array.isArray(body.tokens) || body.tokens.length < 1 || body.tokens.length > 200) {
+      throw new Error("A valid BBSHARE2 package with 1–200 signed chunks is required.");
+    }
+    const tokenRows = body.tokens.filter((value): value is string => typeof value === "string");
+    if (tokenRows.length !== body.tokens.length || tokenRows.some(value => !value.startsWith("BBSHARE2:"))) {
+      throw new Error("Only current shop-scoped BBSHARE2 packages are accepted by this iPhone. Legacy BBSHARE1 tokens must be verified through the owner recovery process.");
+    }
+    if (tokenRows.reduce((total, value) => total + value.length, 0) > 10 * 1024 * 1024) {
+      throw new Error("The selected DataShare file exceeds the safe 10 MB import limit.");
+    }
+    const decoded: Row[] = [];
+    const nonces = new Set<string>();
+    for (const token of tokenRows) {
+      const part = await verifyAndDecodeToken(token, undefined, secrets.shopSecret);
+      const metadata = part.metadata && typeof part.metadata === "object" ? part.metadata as Row : {};
+      const expiresAt = number(metadata.expiresAt);
+      if (expiresAt > 0 && Date.now() > expiresAt) throw new Error("This BBSHARE2 package has expired. Ask the owner to export a fresh package.");
+      const nonce = text(metadata.nonce);
+      if (nonce && nonces.has(nonce)) throw new Error("The DataShare package contains a duplicate signed chunk.");
+      if (nonce) nonces.add(nonce);
+      decoded.push(validateSnapshot(part, device));
+    }
+    rawIncoming = mergeSnapshotParts(decoded);
+  } else {
+    rawIncoming = validateSnapshot(body.snapshot, device);
+  }
+  const incoming = scopeIosSnapshotByDeviceRole(rawIncoming, cloud.snapshot, device);
   const expectedUpdatedAt = Math.max(0, Math.floor(number(body.expectedUpdatedAt)));
   if (expectedUpdatedAt !== cloud.latestUpdatedAt) {
     return {
@@ -997,7 +1083,9 @@ Deno.serve(async (req: Request) => {
       const result = await refreshDevice(body, admin);
       return json(200, result);
     }
-    if (body.action === "sync_status" || body.action === "sync_download" || body.action === "sync_upload") {
+    if (body.action === "sync_status" || body.action === "sync_download" || body.action === "sync_upload" ||
+        body.action === "share_export" || body.action === "share_import" ||
+        body.action === "share_export_file" || body.action === "share_import_raw") {
       const rawBody = JSON.stringify(body);
       if (rawBody.length > 12 * 1024 * 1024) {
         return json(413, { ok: false, message: "The iPhone snapshot request exceeds the safe upload size." });

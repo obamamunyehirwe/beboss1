@@ -5,6 +5,9 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import NetInfo from '@react-native-community/netinfo';
+import RNFS from 'react-native-fs';
+import Share from 'react-native-share';
+import { MasterAdminConsole } from './src/MasterAdminConsole';
 import { pick, keepLocalCopy, types as documentTypes, isErrorWithCode, errorCodes } from '@react-native-documents/picker';
 import {
   Branch, CartLine, CheckoutInput, Customer, HeldCart, Permissions, Product, Role, Sale, ShopProfile, Staff,
@@ -25,14 +28,15 @@ import { enableBiometricUnlock, requireBiometricUnlock, biometricAvailable } fro
 import {
   checkSubscriptionPaymentStatus, cloudConfigured, cloudSessionState, createSubscriptionCheckout, downloadIosCloudSnapshots, enrollIosDevice,
   getIosCloudSyncStatus, getIosDeviceCredential, requestOwnerPhoneVerification,
-  requestSecureIosSyncReadiness, signOutCloud, uploadIosCloudSnapshot, verifyOwnerPhoneCode
+  requestSecureIosSyncReadiness, signOutCloud, uploadIosCloudSnapshot, verifyOwnerPhoneCode,
+  exportIosDataShareFile, importIosDataShareFile, importIosDataSharePackage
 } from './src/services/cloud';
 import { calculateSubscriptionQuote, isSubscriptionActive, roundMoney } from './src/core/domain';
 import { buildReorderSuggestions } from './src/core/forecast';
 import { AnalyticsPeriod, computeBranchPerformance, computeCategorySalesBreakdown, computeCustomerAging, computeStaffPerformance } from './src/core/analytics';
 import { exportInventoryCsv, exportSalesCsv } from './src/services/reports';
 
-type Screen = 'dashboard' | 'pos' | 'inventory' | 'customers' | 'sales' | 'reports' | 'purchases' | 'branches' | 'staff' | 'sync' | 'subscription' | 'settings';
+type Screen = 'dashboard' | 'pos' | 'inventory' | 'customers' | 'sales' | 'reports' | 'purchases' | 'branches' | 'staff' | 'sync' | 'subscription' | 'settings' | 'admin';
 type ModalName = 'product' | 'adjust' | 'customer' | 'payment' | 'checkout' | 'quickSale' | 'purchase' | 'branch' | 'transfer' | 'staff' | 'settings' | 'scanner' | 'backup' | null;
 
 const money = (value: number, symbol = 'RWF') =>
@@ -885,6 +889,94 @@ function AppRoot(): React.JSX.Element {
     } finally { setBusy(false); }
   };
 
+  const exportDataShareFile = async () => {
+    if (!snapshot || !actor) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      requireRoleFeature('canExportImportData', 'export shop DataShare files');
+      if (actor.role === 'CASHIER') throw new Error('Cashier iPhones cannot export whole-shop DataShare files. Ask the owner or branch manager.');
+      if (!iosDeviceEnrolled) throw new Error('Enroll this iPhone with the registered owner and an active device invitation before using DataShare.');
+      const captured = await buildIosCloudSnapshot(actor);
+      const exported = await exportIosDataShareFile(captured.snapshot as unknown as Record<string, unknown>);
+      const safeName = (profile?.shopName || 'BeBoss').replace(/[^A-Za-z0-9_-]/g, '_');
+      const path = RNFS.DocumentDirectoryPath + '/' + safeName + '_Backup_' + Date.now() + '.beboss';
+      // Android's ShopDataTransferManager.exportShopPackage writes this same
+      // v3 JSON structure. The server has removed credential hashes and scoped
+      // this file to the authorised owner's shop or manager's assigned branch.
+      await RNFS.writeFile(path, JSON.stringify(exported.snapshot, null, 2), 'utf8');
+      await Share.open({ url: 'file://' + path, type: 'application/octet-stream', title: 'Share Android-compatible BeBoss .beboss file' });
+      setNotice('Android-compatible BeBoss .beboss file exported and shared.');
+    } catch (caught: any) {
+      if (!String(caught?.message || '').toLowerCase().includes('cancel')) setError(caught?.message || 'DataShare export failed.');
+    } finally { setBusy(false); }
+  };
+
+  const importDataShareFile = async () => {
+    if (!actor) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      requireRoleFeature('canExportImportData', 'import shop DataShare files');
+      if (!iosDeviceEnrolled) throw new Error('Enroll this iPhone with the registered owner and an active device invitation before using DataShare.');
+      const selectedFiles = await pick({
+        type: [documentTypes.allFiles],
+        mode: 'import',
+        allowMultiSelection: false,
+        presentationStyle: 'pageSheet'
+      });
+      const picked = selectedFiles[0];
+      if (!picked?.uri) throw new Error('The selected DataShare file could not be opened.');
+      const [copy] = await keepLocalCopy({
+        files: [{ uri: picked.uri, fileName: picked.name || 'beboss-datashare.beboss' }],
+        destination: 'cachesDirectory'
+      });
+      if (!copy || copy.status !== 'success' || !copy.localUri) {
+        throw new Error('The selected DataShare file could not be copied into the app cache.');
+      }
+      const fileUri = copy.localUri;
+      const filePath = fileUri.startsWith('file://') ? decodeURIComponent(fileUri.slice(7)) : fileUri;
+      const contents = await RNFS.readFile(filePath, 'utf8');
+      if (contents.length > 12 * 1024 * 1024) throw new Error('The selected DataShare file exceeds the safe 12 MB iPhone limit.');
+      const cloudStatus = await getIosCloudSyncStatus();
+      if (!cloudStatus.ready) throw new Error(cloudStatus.reason || 'The iPhone cloud device authorization is not ready.');
+
+      let upload;
+      const trimmed = contents.trim();
+      if (trimmed.startsWith('BBSHARE2:')) {
+        upload = await importIosDataSharePackage([trimmed], cloudStatus.latestUpdatedAt);
+      } else {
+        const pkg = JSON.parse(trimmed);
+        if (pkg?.format === 'BEBOSS_BBSHARE2_PACKAGE_V1' && Array.isArray(pkg.tokens)) {
+          upload = await importIosDataSharePackage(pkg.tokens, cloudStatus.latestUpdatedAt);
+        } else if (pkg?.metadata && pkg?.shopProfile &&
+          ['products', 'customers', 'sales', 'saleItems', 'customerPayments', 'purchases', 'stockTransfers', 'branches', 'users']
+            .every((key: string) => Array.isArray(pkg[key]))) {
+          if (actor.role !== 'OWNER') {
+            throw new Error('Unsigned Android-compatible .beboss files can only be imported by the registered owner iPhone. Use a signed BBSHARE2 token package for an authorised manager transfer.');
+          }
+          upload = await importIosDataShareFile(pkg, cloudStatus.latestUpdatedAt);
+        } else {
+          throw new Error('This is not a supported Android v3 .beboss file or current BBSHARE2 package.');
+        }
+      }
+      if (!upload.accepted) {
+        throw new Error(upload.conflict
+          ? 'The shop changed while this file was being imported. Refresh cloud data and retry with a newly exported package.'
+          : upload.message || 'The cloud rejected this DataShare import.');
+      }
+      const cloud = await downloadIosCloudSnapshots();
+      const summary = await mergeIosCloudSnapshots(cloud.snapshots, actor);
+      await reload(actor.id);
+      await refreshIosSyncStatus();
+      setNotice('Verified DataShare package merged. Updated ' + summary.products + ' products, ' +
+        summary.customers + ' customers, ' + summary.sales + ' sales, ' + summary.purchases +
+        ' purchases and ' + summary.transfers + ' branch transfers.');
+    } catch (caught: any) {
+      if (!(isErrorWithCode(caught) && caught.code === errorCodes.OPERATION_CANCELED)) {
+        setError(caught?.message || 'DataShare import failed.');
+      }
+    } finally { setBusy(false); }
+  };
+
   const requireRoleFeature = (permission: 'canExportImportData' | 'canExportReports' | 'canViewAnalytics', label: string) => {
     if (!actor || !actor[permission]) throw new Error('Your staff role does not have permission to ' + label + '.');
   };
@@ -1687,6 +1779,13 @@ function AppRoot(): React.JSX.Element {
       }} />
       <ButtonSecondary title="Export encrypted backup" onPress={() => { setBackupMode('EXPORT'); setBackupPassword(''); setModal('backup'); }} disabled={!actor.canExportImportData} />
       <ButtonSecondary title="Import encrypted backup" onPress={() => { setBackupMode('RESTORE'); setBackupPassword(''); setModal('backup'); }} disabled={!actor.canExportImportData} />
+      <SectionHeader title="Android / iPhone shop DataShare" />
+      <Text style={styles.muted}>Exchange v3 .beboss shop and branch files with Android. Signed BBSHARE2 transfer tokens are also accepted. Raw Android-compatible files are owner-only; manager transfers require a signed shop-scoped token package.</Text>
+      <ButtonSecondary title="Export Android-compatible .beboss file" onPress={() => { void exportDataShareFile(); }} disabled={!actor.canExportImportData || busy || !iosDeviceEnrolled || actor.role === 'CASHIER'} />
+      <ButtonSecondary title="Import .beboss / BBSHARE2 file" onPress={() => { void importDataShareFile(); }} disabled={!actor.canExportImportData || busy || !iosDeviceEnrolled} />
+      <SectionHeader title="Master administration" />
+      <Text style={styles.muted}>The Master Admin Console uses a separate Supabase SUPER_ADMIN session. Shop staff PINs do not grant administrator access.</Text>
+      <ButtonSecondary title="Open Master Admin Console" onPress={() => setScreen('admin')} />
       <SectionHeader title="Receipt printer (Bluetooth LE)" />
       <PrinterControls printer={printer} />
       <SectionHeader title="Terminal" />
@@ -1710,6 +1809,7 @@ function AppRoot(): React.JSX.Element {
     case 'sync': content = renderSync(); break;
     case 'subscription': content = renderSubscription(); break;
     case 'settings': content = renderSettings(); break;
+    case 'admin': content = <MasterAdminConsole onClose={() => setScreen('settings')} />; break;
     default: content = renderDashboard();
   }
 
@@ -1749,7 +1849,7 @@ function AppRoot(): React.JSX.Element {
         <View style={styles.moreShortcuts}>
           {[
             ['Purchases', 'purchases'], ['Branches', 'branches'], ['Staff', 'staff'],
-            ['Sync', 'sync'], ['Subscription', 'subscription']
+            ['Sync', 'sync'], ['Subscription', 'subscription'], ['Master Admin', 'admin']
           ].map(([label, key]) => (
             <Pressable key={key} onPress={() => setScreen(key as Screen)}><Text style={styles.moreShortcut}>{label}</Text></Pressable>
           ))}

@@ -372,6 +372,80 @@ export async function downloadIosCloudSnapshots(): Promise<IosCloudSnapshotReply
   };
 }
 
+export async function exportIosDataShareFile(snapshot: Record<string, unknown>): Promise<{
+  format: 'beboss_branch_datashare_v3'; shopName: string; createdAt: number;
+  snapshot: Record<string, unknown>;
+}> {
+  const reply = await postIosDeviceAction<{
+    format: 'beboss_branch_datashare_v3'; shopName: string; createdAt: number;
+    snapshot: Record<string, unknown>;
+  }>('share_export_file', { snapshot });
+  if (reply.format !== 'beboss_branch_datashare_v3' || !reply.snapshot ||
+      typeof reply.snapshot !== 'object') {
+    throw new Error('The server returned an invalid Android-compatible BeBoss DataShare file.');
+  }
+  return reply;
+}
+
+export async function importIosDataShareFile(snapshot: Record<string, unknown>, expectedUpdatedAt: number): Promise<IosCloudUploadResult> {
+  const reply = await postIosDeviceAction<{
+    ok: true; accepted: boolean; conflict?: boolean; latestUpdatedAt: number;
+    uploadedAt?: number; chunkCount?: number; message?: string;
+  }>('share_import_raw', {
+    snapshot,
+    expectedUpdatedAt: Math.max(0, Math.floor(expectedUpdatedAt))
+  });
+  return {
+    uploadedAt: Number(reply.uploadedAt) || 0,
+    latestUpdatedAt: Number(reply.latestUpdatedAt) || 0,
+    accepted: reply.accepted === true,
+    conflict: reply.conflict === true,
+    message: String(reply.message || ''),
+    chunkCount: Math.max(0, Number(reply.chunkCount) || 0)
+  };
+}
+
+export async function exportIosDataSharePackage(snapshot: Record<string, unknown>): Promise<{
+  format: 'BEBOSS_BBSHARE2_PACKAGE_V1';
+  shopName: string;
+  createdAt: number;
+  tokenCount: number;
+  tokens: string[];
+}> {
+  const reply = await postIosDeviceAction<{
+    format: 'BEBOSS_BBSHARE2_PACKAGE_V1'; shopName: string; createdAt: number;
+    tokenCount: number; tokens: string[];
+  }>('share_export', { snapshot });
+  if (reply.format !== 'BEBOSS_BBSHARE2_PACKAGE_V1' || !Array.isArray(reply.tokens) ||
+      reply.tokens.length < 1 || reply.tokens.length > 200 ||
+      reply.tokens.some(token => typeof token !== 'string' || !token.startsWith('BBSHARE2:'))) {
+    throw new Error('The secure DataShare service returned an invalid BBSHARE2 package.');
+  }
+  return reply;
+}
+
+export async function importIosDataSharePackage(tokens: string[], expectedUpdatedAt: number): Promise<IosCloudUploadResult> {
+  if (!Array.isArray(tokens) || tokens.length < 1 || tokens.length > 200 ||
+      tokens.some(token => typeof token !== 'string' || !token.startsWith('BBSHARE2:'))) {
+    throw new Error('The selected file is not a supported shop-scoped BBSHARE2 DataShare package.');
+  }
+  const reply = await postIosDeviceAction<{
+    ok: true; accepted: boolean; conflict?: boolean; latestUpdatedAt: number;
+    uploadedAt?: number; chunkCount?: number; message?: string;
+  }>('share_import', {
+    tokens,
+    expectedUpdatedAt: Math.max(0, Math.floor(expectedUpdatedAt))
+  });
+  return {
+    uploadedAt: Number(reply.uploadedAt) || 0,
+    latestUpdatedAt: Number(reply.latestUpdatedAt) || 0,
+    accepted: reply.accepted === true,
+    conflict: reply.conflict === true,
+    message: String(reply.message || ''),
+    chunkCount: Math.max(0, Number(reply.chunkCount) || 0)
+  };
+}
+
 /** The iPhone sync gate is opened only by the server after the device credential is revalidated. */
 export async function requestSecureIosSyncReadiness(): Promise<{
   ready: boolean;
