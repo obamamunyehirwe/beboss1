@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, CloudDownload, CloudUpload, Database, HardDriveDownload, Laptop, LoaderCircle, RefreshCw, Search, ShieldCheck, Wifi, WifiOff } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, Clock3, CloudDownload, CloudUpload, Database, HardDriveDownload, Laptop, LoaderCircle, RefreshCw, Search, ShieldCheck, Smartphone, Wifi, WifiOff } from "lucide-react";
 import { dateTime, n, s } from "../../lib/format";
 import type { CloudState, Snapshot } from "../../lib/types";
+import { formatSyncAge, summarizeDeviceFleet } from "../../lib/sync-operations";
 import { PageHeading, StatCard } from "../ui";
 
 type Pending = { id: string; payload: any; hlc: number; expectedUpdatedAt: number; queued?: boolean };
@@ -32,6 +33,8 @@ export function SyncHubPage({ cloud, deviceId, offline, snapshot, shopSyncKey, o
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
+  const [fleetFilter, setFleetFilter] = useState("ALL");
+  const [fleetQuery, setFleetQuery] = useState("");
 
   const loadStatus = useCallback(async () => {
     setLoading(true); setError("");
@@ -49,6 +52,22 @@ export function SyncHubPage({ cloud, deviceId, offline, snapshot, shopSyncKey, o
       setError(e instanceof Error ? e.message : "Could not read the local sync queue.");
     } finally { setLoading(false); }
   }, [shopSyncKey]);
+
+  const fleet = useMemo(
+    () => summarizeDeviceFleet(cloud.devices ?? [], cloud.serverTime || Date.now()),
+    [cloud.devices, cloud.serverTime]
+  );
+  const visibleFleet = useMemo(() => fleet.records.filter((record) => {
+    const state = record.state;
+    const matchesFilter = fleetFilter === "ALL" ||
+      (fleetFilter === "NEEDS_ATTENTION" && !["HEALTHY", "PAUSED"].includes(state)) ||
+      state === fleetFilter;
+    const device = record.device;
+    const term = fleetQuery.trim().toLowerCase();
+    const matchesQuery = !term || [device.device_name, device.assigned_user_name, device.assigned_username,
+      device.branch_name, device.device_id, device.role].some((value) => s(value).toLowerCase().includes(term));
+    return matchesFilter && matchesQuery;
+  }), [fleet.records, fleetFilter, fleetQuery]);
 
   useEffect(() => { void loadStatus(); }, [loadStatus]);
 
@@ -161,6 +180,50 @@ export function SyncHubPage({ cloud, deviceId, offline, snapshot, shopSyncKey, o
       <StatCard label="Verified chunks" value={String(cloud.verifiedChunks || 0)} sub="Signed snapshot integrity" icon={ShieldCheck} tone="purple" />
       <StatCard label="Last cloud sync" value={cloud.snapshotUpdatedAt ? "Synced" : "Never"} sub={lastSync} icon={CloudDownload} tone="blue" />
     </div>
+
+    <section className="panel span-2 sync-fleet-panel">
+      <div className="panel-heading">
+        <div><span className="eyebrow muted">ENTERPRISE OPERATIONS · CLOUD DEVICE REGISTRY</span><h3>Terminal fleet health</h3><p>Fleet state is based on each registered terminal's last successful cloud sync, not an assumed live connection.</p></div>
+        <span className="status-pill">{fleet.healthy} RECENTLY SYNCED</span>
+      </div>
+      <div className="stat-grid four">
+        <StatCard label="Recently synced" value={String(fleet.healthy)} sub="Successful sync in the last 15 minutes" icon={CheckCircle2} tone="green" />
+        <StatCard label="Delayed" value={String(fleet.delayed)} sub="16 minutes to 2 hours since last sync" icon={Clock3} tone="orange" />
+        <StatCard label="Stale" value={String(fleet.stale)} sub="More than 2 hours since last sync" icon={WifiOff} tone={fleet.stale ? "orange" : "blue"} />
+        <StatCard label="First sync / pairing" value={String(fleet.neverSynced + fleet.pendingPairing)} sub={fleet.neverSynced + " paired · " + fleet.pendingPairing + " awaiting pairing"} icon={Smartphone} />
+      </div>
+      <div className="enterprise-toolbar-controls">
+        <label className="enterprise-search"><Search size={15} /><input value={fleetQuery} onChange={(event) => setFleetQuery(event.target.value)} placeholder="Find a terminal, operator or branch" /></label>
+        <select aria-label="Filter terminal fleet by sync state" value={fleetFilter} onChange={(event) => setFleetFilter(event.target.value)}>
+          <option value="ALL">All terminal states</option>
+          <option value="NEEDS_ATTENTION">Needs attention</option>
+          <option value="HEALTHY">Recently synced</option>
+          <option value="DELAYED">Delayed</option>
+          <option value="STALE">Stale</option>
+          <option value="NEVER_SYNCED">Never synced</option>
+          <option value="PENDING_PAIRING">Pairing pending</option>
+          <option value="PAUSED">Paused</option>
+        </select>
+      </div>
+      {visibleFleet.length ? <div className="table-wrap">
+        <table><thead><tr><th>Terminal</th><th>Platform</th><th>Operator</th><th>Branch</th><th>Last successful sync</th><th>Sync health</th></tr></thead><tbody>
+          {visibleFleet.map((record) => {
+            const device = record.device;
+            const desktop = s(device.device_id).startsWith("DESKTOP:");
+            return <tr key={s(device.id) || s(device.device_id)}>
+              <td><strong>{s(device.device_name) || (desktop ? "BeBoss Desktop" : "POS terminal")}</strong><small className="cell-sub mono">{s(device.device_id) || "Invitation not redeemed"}</small></td>
+              <td>{desktop ? <><Laptop size={13} /> Desktop</> : <><Smartphone size={13} /> Android / POS</>}</td>
+              <td>{s(device.assigned_user_name) || s(device.assigned_username) || "Unassigned"}</td>
+              <td>{s(device.branch_name) || "Not assigned"}</td>
+              <td>{record.lastSyncedAt ? dateTime(record.lastSyncedAt) + " · " + formatSyncAge(record.ageMinutes) : "No successful sync recorded"}</td>
+              <td><StatusPill value={record.state.replaceAll("_", " ")} /></td>
+            </tr>;
+          })}
+        </tbody></table>
+      </div> : <div className="empty-state compact"><span><AlertTriangle size={20} /></span><strong>{fleet.total ? "No terminals match this filter" : "No registered terminals returned"}</strong><p>{fleet.total ? "Change the search or state filter to review another part of the fleet." : "Refresh cloud management records after the owner has registered the first terminal."}</p></div>}
+      <div className="health-foot"><span>Fleet summary</span><strong>{fleet.active} active · {fleet.paired} paired · {fleet.paused} paused · {fleet.total} total</strong></div>
+      <p className="panel-hint">Health thresholds: recently synced within 15 minutes; delayed up to 2 hours; stale after 2 hours. “Never synced” means the cloud device registry has no successful-sync timestamp yet.</p>
+    </section>
 
     {unassignedOutbox > 0 && <div className="global-alert error" role="alert">
       <AlertTriangle size={16} />

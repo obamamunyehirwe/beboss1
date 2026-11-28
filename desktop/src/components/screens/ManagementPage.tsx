@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { downloadCsv, money, n, rows, s } from "../../lib/format";
 import { summarizeOpenTransfers, transferAgeHours } from "../../lib/transfer-operations";
+import { deviceSyncHealth, formatSyncAge, summarizeDeviceFleet } from "../../lib/sync-operations";
 import type { CloudState, NavKey, Row, Snapshot } from "../../lib/types";
 import { Empty, PageHeading, StatCard, StatusPill } from "../ui";
 import "./ManagementPage.css";
@@ -45,6 +46,7 @@ export function ManagementPage({ cloud, snapshot, offline, onNavigate, onRefresh
   const activeBranches = branches.filter((item) => item.is_active === true);
   const activeStaff = staff.filter((item) => item.is_active === true);
   const activeDevices = devices.filter((item) => item.is_active === true);
+  const fleetSummary = summarizeDeviceFleet(devices, cloud.serverTime || Date.now());
   const transferSummary = summarizeOpenTransfers(rows(cloud.transfers));
   const openTransfers = transferSummary.openTransfers;
   const overdueTransfers = transferSummary.overdueTransfers;
@@ -107,6 +109,24 @@ export function ManagementPage({ cloud, snapshot, offline, onNavigate, onRefresh
       detail: "Cloud actions may be unavailable. Review the encrypted sync queue before closing the app.",
       count: 1, priority: "HIGH" as const, action: "sync" as NavKey,
       actionLabel: "Open sync hub", icon: WifiOff
+    }] : []),
+    ...(fleetSummary.stale ? [{
+      id: "devices-stale", title: "POS terminals have stopped syncing",
+      detail: fleetSummary.stale + " paired terminals have not reported a successful cloud sync for more than two hours. Check connectivity before relying on their latest inventory or sales state.",
+      count: fleetSummary.stale, priority: "HIGH" as const, action: "devices" as NavKey,
+      actionLabel: "Inspect stale terminals", icon: WifiOff
+    }] : []),
+    ...(fleetSummary.delayed ? [{
+      id: "devices-delayed", title: "Terminal synchronization is delayed",
+      detail: fleetSummary.delayed + " terminals have missed the 15-minute service window but reported within the last two hours.",
+      count: fleetSummary.delayed, priority: "MEDIUM" as const, action: "devices" as NavKey,
+      actionLabel: "Review fleet health", icon: Clock3
+    }] : []),
+    ...(fleetSummary.neverSynced ? [{
+      id: "devices-never-synced", title: "Paired terminals have never completed sync",
+      detail: fleetSummary.neverSynced + " active paired terminals have no successful cloud-sync timestamp.",
+      count: fleetSummary.neverSynced, priority: "MEDIUM" as const, action: "devices" as NavKey,
+      actionLabel: "Review first sync", icon: Smartphone
     }] : []),
     ...(openTransfers.length ? [{
       id: "transfers", title: "Stock transfers require follow-up",
@@ -172,8 +192,8 @@ export function ManagementPage({ cloud, snapshot, offline, onNavigate, onRefresh
     { title: "Stock transfers", description: "Track inter-branch requests, dispatched stock, receiving confirmations and overdue movements.", view: "transfers", icon: Truck, value: openTransfers.length + " open · " + overdueTransfers.length + " overdue", category: "INVENTORY" },
     { title: "Finance & reports", description: "Revenue, gross profit, margins, credit exposure and operating performance.", view: "reports", icon: BarChart3, value: "Snapshot-derived reports", category: "FINANCE" },
     { title: "Billing & subscription", description: "Plan status, hosted checkout, payment claims and licensed capacity.", view: "billing", icon: CreditCard, value: s(cloud.shop.subscription_status) || "Status unavailable", category: "PLATFORM" },
-    { title: "Sync & connectivity", description: "Cloud snapshot, encrypted outbox, verified chunks and synchronization health.", view: "sync", icon: RefreshCw, value: offline ? "Offline queue active" : cloud.verifiedChunks + " verified chunks", category: "PLATFORM" },
-    { title: "Backup & recovery", description: "Encrypted local backups, restore validation and signed branch exchange.", view: "backup", icon: Database, value: "Encrypted local storage", category: "PLATFORM" },
+    { title: "Enterprise sync & fleet", description: "Cloud snapshot integrity, encrypted outbox, terminal heartbeats, cross-device merge and LAN synchronization.", view: "sync", icon: RefreshCw, value: fleetSummary.healthy + " healthy · " + fleetSummary.needsAttention + " need review", category: "PLATFORM" },
+    { title: "Enterprise DataShare & recovery", description: "Signed branch packages, verified import previews, replay protection and encrypted disaster-recovery backups.", view: "backup", icon: Database, value: "BBSHARE2 · scoped exchange", category: "PLATFORM" },
     { title: "System health & diagnostics", description: "Inspect native runtime, SQLCipher integrity, network and printer health.", view: "diagnostics", icon: Activity, value: offline ? "Offline diagnostics available" : "Cloud diagnostics available", category: "PLATFORM" },
     { title: "Owner security & access", description: "Verify owner identity and run protected account-management operations.", view: "admin", icon: ShieldCheck, value: "Owner verification protected", category: "PEOPLE" },
     { title: "Platform administration", description: "Open restricted platform-wide administration and governance tools.", view: "masterAdmin", icon: ShieldCheck, value: "Role-protected console", category: "PLATFORM" },
@@ -215,6 +235,10 @@ export function ManagementPage({ cloud, snapshot, offline, onNavigate, onRefresh
       { Section: "SUMMARY", Item: "Active branches", Status: "CURRENT", Value: activeBranches.length, Details: "Cloud-managed locations" },
       { Section: "SUMMARY", Item: "Active staff", Status: "CURRENT", Value: activeStaff.length, Details: "Active shop identities" },
       { Section: "SUMMARY", Item: "Active devices", Status: "CURRENT", Value: activeDevices.length, Details: "Paired and pending active terminals" },
+      { Section: "SYNC FLEET", Item: "Recently synced terminals", Status: fleetSummary.healthy ? "HEALTHY" : "REVIEW", Value: fleetSummary.healthy, Details: "Successful sync within 15 minutes" },
+      { Section: "SYNC FLEET", Item: "Delayed terminals", Status: fleetSummary.delayed ? "DELAYED" : "CLEAR", Value: fleetSummary.delayed, Details: "Last successful sync 16 minutes to 2 hours ago" },
+      { Section: "SYNC FLEET", Item: "Stale terminals", Status: fleetSummary.stale ? "ESCALATE" : "CLEAR", Value: fleetSummary.stale, Details: "No successful sync for more than 2 hours" },
+      { Section: "SYNC FLEET", Item: "Paired terminals never synced", Status: fleetSummary.neverSynced ? "REVIEW" : "CLEAR", Value: fleetSummary.neverSynced, Details: "Paired active terminals without a successful sync timestamp" },
       { Section: "SUMMARY", Item: "Open stock transfers", Status: openTransfers.length ? "REVIEW" : "CLEAR", Value: openTransfers.length, Details: "Includes requested, in-transit, receipt-requested and cancellation-requested transfers" },
       { Section: "SUMMARY", Item: "Transfers unresolved for 24+ hours", Status: overdueTransfers.length ? "REVIEW" : "CLEAR", Value: overdueTransfers.length, Details: "Open transfers with a valid request timestamp at least 24 hours old" },
       { Section: "SUMMARY", Item: "Transfers unresolved for 72+ hours", Status: criticalTransfers.length ? "ESCALATE" : "CLEAR", Value: criticalTransfers.length, Details: "Critical transfer ageing; confirm terminal state before any repeat action" },
@@ -237,11 +261,15 @@ export function ManagementPage({ cloud, snapshot, offline, onNavigate, onRefresh
         Details: s(item.from_branch_name) + " → " + s(item.to_branch_name) + " · Age " +
           (transferAgeHours(item) == null ? "unknown" : transferAgeHours(item) + "h"),
       })),
-      ...devices.map((item) => ({
-        Section: "DEVICE", Item: s(item.device_name) || s(item.name) || "POS terminal",
-        Status: item.is_active ? (s(item.device_id) ? "ACTIVE · PAIRED" : "ACTIVE · PENDING") : "INACTIVE",
-        Value: s(item.platform), Details: s(item.branch_name) + " · " + (s(item.assigned_user_name) || "unassigned")
-      })),
+      ...devices.map((item) => {
+        const health = deviceSyncHealth(item, cloud.serverTime || Date.now());
+        return {
+          Section: "DEVICE", Item: s(item.device_name) || s(item.name) || "POS terminal",
+          Status: health.state,
+          Value: formatSyncAge(health.ageMinutes),
+          Details: s(item.branch_name) + " · " + (s(item.assigned_user_name) || "unassigned") + " · " + s(item.device_id)
+        };
+      }),
       ...activity.map((event) => ({
         Section: "ACTIVITY", Item: s(event.entity) + " · " + s(event.action), Status: s(event.actor),
         Value: new Date(s(event.created_at)).toLocaleString(), Details: s(event.detail) + " · " + s(event.device_id)
@@ -283,7 +311,7 @@ export function ManagementPage({ cloud, snapshot, offline, onNavigate, onRefresh
       <StatCard label="Products requiring review" value={lowStock.length.toLocaleString()} sub="At or below reorder threshold" icon={Package} tone="orange" />
       <StatCard label="Outstanding customer credit" value={money(receivables)} sub={customers.length + " customer accounts"} icon={Wallet} tone="blue" />
       <StatCard label="Organization footprint" value={activeBranches.length + " / " + activeStaff.length} sub="Active branches / staff" icon={Building2} tone="purple" />
-      <StatCard label="Registered POS terminals" value={activeDevices.length.toLocaleString()} sub={openTransfers.length + " open transfers · " + criticalTransfers.length + " critical (72h+) · " + money(monthlyAddon) + " device add-ons"} icon={Smartphone} tone="green" />
+      <StatCard label="Registered POS terminals" value={activeDevices.length.toLocaleString()} sub={fleetSummary.healthy + " recently synced · " + (fleetSummary.stale + fleetSummary.delayed + fleetSummary.neverSynced) + " need sync review · " + money(monthlyAddon) + " device add-ons"} icon={Smartphone} tone="green" />
     </div>
 
     <div className="management-control-grid">

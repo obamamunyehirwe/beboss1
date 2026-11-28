@@ -1342,15 +1342,27 @@ function NativeDesktopApp() {
         />}
         {view === "admin" && <OwnerAccessPage cloud={cloud} />}
         {view === "masterAdmin" && <AdminConsolePage />}
-        {view === "backup" && <BackupPage snapshot={snapshot} cloud={cloud} onCommit={commitSnapshot}
+        {view === "backup" && <BackupPage snapshot={snapshot} cloud={cloud} offline={offline} onCommit={commitSnapshot}
           onCreateBranchShare={async (branchIdFilter) => {
             const result = await callAction("create_branch_share", { snapshot, branchIdFilter });
-            return s(result.token);
+            if (typeof result.token !== "string") throw new Error("The server did not return a signed DataShare package.");
+            return {
+              token: result.token,
+              tokenLength: n(result.tokenLength),
+              expiresAt: n(result.expiresAt),
+              scope: s(result.scope) || "All branches",
+              counts: result.counts && typeof result.counts === "object" ? result.counts : {}
+            };
           }}
           onVerifyBranchShare={async (token) => {
             const result = await callAction("verify_branch_share", { token });
             if (!result.snapshot || typeof result.snapshot !== "object") throw new Error("The server did not return a verified branch snapshot.");
-            return result.snapshot as Snapshot;
+            return {
+              snapshot: result.snapshot as Snapshot,
+              scope: s(result.scope) || "All branches",
+              expiresAt: n(result.expiresAt),
+              counts: result.counts && typeof result.counts === "object" ? result.counts : {}
+            };
           }}
         />}
         {view === "settings" && <SettingsPage snapshot={snapshot} cloud={cloud} onCommit={commitSnapshot} offline={offline} preferences={preferences} onSavePreferences={saveDesktopPreferences} onNavigate={setView} onRefresh={refresh} version={window.beBossDesktop.version} />}
