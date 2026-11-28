@@ -19,6 +19,7 @@ local.properties
 .env.*.local
 debug.keystore
 release.keystore
+*.keystore
 
 # Tauri desktop build artifacts (never track compiled binaries)
 desktop/src-tauri/target/
