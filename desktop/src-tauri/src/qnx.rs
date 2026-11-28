@@ -659,6 +659,24 @@ pub fn qnx_build_pos_resource_manager_test(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+pub fn qnx_build_tcp_pos_bridge(
+    app: tauri::AppHandle,
+    install_root: Option<String>,
+    target_arch: String,
+) -> Result<QnxOperationResult, String> {
+    let status = required_status(&app, install_root)?;
+    compile_artifact(
+        &app,
+        &status,
+        &target_arch,
+        "beboss-qnx-tcp-pos-bridge.c",
+        POS_TCP_BRIDGE_SOURCE,
+        "beboss-qnx-tcp-pos-bridge",
+        "BeBoss QNX private-network POS bridge",
+    )
+}
+
+#[tauri::command(rename_all = "camelCase")]
 pub fn qnx_build_ifs(
     app: tauri::AppHandle,
     install_root: Option<String>,
