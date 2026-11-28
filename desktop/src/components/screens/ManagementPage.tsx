@@ -48,6 +48,7 @@ export function ManagementPage({ cloud, snapshot, offline, onNavigate, onRefresh
   const transferSummary = summarizeOpenTransfers(rows(cloud.transfers));
   const openTransfers = transferSummary.openTransfers;
   const overdueTransfers = transferSummary.overdueTransfers;
+  const warningTransfers = transferSummary.warningTransfers;
   const criticalTransfers = transferSummary.criticalTransfers;
   const pendingDevices = activeDevices.filter((item) => !s(item.device_id));
   const unassignedBranches = activeBranches.filter((item) => !s(item.manager_user_id) && !s(item.manager_name));
@@ -119,10 +120,10 @@ export function ManagementPage({ cloud, snapshot, offline, onNavigate, onRefresh
       count: criticalTransfers.length, priority: "HIGH" as const, action: "transfers" as NavKey,
       actionLabel: "Escalate transfers", icon: Clock3
     }] : []),
-    ...(overdueTransfers.length ? [{
+    ...(warningTransfers.length ? [{
       id: "transfers-overdue", title: "Stock transfers are overdue",
-      detail: overdueTransfers.length + " open transfers have been unresolved for at least 24 hours. Check terminal connectivity and outstanding dispatch, receipt or cancellation steps.",
-      count: overdueTransfers.length, priority: "MEDIUM" as const, action: "transfers" as NavKey,
+      detail: warningTransfers.length + " open transfers have been unresolved for at least 24 hours and less than 72 hours. Check terminal connectivity and outstanding dispatch, receipt or cancellation steps.",
+      count: warningTransfers.length, priority: "MEDIUM" as const, action: "transfers" as NavKey,
       actionLabel: "Review overdue items", icon: Clock3
     }] : []),
     ...(transferSummary.missingTimestamp.length ? [{

@@ -31,6 +31,7 @@ export function transferAgeHours(transfer: Row, now = Date.now()): number | null
 export type OpenTransferSummary = {
   openTransfers: Row[];
   overdueTransfers: Row[];
+  warningTransfers: Row[];
   criticalTransfers: Row[];
   missingTimestamp: Row[];
   oldestAgeHours: number;
@@ -47,7 +48,8 @@ export function summarizeOpenTransfers(transfers: readonly Row[], now = Date.now
 
   return {
     openTransfers,
-    overdueTransfers: aged.filter((item) => item.ageHours >= 24 && item.ageHours < 72).map((item) => item.transfer),
+    overdueTransfers: aged.filter((item) => item.ageHours >= 24).map((item) => item.transfer),
+    warningTransfers: aged.filter((item) => item.ageHours >= 24 && item.ageHours < 72).map((item) => item.transfer),
     criticalTransfers: aged.filter((item) => item.ageHours >= 72).map((item) => item.transfer),
     missingTimestamp: openTransfers.filter((transfer) => transferAgeHours(transfer, now) === null),
     oldestAgeHours: aged.reduce((oldest, item) => Math.max(oldest, item.ageHours), 0)

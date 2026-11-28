@@ -25,7 +25,8 @@ test("24-hour and 72-hour boundaries are classified without double-counting", ()
     { id: "critical", status: "CANCEL_REQUESTED", transfer_date: hoursAgo(72) },
     { id: "very-critical", status: "REQUESTED", transfer_date: hoursAgo(120) }
   ], NOW);
-  assert.deepEqual(result.overdueTransfers.map((item) => item.id), ["overdue", "late"]);
+  assert.deepEqual(result.warningTransfers.map((item) => item.id), ["overdue", "late"]);
+  assert.deepEqual(result.overdueTransfers.map((item) => item.id), ["overdue", "late", "critical", "very-critical"]);
   assert.deepEqual(result.criticalTransfers.map((item) => item.id), ["critical", "very-critical"]);
   assert.equal(result.oldestAgeHours, 120);
 });
@@ -37,7 +38,8 @@ test("numeric and ISO timestamps are supported while missing timestamps are repo
     { id: "missing", status: "RECEIPT_REQUESTED" },
     { id: "invalid", status: "CANCEL_REQUESTED", transfer_date: "not-a-date" }
   ], NOW);
-  assert.deepEqual(result.overdueTransfers.map((item) => item.id), ["numeric"]);
+  assert.deepEqual(result.warningTransfers.map((item) => item.id), ["numeric"]);
+  assert.deepEqual(result.overdueTransfers.map((item) => item.id), ["numeric", "iso"]);
   assert.deepEqual(result.criticalTransfers.map((item) => item.id), ["iso"]);
   assert.deepEqual(result.missingTimestamp.map((item) => item.id), ["missing", "invalid"]);
   assert.equal(transferAgeHours({ transfer_date: "not-a-date" }, NOW), null);
