@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Activity, AlertTriangle, CheckCircle2, Cpu, FileCode2, HardDrive, LoaderCircle, Play, RefreshCw, Square, Terminal, Wrench } from "lucide-react";
 import { PageHeading, StatCard } from "../ui";
@@ -20,7 +20,7 @@ type QnxStatus = {
   sdp8Ready: boolean;
   qccVariants: string[];
   qemuImageDir: string | null;
-  qemuPackageDirectoryPresent: boolean;
+  qemuWorkspacePresent: boolean;
   notes: string[];
 };
 
@@ -33,6 +33,13 @@ type QnxResult = {
   processId: number | null;
   stdout: string;
   stderr: string;
+  manifestJson: string | null;
+};
+
+type QnxLogChunk = {
+  nextOffset: number;
+  text: string;
+  available: boolean;
 };
 
 function DetailRow({ label, value, ok }: { label: string; value: string; ok?: boolean }) {
@@ -52,6 +59,11 @@ export function QnxDevelopmentPage() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [lastChecked, setLastChecked] = useState<number | null>(null);
+  const [stagedArchitecture, setStagedArchitecture] = useState("");
+  const [qemuLogActive, setQemuLogActive] = useState(false);
+  const [qemuLog, setQemuLog] = useState("");
+  const [qemuLogOffset, setQemuLogOffset] = useState(0);
+  const qemuLogOffsetRef = useRef(0);
 
   const refresh = useCallback(async () => {
     setBusy("probe");
