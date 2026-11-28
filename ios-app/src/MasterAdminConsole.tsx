@@ -89,6 +89,20 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
     ]);
   };
 
+  const closeConsole = async () => {
+    setBusy(true);
+    try {
+      await signOutMasterAdmin();
+    } catch (caught: any) {
+      setError(caught?.message || 'Master Admin sign-out failed.');
+    } finally {
+      setSession(null);
+      setData(null);
+      setBusy(false);
+      onClose();
+    }
+  };
+
   const filtered = <T extends AdminRow>(items: T[]) => {
     const term = search.trim().toLowerCase();
     if (!term) return items;
@@ -287,7 +301,7 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
 
   if (!session) return (
     <View style={styles.root}>
-      <View style={styles.header}><Text style={styles.title}>Master Admin</Text><Action title="Back" secondary onPress={onClose} /></View>
+      <View style={styles.header}><Text style={styles.title}>Master Admin</Text><Action title="Back" secondary onPress={() => { void closeConsole(); }} /></View>
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Secure Master Admin sign-in</Text>
         <Text style={styles.muted}>Use an existing BeBoss SUPER_ADMIN account. Shop owner PINs and staff credentials cannot access this console. Your administrator password is required every time the console is opened on this terminal.</Text>
@@ -304,7 +318,7 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
     <View style={styles.root}>
       <View style={styles.header}>
         <View style={{ flex: 1 }}><Text style={styles.title}>Master Admin Console</Text><Text style={styles.muted}>{session.email}</Text></View>
-        <Action title="Back" secondary onPress={onClose} />
+        <Action title="Back" secondary onPress={() => { void closeConsole(); }} />
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
         {TABS.map(item => <Pressable key={item} onPress={() => { setTab(item); setSearch(''); }} style={[styles.tab, tab === item && styles.tabSelected]}><Text style={[styles.tabText, tab === item && styles.tabTextSelected]}>{item}</Text></Pressable>)}
