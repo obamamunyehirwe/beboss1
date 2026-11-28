@@ -6,6 +6,7 @@ import {
   Wallet, WifiOff, FileClock
 } from "lucide-react";
 import { downloadCsv, money, n, rows, s } from "../../lib/format";
+import { summarizeOpenTransfers, transferAgeHours } from "../../lib/transfer-operations";
 import type { CloudState, NavKey, Row, Snapshot } from "../../lib/types";
 import { Empty, PageHeading, StatCard, StatusPill } from "../ui";
 import "./ManagementPage.css";
@@ -44,7 +45,10 @@ export function ManagementPage({ cloud, snapshot, offline, onNavigate, onRefresh
   const activeBranches = branches.filter((item) => item.is_active === true);
   const activeStaff = staff.filter((item) => item.is_active === true);
   const activeDevices = devices.filter((item) => item.is_active === true);
-  const openTransfers = rows(cloud.transfers).filter((item) => ["REQUESTED", "IN_TRANSIT", "RECEIPT_REQUESTED"].includes(s(item.status).toUpperCase()));
+  const transferSummary = summarizeOpenTransfers(rows(cloud.transfers));
+  const openTransfers = transferSummary.openTransfers;
+  const overdueTransfers = transferSummary.overdueTransfers;
+  const criticalTransfers = transferSummary.criticalTransfers;
   const pendingDevices = activeDevices.filter((item) => !s(item.device_id));
   const unassignedBranches = activeBranches.filter((item) => !s(item.manager_user_id) && !s(item.manager_name));
   const receivables = customers.reduce((sum, item) => sum + n(item.debtBalance), 0);
@@ -105,9 +109,27 @@ export function ManagementPage({ cloud, snapshot, offline, onNavigate, onRefresh
     }] : []),
     ...(openTransfers.length ? [{
       id: "transfers", title: "Stock transfers require follow-up",
-      detail: "Requests, in-transit movements or receipts are still open across the branch network.",
+      detail: "Requests, in-transit movements, receipt requests or cancellation requests remain unresolved across the branch network.",
       count: openTransfers.length, priority: "MEDIUM" as const, action: "transfers" as NavKey,
       actionLabel: "Review transfers", icon: Truck
+    }] : []),
+    ...(criticalTransfers.length ? [{
+      id: "transfers-critical", title: "Critical stock-transfer delays",
+      detail: criticalTransfers.length + " transfers have remained unresolved for at least 72 hours. Confirm the source and destination terminal state before repeating or changing a movement.",
+      count: criticalTransfers.length, priority: "HIGH" as const, action: "transfers" as NavKey,
+      actionLabel: "Escalate transfers", icon: Clock3
+    }] : []),
+    ...(overdueTransfers.length ? [{
+      id: "transfers-overdue", title: "Stock transfers are overdue",
+      detail: overdueTransfers.length + " open transfers have been unresolved for at least 24 hours. Check terminal connectivity and outstanding dispatch, receipt or cancellation steps.",
+      count: overdueTransfers.length, priority: "MEDIUM" as const, action: "transfers" as NavKey,
+      actionLabel: "Review overdue items", icon: Clock3
+    }] : []),
+    ...(transferSummary.missingTimestamp.length ? [{
+      id: "transfers-missing-time", title: "Transfer records need timestamp review",
+      detail: transferSummary.missingTimestamp.length + " open transfer records do not contain a usable request timestamp, so their age cannot be calculated.",
+      count: transferSummary.missingTimestamp.length, priority: "INFO" as const, action: "transfers" as NavKey,
+      actionLabel: "Inspect transfer records", icon: AlertTriangle
     }] : []),
     ...(pendingDevices.length ? [{
       id: "devices", title: "Devices are awaiting first pairing",
@@ -146,7 +168,7 @@ export function ManagementPage({ cloud, snapshot, offline, onNavigate, onRefresh
     { title: "Branch network", description: "Manage locations, branch leaders, operating status and targets.", view: "branches", icon: Building2, value: activeBranches.length + " active branches", category: "NETWORK" },
     { title: "People & permissions", description: "Review staff identities, roles, branch assignments and account status.", view: "staff", icon: ShieldCheck, value: activeStaff.length + " active staff", category: "PEOPLE" },
     { title: "POS devices", description: "Register terminals, manage pairing invitations and control device access.", view: "devices", icon: Smartphone, value: activeDevices.length + " active devices", category: "NETWORK" },
-    { title: "Stock transfers", description: "Track inter-branch requests, dispatched stock and receipt confirmation.", view: "transfers", icon: Truck, value: openTransfers.length + " open transfers", category: "INVENTORY" },
+    { title: "Stock transfers", description: "Track inter-branch requests, dispatched stock, receiving confirmations and overdue movements.", view: "transfers", icon: Truck, value: openTransfers.length + " open · " + overdueTransfers.length + " overdue", category: "INVENTORY" },
     { title: "Finance & reports", description: "Revenue, gross profit, margins, credit exposure and operating performance.", view: "reports", icon: BarChart3, value: "Snapshot-derived reports", category: "FINANCE" },
     { title: "Billing & subscription", description: "Plan status, hosted checkout, payment claims and licensed capacity.", view: "billing", icon: CreditCard, value: s(cloud.shop.subscription_status) || "Status unavailable", category: "PLATFORM" },
     { title: "Sync & connectivity", description: "Cloud snapshot, encrypted outbox, verified chunks and synchronization health.", view: "sync", icon: RefreshCw, value: offline ? "Offline queue active" : cloud.verifiedChunks + " verified chunks", category: "PLATFORM" },
@@ -192,7 +214,10 @@ export function ManagementPage({ cloud, snapshot, offline, onNavigate, onRefresh
       { Section: "SUMMARY", Item: "Active branches", Status: "CURRENT", Value: activeBranches.length, Details: "Cloud-managed locations" },
       { Section: "SUMMARY", Item: "Active staff", Status: "CURRENT", Value: activeStaff.length, Details: "Active shop identities" },
       { Section: "SUMMARY", Item: "Active devices", Status: "CURRENT", Value: activeDevices.length, Details: "Paired and pending active terminals" },
-      { Section: "SUMMARY", Item: "Open stock transfers", Status: openTransfers.length ? "REVIEW" : "CLEAR", Value: openTransfers.length, Details: "Requested, in transit or receipt requested" },
+      { Section: "SUMMARY", Item: "Open stock transfers", Status: openTransfers.length ? "REVIEW" : "CLEAR", Value: openTransfers.length, Details: "Includes requested, in-transit, receipt-requested and cancellation-requested transfers" },
+      { Section: "SUMMARY", Item: "Transfers unresolved for 24+ hours", Status: overdueTransfers.length ? "REVIEW" : "CLEAR", Value: overdueTransfers.length, Details: "Open transfers with a valid request timestamp at least 24 hours old" },
+      { Section: "SUMMARY", Item: "Transfers unresolved for 72+ hours", Status: criticalTransfers.length ? "ESCALATE" : "CLEAR", Value: criticalTransfers.length, Details: "Critical transfer ageing; confirm terminal state before any repeat action" },
+      { Section: "SUMMARY", Item: "Open transfers without timestamps", Status: transferSummary.missingTimestamp.length ? "DATA REVIEW" : "CLEAR", Value: transferSummary.missingTimestamp.length, Details: "Age cannot be calculated until a request timestamp is available" },
       ...branchPerformance.map((branch) => ({
         Section: "BRANCH", Item: branch.branchName, Status: branch.status,
         Value: Math.round(branch.monthlySales), Details: branch.transactionCount + " sales this month · target " + (branch.target ? Math.round(branch.targetProgress) + "%" : "not set") + " · manager " + (branch.managerName || "unassigned")
@@ -207,7 +232,9 @@ export function ManagementPage({ cloud, snapshot, offline, onNavigate, onRefresh
       })),
       ...openTransfers.map((item) => ({
         Section: "STOCK TRANSFER", Item: s(item.transfer_number) || s(item.id),
-        Status: s(item.status), Value: s(item.quantity) || "", Details: s(item.from_branch_name) + " → " + s(item.to_branch_name)
+        Status: s(item.status), Value: s(item.quantity) || "",
+        Details: s(item.from_branch_name) + " → " + s(item.to_branch_name) + " · Age " +
+          (transferAgeHours(item) == null ? "unknown" : transferAgeHours(item) + "h"),
       })),
       ...devices.map((item) => ({
         Section: "DEVICE", Item: s(item.device_name) || s(item.name) || "POS terminal",
@@ -255,7 +282,7 @@ export function ManagementPage({ cloud, snapshot, offline, onNavigate, onRefresh
       <StatCard label="Products requiring review" value={lowStock.length.toLocaleString()} sub="At or below reorder threshold" icon={Package} tone="orange" />
       <StatCard label="Outstanding customer credit" value={money(receivables)} sub={customers.length + " customer accounts"} icon={Wallet} tone="blue" />
       <StatCard label="Organization footprint" value={activeBranches.length + " / " + activeStaff.length} sub="Active branches / staff" icon={Building2} tone="purple" />
-      <StatCard label="Registered POS terminals" value={activeDevices.length.toLocaleString()} sub={openTransfers.length + " open stock transfers · " + money(monthlyAddon) + " device add-ons"} icon={Smartphone} tone="green" />
+      <StatCard label="Registered POS terminals" value={activeDevices.length.toLocaleString()} sub={openTransfers.length + " open transfers · " + criticalTransfers.length + " critical (72h+) · " + money(monthlyAddon) + " device add-ons"} icon={Smartphone} tone="green" />
     </div>
 
     <div className="management-control-grid">
