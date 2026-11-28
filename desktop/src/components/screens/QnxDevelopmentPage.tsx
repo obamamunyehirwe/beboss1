@@ -256,20 +256,44 @@ export function QnxDevelopmentPage() {
       </section>
 
       <section className="panel diag-card">
-        <div className="panel-heading"><div><span className="eyebrow muted">VIRTUAL TARGET</span><h3>QEMU lifecycle</h3></div><Activity size={18} className="muted-icon" /></div>
-        <p className="settings-section-description">The QNX SDP 8.0 quick-start QEMU workflow is enabled only on x86-64 Ubuntu 22.04 or 24.04 with the unpacked reference image. A non-empty directory is only a preliminary check; the build command must still validate its contents, and the guest boot must be confirmed in QEMU or its serial console.</p>
+        <div className="panel-heading"><div><span className="eyebrow muted">VIRTUAL TARGET</span><h3>QNX QEMU deployment</h3></div><Activity size={18} className="muted-icon" /></div>
+        <p className="settings-section-description">Build the Neutrino agent, IPC client, POS resource manager and POS test client, then stage the verified executables into a per-architecture mkqnximage workspace. The generated IFS snippet installs them in /usr/bin and the post-start snippet runs the health, heartbeat and POS resource-manager smoke tests.</p>
+        <DetailRow label="QEMU host" value={status?.qemuHostSupported ? "Ubuntu 22.04 / 24.04 x86-64" : "Unsupported host for this QEMU workflow"} ok={Boolean(status?.qemuHostSupported)} />
+        <DetailRow label="Workspace" value={status?.qemuImageDir || "Not created"} />
+        <DetailRow label="Staged architecture" value={qemuStageReady ? effectiveTargetArch + " · hashes verified" : "Not staged for selected architecture"} ok={qemuStageReady} />
         <div className="form-footer">
-          <span className="muted small-text">{status?.qemuPackageDirectoryPresent ? "Files found in QEMU package directory" : "QEMU reference package missing or directory empty"}</span>
-          <button className="btn-outline" disabled={!canBuildImage || Boolean(busy)} onClick={() => void runOperation("qemu-build", () => invoke<QnxResult>("qnx_build_qemu_image", { installRoot: installRoot.trim() || null, architecture: effectiveTargetArch }))}>
-            {busy === "qemu-build" ? <LoaderCircle size={15} className="spin" /> : <Wrench size={15} />} Prepare image
+          <span className="muted small-text">All four binaries must have valid SHA-256 sidecars.</span>
+          <button className="btn-primary" disabled={!canStageQemu || Boolean(busy)} onClick={() => void runOperation("qemu-stage", () => invoke<QnxResult>("qnx_stage_qemu_overlay", { installRoot: installRoot.trim() || null, architecture: effectiveTargetArch }))}>
+            {busy === "qemu-stage" ? <LoaderCircle size={15} className="spin" /> : <HardDrive size={15} />} Stage verified binaries
           </button>
         </div>
         <div className="form-footer">
-          <span className="muted small-text">QNX VM target</span>
+          <span className="muted small-text">mkqnximage --type=qemu --arch={effectiveTargetArch} --build</span>
+          <button className="btn-outline" disabled={!canRunQemu || Boolean(busy)} onClick={() => void runOperation("qemu-build", () => invoke<QnxResult>("qnx_build_qemu_image", { installRoot: installRoot.trim() || null, architecture: effectiveTargetArch }))}>
+            {busy === "qemu-build" ? <LoaderCircle size={15} className="spin" /> : <Wrench size={15} />} Prepare QEMU image
+          </button>
+        </div>
+        <div className="form-footer">
+          <span className="muted small-text">{qemuLogActive ? "Headless QEMU console polling" : "Guest console is available after launch"}</span>
           <div className="heading-actions">
-            <button className="btn-primary" disabled={!canBuildImage || Boolean(busy)} onClick={() => void runOperation("qemu-run", () => invoke<QnxResult>("qnx_run_qemu", { installRoot: installRoot.trim() || null }))}><Play size={15} /> Launch QEMU</button>
-            <button className="btn-outline" disabled={!canBuildImage || Boolean(busy)} onClick={() => void runOperation("qemu-stop", () => invoke<QnxResult>("qnx_stop_qemu", { installRoot: installRoot.trim() || null }))}><Square size={15} /> Stop QEMU</button>
+            <button className="btn-primary" disabled={!canRunQemu || Boolean(busy) || qemuLogActive} onClick={() => {
+              qemuLogOffsetRef.current = 0;
+              setQemuLogOffset(0);
+              setQemuLog("");
+              void runOperation("qemu-run", () => invoke<QnxResult>("qnx_run_qemu", { installRoot: installRoot.trim() || null, architecture: effectiveTargetArch }))
+                .then((next) => { if (next) setQemuLogActive(true); });
+            }}><Play size={15} /> Launch headless QEMU</button>
+            <button className="btn-outline" disabled={!canRunQemu || Boolean(busy)} onClick={() => {
+              setQemuLogActive(false);
+              void runOperation("qemu-stop", () => invoke<QnxResult>("qnx_stop_qemu", { installRoot: installRoot.trim() || null, architecture: effectiveTargetArch }));
+            }}><Square size={15} /> Stop QEMU</button>
           </div>
+        </div>
+        <div className="panel-heading"><div><span className="eyebrow muted">LIVE GUEST OUTPUT</span><h3>QNX serial console</h3></div><Terminal size={18} className="muted-icon" /></div>
+        <pre className="qnx-output" aria-label="QNX QEMU console output">{qemuLog || "Waiting for output/qemu.out. Launch the headless QEMU image to stream boot and Neutrino IPC test output here."}</pre>
+        <div className="form-footer">
+          <span className="muted small-text">Read offset: {qemuLogOffset.toLocaleString()} bytes · {qemuLogActive ? "Streaming" : "Paused"}</span>
+          <button className="btn-outline" disabled={!qemuLog} onClick={() => { qemuLogOffsetRef.current = 0; setQemuLogOffset(0); setQemuLog(""); }}>Clear console</button>
         </div>
       </section>
     </div>
@@ -286,6 +310,7 @@ export function QnxDevelopmentPage() {
       {result.sha256 && <DetailRow label="SHA-256" value={result.sha256} />}
       {result.stdout && <pre className="qnx-output">{result.stdout}</pre>}
       {result.stderr && <pre className="qnx-output">{result.stderr}</pre>}
+      {result.manifestJson && <pre className="qnx-output">{result.manifestJson}</pre>}
     </section> : null}
   </div>;
 }
