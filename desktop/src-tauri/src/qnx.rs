@@ -307,12 +307,11 @@ fn qemu_workspace_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .join("qemu"))
 }
 
-fn qemu_image_directory(app: &tauri::AppHandle, architecture: &str) -> Result<PathBuf, String> {
+fn qemu_arch_directory(root: &Path, architecture: &str) -> Result<PathBuf, String> {
     if !["x86_64", "aarch64le"].contains(&architecture) {
         return Err("Choose x86_64 or aarch64le for the QEMU target.".into());
     }
-    let root = qemu_workspace_root(app)?;
-    fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    fs::create_dir_all(root).map_err(|error| error.to_string())?;
     let root = root.canonicalize().map_err(|error| error.to_string())?;
     let image = root.join(architecture);
     fs::create_dir_all(&image).map_err(|error| error.to_string())?;
@@ -321,6 +320,10 @@ fn qemu_image_directory(app: &tauri::AppHandle, architecture: &str) -> Result<Pa
         return Err("The QEMU image directory resolved outside the BeBoss workbench workspace.".into());
     }
     Ok(image)
+}
+
+fn qemu_image_directory(app: &tauri::AppHandle, architecture: &str) -> Result<PathBuf, String> {
+    qemu_arch_directory(&qemu_workspace_root(app)?, architecture)
 }
 
 fn supports_qemu_host_os(release: &str) -> bool {
@@ -1068,22 +1071,14 @@ mod tests {
     }
 
     #[test]
-    fn qemu_package_directory_detection_requires_content() {
-        let directory = env::temp_dir().join(format!("beboss-qnx-image-test-{}", Uuid::new_v4().simple()));
-        fs::create_dir_all(&directory).expect("fixture directory should be created");
-        assert!(!has_qemu_package_files(Some(&directory)));
-        fs::write(directory.join("README.txt"), "package fixture").expect("fixture file should be written");
-        assert!(has_qemu_package_files(Some(&directory)));
-        let _ = fs::remove_dir_all(directory);
-    }
-
-    #[test]
-    fn qemu_reference_image_layout_uses_the_unpacked_nested_directory() {
-        let root = env::temp_dir().join(format!("beboss-qnx-qemu-root-{}", Uuid::new_v4().simple()));
-        let nested = root.join("images/qemu/qemu");
-        fs::create_dir_all(&nested).expect("nested QEMU image directory should be created");
-        let resolved = qemu_image_directory(Some(&root)).expect("unpacked image directory should resolve");
-        assert_eq!(resolved, nested.canonicalize().expect("fixture path should canonicalize"));
+    fn qemu_workspace_creates_isolated_architecture_folders() {
+        let root = env::temp_dir().join(format!("beboss-qnx-qemu-test-{}", Uuid::new_v4().simple()));
+        let x86 = qemu_arch_directory(&root, "x86_64").expect("x86 image directory should resolve");
+        let arm = qemu_arch_directory(&root, "aarch64le").expect("AArch64 image directory should resolve");
+        assert!(x86.starts_with(&root.canonicalize().expect("root should exist")));
+        assert!(arm.starts_with(&root.canonicalize().expect("root should exist")));
+        assert_ne!(x86, arm);
+        assert!(qemu_arch_directory(&root, "../outside").is_err());
         let _ = fs::remove_dir_all(root);
     }
 
@@ -1093,5 +1088,58 @@ mod tests {
         assert!(supports_qemu_host_os("ID=ubuntu\nVERSION_ID=\"24.04\"\n"));
         assert!(!supports_qemu_host_os("ID=debian\nVERSION_ID=\"12\"\n"));
         assert!(!supports_qemu_host_os("ID=ubuntu\nVERSION_ID=\"26.04\"\n"));
+    }
+
+    #[test]
+    fn artifact_sidecar_detects_modified_build_output() {
+        let directory = env::temp_dir().join(format!("beboss-qnx-artifact-test-{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&directory).expect("test directory should be created");
+        let binary = directory.join("agent-x86_64");
+        fs::write(&binary, b"qnx executable fixture").expect("fixture binary should be written");
+        let original_hash = sha256_file(&binary).expect("fixture hash should be calculated");
+        write_sha256_sidecar(&binary, &original_hash).expect("sidecar should be written");
+        assert!(verify_sha256_sidecar(&binary).is_ok());
+
+        fs::write(&binary, b"tampered qnx executable").expect("tampered binary should be written");
+        assert!(verify_sha256_sidecar(&binary).is_err());
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn qemu_manifest_detects_wrong_architecture_and_binary_tampering() {
+        let directory = env::temp_dir().join(format!("beboss-qnx-stage-test-{}", Uuid::new_v4().simple()));
+        let edge = directory.join("local/beboss-edge");
+        fs::create_dir_all(&edge).expect("staging directory should be created");
+        let names = [
+            "beboss-qnx-edge-agent",
+            "beboss-qnx-ipc-client",
+            "beboss-qnx-pos-resmgr",
+            "beboss-qnx-pos-resmgr-test",
+        ];
+        let mut artifacts = Vec::new();
+        for name in names {
+            let path = edge.join(name);
+            fs::write(&path, format!("fixture-{name}")).expect("fixture binary should be written");
+            artifacts.push(serde_json::json!({
+                "name": name,
+                "sha256": sha256_file(&path).expect("hash should be calculated")
+            }));
+        }
+        let manifest = serde_json::json!({
+            "schemaVersion": 1,
+            "targetArchitecture": "x86_64",
+            "artifacts": artifacts
+        });
+        let manifest_text = serde_json::to_string_pretty(&manifest).expect("manifest should serialize");
+        let digest = sha256_hex(manifest_text.as_bytes());
+        fs::write(edge.join("manifest.json"), &manifest_text).expect("manifest should be written");
+        fs::write(edge.join("manifest.sha256"), format!("{digest}\n")).expect("manifest hash should be written");
+
+        assert!(validate_qemu_stage(&directory, "x86_64").is_ok());
+        assert!(validate_qemu_stage(&directory, "aarch64le").is_err());
+
+        fs::write(edge.join(names[0]), b"modified executable").expect("tampered artifact should be written");
+        assert!(validate_qemu_stage(&directory, "x86_64").is_err());
+        let _ = fs::remove_dir_all(directory);
     }
 }
