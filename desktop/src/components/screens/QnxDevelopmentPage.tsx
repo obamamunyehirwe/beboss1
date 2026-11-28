@@ -96,20 +96,65 @@ export function QnxDevelopmentPage() {
     return () => { active = false; };
   }, []);
 
-  async function runOperation(name: string, operation: () => Promise<QnxResult>) {
+  async function runOperation(name: string, operation: () => Promise<QnxResult>): Promise<QnxResult | null> {
     setBusy(name);
     setError("");
     setResult(null);
+    if (["agent", "client", "resmgr", "resmgr-test"].includes(name)) {
+      setStagedArchitecture("");
+    }
     try {
       const next = await operation();
       setResult(next);
+      if (name === "qemu-stage") setStagedArchitecture(effectiveTargetArch);
       await refresh();
+      return next;
     } catch (cause) {
+      if (name === "qemu-run") setQemuLogActive(false);
       setError(cause instanceof Error ? cause.message : String(cause));
+      return null;
     } finally {
       setBusy("");
     }
   }
+
+  useEffect(() => {
+    if (!qemuLogActive) return;
+    let disposed = false;
+    let inFlight = false;
+
+    const readChunk = async () => {
+      if (disposed || inFlight) return;
+      inFlight = true;
+      try {
+        const chunk = await invoke<QnxLogChunk>("qnx_read_qemu_log", {
+          architecture: effectiveTargetArch,
+          offset: qemuLogOffsetRef.current
+        });
+        if (disposed) return;
+        if (chunk.nextOffset < qemuLogOffsetRef.current) {
+          qemuLogOffsetRef.current = 0;
+          setQemuLogOffset(0);
+          setQemuLog("");
+          return;
+        }
+        qemuLogOffsetRef.current = chunk.nextOffset;
+        setQemuLogOffset(chunk.nextOffset);
+        if (chunk.text) setQemuLog((current) => (current + chunk.text).slice(-200000));
+      } catch (cause) {
+        if (!disposed) setError(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void readChunk();
+    const timer = window.setInterval(() => void readChunk(), 750);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [qemuLogActive, effectiveTargetArch]);
 
   const sdkReady = Boolean(status?.sdp8Ready);
   const targetVariant = targetArch === "x86_64" ? "gcc_ntox86_64" : "gcc_ntoaarch64le";
@@ -122,8 +167,10 @@ export function QnxDevelopmentPage() {
         : targetArch;
   const selectedVariant = effectiveTargetArch === "x86_64" ? "gcc_ntox86_64" : "gcc_ntoaarch64le";
   const selectedTargetVerified = Boolean(status?.qccVariants.includes(selectedVariant));
-  const canBuildImage = sdkReady && selectedTargetVerified && Boolean(status?.qemuHostSupported)
-    && Boolean(status?.mkqnximagePath) && Boolean(status?.qemuPackageDirectoryPresent);
+  const canStageQemu = sdkReady && selectedTargetVerified && Boolean(status?.qemuHostSupported)
+    && Boolean(status?.mkqnximagePath);
+  const qemuStageReady = stagedArchitecture === effectiveTargetArch;
+  const canRunQemu = canStageQemu && qemuStageReady;
 
   return <div className="page-stack">
     <PageHeading eyebrow="DEVELOPER TOOLING · QNX SDP 8.0" title="QNX Development Center"
@@ -148,7 +195,7 @@ export function QnxDevelopmentPage() {
       <StatCard label="QNX SDP 8.0" value={sdkReady ? "Ready" : status ? "Not ready" : "Checking"} sub={status?.hostSupported ? status.hostOs + " · " + status.hostArch : "Supported x86-64 Windows/Linux host required"} icon={Cpu} tone={sdkReady ? "green" : "orange"} />
       <StatCard label="qcc compiler" value={status?.qccVariants.length ? "Compile-tested" : status?.qccFound ? "Detected only" : "Missing"} sub={status?.qccVariants.length ? "Verified: " + status.qccVariants.join(", ") : status?.qccPath || "Install QNX SDP 8.0"} icon={Terminal} tone={status?.qccVariants.length ? "green" : status?.qccFound ? "orange" : "red"} />
       <StatCard label="mkifs" value={status?.mkifsPath ? "Detected" : "Missing"} sub="QNX OS image filesystem builder" icon={FileCode2} tone={status?.mkifsPath ? "green" : "orange"} />
-      <StatCard label="QEMU package directory" value={status?.qemuPackageDirectoryPresent ? "Files detected" : "Missing or empty"} sub={status?.qemuImageDir || "Install the QNX QEMU reference package"} icon={HardDrive} tone={status?.qemuPackageDirectoryPresent ? "orange" : "red"} />
+      <StatCard label="QEMU workspace" value={status?.qemuWorkspacePresent ? "Created" : "Will be created"} sub={status?.qemuImageDir || "Per-user BeBoss QNX workspace"} icon={HardDrive} tone={status?.qemuWorkspacePresent ? "green" : "orange"} />
     </div>
 
     {error && <div className="global-alert error"><AlertTriangle size={16} /><span>{error}</span></div>}
