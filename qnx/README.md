@@ -110,7 +110,7 @@ Use \`gcc_ntoaarch64le\` and \`-aarch64le\` output suffixes for AArch64.
 
 ### 4. Stage the binaries into the QEMU image
 
-Select **Stage verified binaries**.
+Select **Link verified binaries (no copy)**.
 
 The workbench:
 
