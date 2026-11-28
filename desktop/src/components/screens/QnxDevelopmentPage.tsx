@@ -285,7 +285,7 @@ export function QnxDevelopmentPage() {
 
       <section className="panel diag-card">
         <div className="panel-heading"><div><span className="eyebrow muted">NEUTRINO SAMPLE</span><h3>Build BeBoss edge agent</h3></div><Terminal size={18} className="muted-icon" /></div>
-        <p className="settings-section-description">Compile a native QNX service that registers beboss-edge-gateway and processes health/echo messages with name_attach, MsgReceive and MsgReply.</p>
+        <p className="settings-section-description">Compile a native QNX Neutrino service that registers beboss/edge_agent and processes health, echo and receipt messages with name_attach, MsgReceive and MsgReply.</p>
         <label className="field-wide">Target architecture
           <select value={effectiveTargetArch} disabled={Boolean(busy) || qemuLogActive} onChange={(event) => setTargetArch(event.target.value)}>
             <option value="x86_64" disabled={!status?.qccVariants.includes("gcc_ntox86_64")}>QNX x86-64{status?.qccVariants.includes("gcc_ntox86_64") ? "" : " · compiler not verified"}</option>
