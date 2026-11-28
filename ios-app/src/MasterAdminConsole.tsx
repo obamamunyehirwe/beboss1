@@ -60,9 +60,7 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
   const signIn = async () => {
     setBusy(true); setError(''); setNotice('');
     try {
-      await signInMasterAdmin(email, password);
-      const next = await masterAdminSession();
-      if (!next) throw new Error('Supabase did not retain a valid Master Admin session.');
+      const next = await signInMasterAdmin(email, password);
       setSession(next);
       setPassword('');
       await refresh();
