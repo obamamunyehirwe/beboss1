@@ -77,7 +77,7 @@ async function requireMasterAdmin(): Promise<{ api: SupabaseClient; userId: stri
   };
 }
 
-export async function signInMasterAdmin(emailInput: string, password: string): Promise<void> {
+export async function signInMasterAdmin(emailInput: string, password: string): Promise<{ email: string; name: string }> {
   const email = emailInput.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) {
     throw new Error('Enter a valid administrator email and password.');
@@ -88,7 +88,8 @@ export async function signInMasterAdmin(emailInput: string, password: string): P
     throw new Error(result.error?.message || 'Master Admin sign-in failed.');
   }
   try {
-    await requireMasterAdmin();
+    const verified = await requireMasterAdmin();
+    return { email: verified.email, name: verified.name };
   } catch (error) {
     await api.auth.signOut();
     throw error;
