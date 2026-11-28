@@ -62,27 +62,41 @@ The sync endpoint authenticates the iPhone using its device ID and opaque access
 
 The iPhone downloads and HMAC-verifies the latest complete snapshot set, merges records using update/HLC versions and tombstones, and preserves locally stored PIN/password hashes. Downloaded staff records without local credentials remain locked until an authorised device pairing provisions them. Upload acknowledgement is tied to the exact local outbox rows included in the successful upload; network failures and version conflicts leave changes queued for retry. Local POS and inventory continue to work offline.
 
-## Backend deployment requirements
+## Live backend requirements
 
-The iOS source depends on the new SQL migration and Edge Function in this repository:
+The iPhone enrollment and snapshot sync migrations are present in the production BeBoss Supabase migration ledger:
 
-- Apply `web/supabase/migrations/20261127213000_secure_ios_snapshot_sync.sql`
-- Deploy `web/supabase/functions/ios-device-auth`
-- Deploy the updated `web/supabase/config.toml` function configuration
-- Confirm the existing iOS invitation migration `20261127200000_secure_ios_device_enrollment.sql` and authenticated device-credential migration `20261124210000_authenticated_android_device_credentials.sql` are applied
+- 20261127200000_secure_ios_device_enrollment
+- 20261127213000_secure_ios_snapshot_sync
 
-The Edge Function requires the existing Supabase URL, service-role secret and publishable key in its server environment, plus the shop-scoped DataShare key provisioned by the primary owner terminal. Keep all server secrets in Supabase Edge Function secrets, never in the React Native bundle. Test enrollment, upload, download, revocation, branch assignment and concurrent-device conflicts against a non-production shop before rollout.
+The ios-device-auth Edge Function is deployed and active. Its source includes the iPhone enrollment, device credential refresh, verified snapshot sync, Android-compatible v3 .beboss file import/export and signed shop-scoped BBSHARE2 package import/export actions. The server uses the existing shop-scoped signing key; private signing material is never returned to the app.
 
-## Platform differences still requiring migration or validation
+Keep Supabase service-role and signing secrets in Supabase Edge Function secrets. Never put server secrets in React Native configuration or in the app bundle. Test enrollment, upload, download, revocation, branch assignment and concurrent-device conflicts against a non-production shop before rollout.
 
-The iPhone app is a substantial offline-first client, but it is not yet a verified 100% feature-identical replacement for Android. In particular, the following Android capabilities still require dedicated iOS modules and parity tests:
+## Current Android parity and remaining release gates
 
-- Full admin/support verification console and privileged licensing workflows
-- Full payment-provider reconciliation, admin-side subscription review and server-issued entitlement activation (the iPhone can request checkout and check provider status but cannot self-activate a plan)
-- Complete branch DataShare file export, signed approval workflow and all Android DataShare transport modes (the current iOS client can import/merge verified Android packages)
-- Background/periodic cloud sync scheduling and recovery across iOS suspension/relaunch
-- Full device-fleet telemetry, device posture reporting and remote maintenance controls
-- Advanced diagnostics, repair tooling and Android-specific hardware integrations
-- Full regression coverage with real iPhones, Bluetooth printer models and production cloud accounts
+The iPhone app includes a separate Master Admin Console backed by live Supabase administrator role checks. It provides payment verification and payment-linked server-signed BB3 issuance, shop licence extension/status/trial/limit controls, device activation and removal, shop staff role/status controls, unlock-code revocation, branch snapshot cleanup, audit/telemetry/cloud-activity views, global payment/release configuration and controlled shop registry removal. Standalone BB3 issuance and direct auto-unlock remain disabled, matching the Android security policy.
 
-These gaps must be completed and validated before describing the iPhone app as 100% Android-parity or using it as the only production client.
+The iPhone supports Android-compatible v3 .beboss file export/import, signed shop-scoped BBSHARE2 chunk-package import/export, same-shop identity checks, branch-scoped manager transfers, HLC/tombstone-aware cloud merges and the in-app stock-transfer lifecycle (send, receive, cancel with reason and source-stock restoration).
+
+The following still require external hardware/account access or additional validation before production distribution:
+
+- Physical iPhone testing across supported iOS versions, especially BLE/MFi thermal printer models, camera/barcode performance, background/foreground recovery and real MTN MoMo/Flutterwave/Stripe payment operations.
+- Test production shop-device invitations, SMS OTP, device revocation, concurrent snapshot conflicts and DataShare flows using a non-production shop before customer rollout.
+- Apple Developer distribution signing. The repository has a manual signed-IPA workflow, but it cannot produce a signed IPA until the Apple Distribution certificate, provisioning profile, profile name and Team ID are configured as GitHub Actions secrets.
+- iOS background sync scheduling and recovery across iOS suspension/relaunch require device-level verification and may need additional BGTaskScheduler work. iOS cannot promise continuous background sync like an Android foreground service.
+- Bluetooth Classic / serial printers that are not MFi or BLE compatible are not supported by iOS. Verify each intended printer model before promising compatibility.
+
+The normal physical-device CI workflow builds the iphoneos target with code signing disabled. A successful run proves compilation and linking only; it does not prove hardware operation or produce an installable IPA.
+
+## Signed iPhone distribution
+
+Run .github/workflows/release-ios-signed.yml manually after adding these GitHub Actions repository secrets:
+
+- APPLE_TEAM_ID
+- IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 (base64-encoded Apple Distribution certificate export)
+- IOS_DISTRIBUTION_CERTIFICATE_PASSWORD
+- IOS_PROVISIONING_PROFILE_BASE64 (base64-encoded App Store Connect distribution provisioning profile for bundle ID rw.beboss.ios)
+- IOS_PROVISIONING_PROFILE_NAME (the profile's exact Xcode name)
+
+The workflow imports signing material into a temporary CI keychain, archives and exports the app, verifies the code signature, uploads BeBoss.ipa as a workflow artifact, and removes temporary signing material after the run. Never commit the certificate or provisioning profile.
