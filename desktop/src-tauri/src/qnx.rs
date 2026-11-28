@@ -1298,6 +1298,22 @@ mod tests {
     }
 
     #[test]
+    fn qnx_pos_route_accepts_private_ipv4_addresses_only() {
+        assert!(validate_private_route_ip("10.0.2.15").is_ok());
+        assert!(validate_private_route_ip("192.168.1.42").is_ok());
+        assert!(validate_private_route_ip("172.20.10.5").is_ok());
+        assert!(validate_private_route_ip("169.254.10.8").is_ok());
+        assert!(validate_private_route_ip("127.0.0.1").is_ok());
+        assert!(validate_private_route_ip("8.8.8.8").is_err());
+        assert!(validate_private_route_ip("2001:db8::1").is_err());
+    }
+
+    #[test]
+    fn qnx_pos_route_port_matches_the_guest_listener() {
+        assert_eq!(QNX_POS_TCP_PORT, 8799);
+    }
+
+    #[test]
     fn qemu_workspace_creates_isolated_architecture_folders() {
         let root = env::temp_dir().join(format!("beboss-qnx-qemu-test-{}", Uuid::new_v4().simple()));
         let x86 = qemu_arch_directory(&root, "x86_64").expect("x86 image directory should resolve");
