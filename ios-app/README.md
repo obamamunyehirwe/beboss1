@@ -35,7 +35,7 @@ From this directory:
     ./scripts/prepare-ios-assets.sh
     bundle install
     bundle exec pod install --project-directory=ios
-    xcodebuild -project ios/BeBoss.xcodeproj -scheme BeBoss -sdk iphoneos -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/ios-device CODE_SIGNING_ALLOWED=NO build
+    xcodebuild -workspace ios/BeBoss.xcworkspace -scheme BeBoss -sdk iphoneos -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/ios-device CODE_SIGNING_ALLOWED=NO build
 
 The CI workflow builds for the physical-device `iphoneos` SDK. An unsigned `BeBoss.app` is not installable on an ordinary iPhone until it is signed. Device installation and TestFlight/App Store distribution require an Apple Developer Team, valid signing certificates and provisioning profiles; those credentials must not be committed to the repository.
 
