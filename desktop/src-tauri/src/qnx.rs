@@ -2,9 +2,11 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
-    io::{Read, Seek, SeekFrom},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
+    net::{IpAddr, SocketAddr, TcpStream},
     path::{Path, PathBuf},
     process::Command,
+    time::Duration,
 };
 use tauri::Manager;
 use uuid::Uuid;
@@ -14,6 +16,7 @@ const EDGE_CLIENT_SOURCE: &str = include_str!("../../../qnx/edge-agent/client.c"
 const EDGE_PROTOCOL_HEADER: &str = include_str!("../../../qnx/edge-agent/protocol.h");
 const POS_RESMGR_SOURCE: &str = include_str!("../../../qnx/edge-agent/pos_resmgr.c");
 const POS_RESMGR_TEST_SOURCE: &str = include_str!("../../../qnx/edge-agent/pos_resmgr_test.c");
+const POS_TCP_BRIDGE_SOURCE: &str = include_str!("../../../qnx/edge-agent/tcp_bridge.c");
 const QNX_COMPILER_PROBE_SOURCE: &str =
     "#include <sys/neutrino.h>\nint main(void) { return 0; }\n";
 
