@@ -36,6 +36,12 @@ type QnxResult = {
   manifestJson: string | null;
 };
 
+type QnxEscposRoute = {
+  enabled: boolean;
+  targetIp: string;
+  port: number;
+};
+
 type QnxLogChunk = {
   nextOffset: number;
   text: string;
@@ -65,6 +71,9 @@ export function QnxDevelopmentPage() {
   const [qemuLog, setQemuLog] = useState("");
   const [qemuLogOffset, setQemuLogOffset] = useState(0);
   const qemuLogOffsetRef = useRef(0);
+  const [escposRoute, setEscposRoute] = useState<QnxEscposRoute>({ enabled: false, targetIp: "", port: 8799 });
+  const [routeNotice, setRouteNotice] = useState("");
+
 
   const refresh = useCallback(async () => {
     setBusy("probe");
@@ -81,6 +90,14 @@ export function QnxDevelopmentPage() {
       setBusy("");
     }
   }, [installRoot]);
+
+  useEffect(() => {
+    let active = true;
+    invoke<QnxEscposRoute>("qnx_get_escpos_route")
+      .then((route) => { if (active) setEscposRoute(route); })
+      .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : String(cause)); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
