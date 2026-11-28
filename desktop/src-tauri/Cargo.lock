@@ -465,6 +465,7 @@ dependencies = [
  "flate2",
  "keyring",
  "rusqlite",
+ "same-file",
  "sentry",
  "serde",
  "serde_json",

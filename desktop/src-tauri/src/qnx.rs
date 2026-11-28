@@ -363,6 +363,33 @@ fn verify_sha256_sidecar(path: &Path) -> Result<(String, u64), String> {
     Ok((actual, metadata.len()))
 }
 
+/// Replace a file without mutating its existing inode. QEMU staging hard links
+/// continue to reference the previous build until the user stages again.
+fn replace_file_safely(source: &Path, destination: &Path) -> Result<(), String> {
+    let file_name = destination.file_name()
+        .and_then(|value| value.to_str())
+        .ok_or("The destination file has an invalid filename.")?;
+    let backup = destination.with_file_name(format!(
+        ".{file_name}.{}.previous",
+        Uuid::new_v4().simple()
+    ));
+    let had_destination = destination.exists();
+    if had_destination {
+        fs::rename(destination, &backup)
+            .map_err(|error| format!("Could not preserve the previous artifact before replacement: {error}"))?;
+    }
+    if let Err(error) = fs::rename(source, destination) {
+        if had_destination {
+            let _ = fs::rename(&backup, destination);
+        }
+        return Err(format!("Could not publish the new artifact: {error}"));
+    }
+    if had_destination {
+        let _ = fs::remove_file(backup);
+    }
+    Ok(())
+}
+
 fn target_variant(target_arch: &str) -> Result<&'static str, String> {
     match target_arch {
         "x86_64" => Ok("gcc_ntox86_64"),
@@ -395,16 +422,35 @@ fn compile_artifact(
 
     let source = build_directory.join(source_file_name);
     let output = build_directory.join(format!("{output_file_name}-{target_arch}"));
+    let temporary_output = build_directory.join(format!(
+        ".{output_file_name}-{target_arch}-{}.tmp",
+        Uuid::new_v4().simple()
+    ));
     fs::write(&source, source_text).map_err(|error| error.to_string())?;
 
     let args = vec![
         format!("-V{variant}"),
         "-Wall".into(), "-Wextra".into(), "-O2".into(),
         source.display().to_string(),
-        "-o".into(), output.display().to_string(),
+        "-o".into(), temporary_output.display().to_string(),
     ];
-    let (stdout, stderr) = run_checked(&qcc, &host, &target, &args, Some(&build_directory))?;
-    let (sha256, _) = verify_nonempty_output(&output)?;
+    let (stdout, stderr) = match run_checked(&qcc, &host, &target, &args, Some(&build_directory)) {
+        Ok(output) => output,
+        Err(error) => {
+            let _ = fs::remove_file(&temporary_output);
+            return Err(error);
+        }
+    };
+    let (sha256, _) = match verify_nonempty_output(&temporary_output) {
+        Ok(verified) => verified,
+        Err(error) => {
+            let _ = fs::remove_file(&temporary_output);
+            return Err(error);
+        }
+    };
+    // Publish a new inode so an existing QEMU hard link remains tied to the
+    // previous build and becomes detectably stale until the user stages again.
+    replace_file_safely(&temporary_output, &output)?;
     write_sha256_sidecar(&output, &sha256)?;
 
     Ok(QnxOperationResult {
@@ -884,23 +930,37 @@ fn stage_artifact(
     let (sha256, size_bytes) = verify_sha256_sidecar(&source)?;
     let staged_name = artifact_stem.to_string();
     let destination = stage_directory.join(&staged_name);
-    fs::copy(&source, &destination).map_err(|error| {
-        format!("Could not stage {} into the QEMU image: {error}", source.display())
+    let temporary_link = stage_directory.join(format!(
+        ".{staged_name}.{}.link",
+        Uuid::new_v4().simple()
+    ));
+
+    // Refuse copy fallbacks: host staging must remain a real same-file link.
+    fs::hard_link(&source, &temporary_link).map_err(|error| {
+        format!(
+            "Zero-copy host staging requires the QNX build outputs and QEMU workspace to share one filesystem with hard-link support. Move the BeBoss app-data workspace to one volume and rebuild the artifacts there. {error}"
+        )
     })?;
-    let (staged_sha256, staged_size) = verify_nonempty_output(&destination)?;
-    if staged_sha256 != sha256 || staged_size != size_bytes {
-        return Err(format!("Staged copy verification failed for {file_name}."));
+    let same_file = same_file::is_same_file(&source, &temporary_link)
+        .map_err(|error| format!("Could not verify the QNX staging hard link: {error}"))?;
+    let (linked_sha256, linked_size) = verify_nonempty_output(&temporary_link)?;
+    if !same_file || linked_sha256 != sha256 || linked_size != size_bytes {
+        let _ = fs::remove_file(&temporary_link);
+        return Err(format!("Zero-copy hard-link verification failed for {file_name}."));
     }
+    replace_file_safely(&temporary_link, &destination)?;
+
     Ok(serde_json::json!({
         "name": staged_name,
         "sourceFile": file_name,
         "imagePath": format!("/usr/bin/{staged_name}"),
+        "linkMode": "same-filesystem-hard-link",
         "sha256": sha256,
         "sizeBytes": size_bytes
     }))
 }
 
-fn validate_qemu_stage(directory: &Path, architecture: &str) -> Result<(String, String), String> {
+fn validate_qemu_stage(directory: &Path, build_directory: &Path, architecture: &str) -> Result<(String, String), String> {
     let edge_dir = directory.join("local").join("beboss-edge");
     let manifest_path = edge_dir.join("manifest.json");
     let manifest_hash_path = edge_dir.join("manifest.sha256");
@@ -916,6 +976,11 @@ fn validate_qemu_stage(directory: &Path, architecture: &str) -> Result<(String, 
         .map_err(|error| format!("The QEMU staging manifest is invalid: {error}"))?;
     if manifest.get("targetArchitecture").and_then(serde_json::Value::as_str) != Some(architecture) {
         return Err("The staged QNX binaries do not match the selected QEMU architecture. Stage them again.".into());
+    }
+    if manifest.get("stagingMode").and_then(serde_json::Value::as_str)
+        != Some("same-filesystem-hard-link")
+    {
+        return Err("The QEMU stage is not a verified same-filesystem hard-link stage. Re-stage the binaries.".into());
     }
     let expected_names = [
         "beboss-qnx-edge-agent",
@@ -937,12 +1002,39 @@ fn validate_qemu_stage(directory: &Path, architecture: &str) -> Result<(String, 
         if name != expected_name {
             return Err(format!("Unexpected QNX staged artifact name '{name}'. Re-stage the complete set."));
         }
+        if artifact.get("linkMode").and_then(serde_json::Value::as_str)
+            != Some("same-filesystem-hard-link")
+        {
+            return Err(format!("Staged QNX artifact {name} is not a same-filesystem hard link."));
+        }
         let expected = artifact.get("sha256").and_then(serde_json::Value::as_str)
             .ok_or("A staged QNX artifact is missing its SHA-256 hash.")?;
+        let source_file = format!("{name}-{architecture}");
+        if artifact.get("sourceFile").and_then(serde_json::Value::as_str) != Some(source_file.as_str()) {
+            return Err(format!("Staged QNX artifact {name} has an unexpected source-file identity."));
+        }
+        let canonical_build_directory = build_directory.canonicalize()
+            .map_err(|error| format!("Could not resolve the QNX build directory: {error}"))?;
+        let source = canonical_build_directory.join(&source_file).canonicalize()
+            .map_err(|error| format!("QNX source artifact {source_file} is missing: {error}"))?;
+        if !source.starts_with(&canonical_build_directory) || !source.is_file() {
+            return Err(format!("QNX source artifact {source_file} resolves outside the build directory."));
+        }
+        let (source_sha256, source_size) = verify_sha256_sidecar(&source)?;
+        if source_sha256 != expected
+            || artifact.get("sizeBytes").and_then(serde_json::Value::as_u64) != Some(source_size)
+        {
+            return Err(format!("QNX source artifact {source_file} changed after staging. Re-stage the current build."));
+        }
         let path = canonical_edge_dir.join(name).canonicalize()
             .map_err(|error| format!("Staged QNX artifact {name} is missing: {error}"))?;
         if !path.starts_with(&canonical_edge_dir) || !path.is_file() {
             return Err(format!("Staged QNX artifact {name} resolves outside the staging directory."));
+        }
+        if !same_file::is_same_file(&source, &path)
+            .map_err(|error| format!("Could not verify the host staging hard link for {name}: {error}"))?
+        {
+            return Err(format!("Staged QNX artifact {name} is no longer linked to its current build. Re-stage the binaries."));
         }
         let actual = sha256_file(&path)?;
         if actual != expected {
@@ -972,6 +1064,15 @@ pub fn qnx_stage_qemu_overlay(
     let stage_directory = image_directory.join("local").join("beboss-edge");
     fs::create_dir_all(&snippet_directory).map_err(|error| error.to_string())?;
     fs::create_dir_all(&stage_directory).map_err(|error| error.to_string())?;
+    // Invalidate an old manifest before any link is changed; partial re-staging
+    // can never leave a valid manifest authorizing a mixed artifact set.
+    for manifest_name in ["manifest.json", "manifest.sha256"] {
+        let path = stage_directory.join(manifest_name);
+        if path.exists() {
+            fs::remove_file(path)
+                .map_err(|error| format!("Could not invalidate the previous QNX staging manifest: {error}"))?;
+        }
+    }
 
     let artifacts = vec![
         stage_artifact(&build_directory, &stage_directory, "beboss-qnx-edge-agent", &architecture)?,
@@ -982,6 +1083,7 @@ pub fn qnx_stage_qemu_overlay(
     ];
     let manifest = serde_json::json!({
         "schemaVersion": 1,
+        "stagingMode": "same-filesystem-hard-link",
         "targetArchitecture": architecture,
         "targetOs": "QNX SDP 8.0 / Neutrino",
         "artifacts": artifacts,
@@ -1045,12 +1147,12 @@ pub fn qnx_stage_qemu_overlay(
 
     Ok(QnxOperationResult {
         success: true,
-        message: format!("Verified and staged five QNX binaries for {architecture}; mkqnximage will include them and run the smoke tests at boot."),
-        command: "BeBoss staging: verify SHA-256, copy binaries, write ifs_files and post_start snippets".into(),
+        message: format!("Verified five same-filesystem hard links for {architecture}; no executable bytes were copied during host staging. mkqnximage embeds them in the guest image and runs the smoke tests at boot."),
+        command: "BeBoss staging: verify SHA-256, create same-filesystem hard links, write ifs_files and post_start snippets".into(),
         output_path: Some(image_directory.display().to_string()),
         sha256: Some(manifest_sha256),
         process_id: None,
-        stdout: "Staged five verified target executables. The post-start script runs the IPC and POSIX resource-manager tests and starts the private-network TCP bridge.".into(),
+        stdout: "Created five verified same-filesystem hard links. The QNX image build still embeds their bytes in the guest filesystem. The post-start script runs the IPC and POSIX resource-manager tests and starts the private-network TCP bridge.".into(),
         stderr: String::new(),
         manifest_json: Some(manifest_json),
     })
@@ -1120,7 +1222,8 @@ pub fn qnx_build_qemu_image(
     let mkqnximage = PathBuf::from(status.mkqnximage_path.as_deref().ok_or("mkqnximage is unavailable.")?);
     let (host, target) = status_paths(&status);
     let directory = qemu_directory(&app, &status, &architecture)?;
-    let (manifest_hash, manifest_json) = validate_qemu_stage(&directory, &architecture)?;
+    let build_directory = edge_build_directory(&app)?;
+    let (manifest_hash, manifest_json) = validate_qemu_stage(&directory, &build_directory, &architecture)?;
     let args = vec![
         "--type=qemu".into(),
         format!("--arch={architecture}"),
@@ -1185,7 +1288,8 @@ pub fn qnx_run_qemu(
     let mkqnximage = PathBuf::from(status.mkqnximage_path.as_deref().ok_or("mkqnximage is unavailable.")?);
     let (host, target) = status_paths(&status);
     let directory = qemu_directory(&app, &status, &architecture)?;
-    let _ = validate_qemu_stage(&directory, &architecture)?;
+    let build_directory = edge_build_directory(&app)?;
+    let _ = validate_qemu_stage(&directory, &build_directory, &architecture)?;
     if !directory.join("output").is_dir() {
         return Err("Build the staged QEMU image before launching it.".into());
     }
@@ -1349,9 +1453,12 @@ mod tests {
     }
 
     #[test]
-    fn qemu_manifest_detects_wrong_architecture_and_binary_tampering() {
+    fn qemu_staging_uses_verified_hard_links_and_detects_rebuilt_sources() {
         let directory = env::temp_dir().join(format!("beboss-qnx-stage-test-{}", Uuid::new_v4().simple()));
-        let edge = directory.join("local/beboss-edge");
+        let build = directory.join("edge-agent");
+        let image = directory.join("qemu/x86_64");
+        let edge = image.join("local/beboss-edge");
+        fs::create_dir_all(&build).expect("build directory should be created");
         fs::create_dir_all(&edge).expect("staging directory should be created");
         let names = [
             "beboss-qnx-edge-agent",
@@ -1362,15 +1469,20 @@ mod tests {
         ];
         let mut artifacts = Vec::new();
         for name in names {
-            let path = edge.join(name);
-            fs::write(&path, format!("fixture-{name}")).expect("fixture binary should be written");
-            artifacts.push(serde_json::json!({
-                "name": name,
-                "sha256": sha256_file(&path).expect("hash should be calculated")
-            }));
+            let source_name = format!("{name}-x86_64");
+            let source = build.join(&source_name);
+            fs::write(&source, format!("fixture-{name}")).expect("source fixture should be written");
+            let source_hash = sha256_file(&source).expect("source hash should be calculated");
+            write_sha256_sidecar(&source, &source_hash).expect("source sidecar should be written");
+            let artifact = stage_artifact(&build, &edge, name, "x86_64")
+                .expect("staging should create a verified hard link");
+            assert_eq!(artifact["linkMode"], "same-filesystem-hard-link");
+            assert!(same_file::is_same_file(&source, &edge.join(name)).expect("hard-link identity should be readable"));
+            artifacts.push(artifact);
         }
         let manifest = serde_json::json!({
             "schemaVersion": 1,
+            "stagingMode": "same-filesystem-hard-link",
             "targetArchitecture": "x86_64",
             "artifacts": artifacts
         });
@@ -1379,11 +1491,16 @@ mod tests {
         fs::write(edge.join("manifest.json"), &manifest_text).expect("manifest should be written");
         fs::write(edge.join("manifest.sha256"), format!("{digest}\n")).expect("manifest hash should be written");
 
-        assert!(validate_qemu_stage(&directory, "x86_64").is_ok());
-        assert!(validate_qemu_stage(&directory, "aarch64le").is_err());
+        assert!(validate_qemu_stage(&image, &build, "x86_64").is_ok());
+        assert!(validate_qemu_stage(&image, &build, "aarch64le").is_err());
 
-        fs::write(edge.join(names[0]), b"modified executable").expect("tampered artifact should be written");
-        assert!(validate_qemu_stage(&directory, "x86_64").is_err());
+        // Publishing a rebuild replaces the source inode, leaving the old stage
+        // intact but invalid for the newly compiled output.
+        let rebuilt = build.join(".rebuilt-agent.tmp");
+        fs::write(&rebuilt, b"new compiled executable").expect("rebuilt executable should be written");
+        replace_file_safely(&rebuilt, &build.join(format!("{}-x86_64", names[0])))
+            .expect("new binary should replace the old source inode");
+        assert!(validate_qemu_stage(&image, &build, "x86_64").is_err());
         let _ = fs::remove_dir_all(directory);
     }
 }
