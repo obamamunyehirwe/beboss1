@@ -894,6 +894,17 @@ async function handleIosSnapshotAction(
     const scoped = scopeIosSnapshotByDeviceRole(raw, cloud.snapshot, device);
     const parts = splitSnapshot(scoped);
     if (parts.length > 200) throw new Error("This DataShare export is too large for one iPhone file. Sync first and export a smaller branch package.");
+    // All chunks inherit the same snapshot metadata, but replay protection is
+    // token-scoped. Give every signed chunk its own authenticated nonce so a
+    // complete multi-chunk package can be imported without false duplicate rejection.
+    parts.forEach((part, index) => {
+      part.metadata = {
+        ...part.metadata,
+        nonce: crypto.randomUUID().replaceAll("-", ""),
+        chunkIndex: index,
+        chunkCount: parts.length
+      };
+    });
     const tokens: string[] = [];
     let totalBytes = 0;
     for (const part of parts) {
