@@ -107,7 +107,7 @@ export function useBluetoothPrinters(): {
       const raw = Buffer.from('\u001b@' + text + '\n\n\n\u001dV\u0001', 'utf8');
       const chunkSize = 180;
       for (let offset = 0; offset < raw.length; offset += chunkSize) {
-        const payload = raw.subarray(offset, Math.min(offset + chunkSize, raw.length)).toString('base64');
+        const payload = Buffer.from(raw.subarray(offset, Math.min(offset + chunkSize, raw.length))).toString('base64');
         if (writable.isWritableWithoutResponse) {
           await connected.writeCharacteristicWithoutResponseForService(service.uuid, writable.uuid, payload);
         } else {
