@@ -70,7 +70,9 @@ jobs:
 
       - name: Install iOS native dependencies
         working-directory: ios-app
-        run: bundle exec pod install --project-directory=ios
+        run: |
+          bundle exec pod install --project-directory=ios
+          test -d ios/BeBoss.xcworkspace || { echo "CocoaPods did not generate BeBoss.xcworkspace"; exit 1; }
 
       - name: Prepare opaque 1024 iPhone app icon
         working-directory: ios-app
@@ -80,7 +82,7 @@ jobs:
         working-directory: ios-app
         run: |
           xcodebuild \
-            -project ios/BeBoss.xcodeproj \
+            -workspace ios/BeBoss.xcworkspace \
             -scheme BeBoss \
             -sdk iphoneos \
             -configuration Release \
