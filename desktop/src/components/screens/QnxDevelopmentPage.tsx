@@ -160,10 +160,11 @@ export function QnxDevelopmentPage() {
     setBusy(name);
     setError("");
     setResult(null);
-    if (["agent", "client", "resmgr", "resmgr-test", "tcp-bridge"].includes(name)) {
+    if (["agent", "client", "resmgr", "resmgr-test", "tcp-bridge", "qemu-stage"].includes(name)) {
       setStagedArchitecture("");
       setBuiltArchitecture("");
     }
+    if (name === "qemu-build") setBuiltArchitecture("");
     try {
       const next = await operation();
       setResult(next);
@@ -330,7 +331,7 @@ export function QnxDevelopmentPage() {
         <p className="settings-section-description">Build the Neutrino agent, IPC client, POS resource manager and POS test client, then link the verified executables into a per-architecture mkqnximage workspace without copying host file data. The IFS build still embeds those files in the guest image; the post-start snippet runs the health, heartbeat and POS resource-manager smoke tests.</p>
         <DetailRow label="QEMU host" value={status?.qemuHostSupported ? "Ubuntu 22.04 / 24.04 x86-64" : "Unsupported host for this QEMU workflow"} ok={Boolean(status?.qemuHostSupported)} />
         <DetailRow label="Workspace" value={status?.qemuImageDir || "Not created"} />
-        <DetailRow label="Staged architecture" value={qemuStageReady ? effectiveTargetArch + " · hashes verified" : "Not staged for selected architecture"} ok={qemuStageReady} />
+        <DetailRow label="Staged architecture" value={qemuStageReady ? effectiveTargetArch + " · hard links and hashes verified" : "Not staged for selected architecture"} ok={qemuStageReady} />
         <DetailRow label="QEMU image" value={qemuImageReady ? "Build command succeeded" : "Not built for selected architecture"} ok={qemuImageReady} />
         <div className="form-footer">
           <span className="muted small-text">All five binaries need valid SHA-256 sidecars. Build outputs and the QEMU workspace must share one filesystem for hard links.</span>
