@@ -19,6 +19,7 @@ const POS_RESMGR_TEST_SOURCE: &str = include_str!("../../../qnx/edge-agent/pos_r
 const POS_TCP_BRIDGE_SOURCE: &str = include_str!("../../../qnx/edge-agent/tcp_bridge.c");
 const QNX_COMPILER_PROBE_SOURCE: &str =
     "#include <sys/neutrino.h>\nint main(void) { return 0; }\n";
+const QNX_POS_TCP_PORT: u16 = 8799;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -254,8 +255,8 @@ pub fn qnx_set_escpos_route(
     target_ip: String,
     port: u16,
 ) -> Result<QnxEscposRoute, String> {
-    if port == 0 {
-        return Err("The QNX POS bridge port must be between 1 and 65535.".into());
+    if port != QNX_POS_TCP_PORT {
+        return Err(format!("The QNX POS bridge currently listens on TCP port {}.", QNX_POS_TCP_PORT));
     }
     if enabled {
         let _ = validate_private_route_ip(&target_ip)?;
@@ -286,8 +287,11 @@ pub fn route_escpos_receipt_if_enabled(
     if !route.enabled {
         return Ok(None);
     }
-    if payload.is_empty() || payload.len() > 4096 {
-        return Err("QNX POS bridge receipt payload must contain between 1 and 4096 bytes.".into());
+    if payload.is_empty() || payload.len() > 16384 {
+        return Err("QNX POS bridge receipt payload must contain between 1 and 16384 bytes.".into());
+    }
+    if route.port != QNX_POS_TCP_PORT {
+        return Err(format!("The QNX POS bridge must use TCP port {}.", QNX_POS_TCP_PORT));
     }
     let ip = validate_private_route_ip(&route.target_ip)?;
     let address = SocketAddr::new(ip, route.port);
@@ -1118,9 +1122,11 @@ pub fn qnx_get_qemu_ip(
     let (host, target) = status_paths(&status);
     let directory = qemu_directory(&app, &status, &architecture)?;
     let (stdout, stderr) = run_checked(&mkqnximage, &host, &target, &["--getip".into()], Some(&directory))?;
-    let ip = stdout.lines().find(|line| !line.trim().is_empty())
-        .ok_or("mkqnximage --getip returned no IP address. Confirm the QEMU guest is booted and its network is ready.")?
-        .trim()
+    let ip = stdout.lines()
+        .flat_map(|line| line.split_whitespace())
+        .map(|token| token.trim_matches(|character: char| !character.is_ascii_alphanumeric() && character != '.' && character != ':'))
+        .find(|token| token.parse::<IpAddr>().is_ok())
+        .ok_or("mkqnximage --getip returned no valid IP address. Confirm the QEMU guest is booted and its network is ready.")?
         .to_string();
     let _ = validate_private_route_ip(&ip)?;
 
