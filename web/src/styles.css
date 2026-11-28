@@ -1684,22 +1684,22 @@ a:hover .brand-mark {
 }
 .admin-main-column { min-width:0; }
 .admin-topbar {
-  min-height:62px;
+  min-height:52px;
   height:auto;
-  margin:12px 16px 0;
+  margin:8px 12px 0;
   border:1px solid var(--border);
   border-radius:17px;
   background:color-mix(in srgb,var(--card) 88%,transparent);
   box-shadow:0 12px 32px -29px color-mix(in srgb,var(--foreground) 45%,transparent);
   backdrop-filter:blur(18px) saturate(145%);
 }
-.admin-topbar > div:last-child { gap:8px; }
-.admin-topbar button { border-radius:11px; }
+.admin-topbar > div:last-child { gap:5px; }
+.admin-topbar button { border-radius:9px; }
 .admin-live-pulse {
-  min-height:36px;
+  min-height:30px;
   border:1px solid var(--border);
   border-radius:999px;
-  padding:0 12px;
+  padding:0 9px;
   background:color-mix(in srgb,var(--surface) 75%,transparent);
 }
 .admin-main-content {
@@ -1784,13 +1784,13 @@ a:hover .brand-mark {
 }
 .admin-workspace .recharts-wrapper { font-family:var(--font-sans); }
 @media (max-width:1023px) {
-  .admin-topbar { margin:8px 10px 0;border-radius:14px; }
+  .admin-topbar { margin:6px 8px 0;border-radius:12px; }
   .admin-main-content { padding-inline:clamp(14px,3vw,26px); }
 }
 @media (max-width:640px) {
-  .admin-topbar { min-height:56px;padding-inline:10px;gap:6px; }
-  .admin-topbar > div:last-child { gap:5px; }
-  .admin-live-pulse { padding-inline:8px; }
+  .admin-topbar { min-height:46px;padding:4px 7px;gap:4px; }
+  .admin-topbar > div:last-child { gap:3px; }
+  .admin-live-pulse { padding-inline:7px; }
   .admin-main-content { padding-top:20px; }
   .admin-heading { align-items:flex-start; }
   .admin-heading > div:last-child { width:100%; }
@@ -3061,14 +3061,14 @@ a:hover .brand-mark {
 }
 
 .admin-topbar-mobile-brand > a > span:last-child {
-  font-size: 17px;
+  font-size: 15px;
   letter-spacing: -.07em;
 }
 
 .admin-topbar-mobile-brand .brand-mark {
-  width: 31px;
-  height: 31px;
-  border-radius: 10px;
+  width: 27px;
+  height: 27px;
+  border-radius: 8px;
 }
 
 .admin-topbar {
@@ -3081,10 +3081,10 @@ a:hover .brand-mark {
 
 @media (max-width: 680px) {
   .admin-topbar {
-    min-height: 56px;
-    margin: 8px 8px 0;
-    padding-inline: 9px;
-    border-radius: 14px;
+    min-height: 44px;
+    margin: 5px 6px 0;
+    padding: 3px 6px;
+    border-radius: 11px;
   }
 
   .admin-topbar > div:last-child {
@@ -3118,7 +3118,7 @@ a:hover .brand-mark {
 .site-brand-wrap .brand-suffix { font-size:10px; }
 .site-mobile-panel .brand-wordmark,.site-footer .brand-wordmark { width:166px; height:38px; }
 .admin-workspace .brand-wordmark,.admin-mobile-sheet .brand-wordmark { width:154px; height:35px; }
-.admin-topbar-mobile-brand .brand-wordmark { width:122px; height:29px; }
+.admin-topbar-mobile-brand .brand-wordmark { width:106px; height:25px; }
 .admin-topbar-mobile-brand .brand-suffix { font-size:9px; }
 
 .page-hero-visual-photo-shell {
@@ -3151,7 +3151,7 @@ a:hover .brand-mark {
   .site-brand-wrap .brand-wordmark { width:144px; height:33px; }
   .site-mobile-panel .brand-wordmark { width:158px; height:36px; }
   .admin-workspace .brand-wordmark,.admin-mobile-sheet .brand-wordmark { width:142px; height:32px; }
-  .admin-topbar-mobile-brand .brand-wordmark { width:112px; height:27px; }
+  .admin-topbar-mobile-brand .brand-wordmark { width:100px; height:24px; }
   .brand-suffix { font-size:9px; }
   .page-hero-visual-photo-shell { transform:none; border-radius:21px; }
   .page-hero-visual-photo { aspect-ratio:1.28; }
