@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   AdminDashboard, AdminRow, approvePaymentAndIssueBB3, deleteMasterBranchSnapshot, deleteMasterDevice, deleteMasterShopAccount,
@@ -54,16 +54,9 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
     }
   }, []);
 
-  useEffect(() => {
-    let live = true;
-    masterAdminSession().then(value => {
-      if (!live) return;
-      setSession(value);
-      if (value) refresh();
-    }).catch(() => undefined);
-    return () => { live = false; };
-  }, [refresh]);
-
+  // This console is frequently opened on a shared POS terminal. Do not restore
+  // a previous privileged session automatically; the administrator must enter
+  // the password again whenever the Master Admin screen is opened.
   const signIn = async () => {
     setBusy(true); setError(''); setNotice('');
     try {
@@ -297,7 +290,7 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
       <View style={styles.header}><Text style={styles.title}>Master Admin</Text><Action title="Back" secondary onPress={onClose} /></View>
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Secure Master Admin sign-in</Text>
-        <Text style={styles.muted}>Use an existing BeBoss SUPER_ADMIN account. Shop owner PINs and staff credentials cannot access this console.</Text>
+        <Text style={styles.muted}>Use an existing BeBoss SUPER_ADMIN account. Shop owner PINs and staff credentials cannot access this console. Your administrator password is required every time the console is opened on this terminal.</Text>
         <Field label="Administrator email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" />
         <Field label="Administrator password" value={password} onChangeText={setPassword} secureTextEntry />
         <Action title="Authenticate Master Admin" onPress={signIn} disabled={busy} />
