@@ -101,11 +101,18 @@ export function useBluetoothPrinters(): {
       const characteristics = await connected.characteristicsForService(service.uuid);
       const writable = characteristics.find(item => item.isWritableWithResponse || item.isWritableWithoutResponse);
       if (!writable) continue;
-      const bytes = Buffer.from('\u001b@' + text + '\n\n\n\u001dV\u0001', 'utf8').toString('base64');
-      if (writable.isWritableWithoutResponse) {
-        await connected.writeCharacteristicWithoutResponseForService(service.uuid, writable.uuid, bytes);
-      } else {
-        await connected.writeCharacteristicWithResponseForService(service.uuid, writable.uuid, bytes);
+      // iOS BLE writes are MTU-limited. Split ESC/POS data into safe
+      // 180-byte payloads instead of sending a whole receipt as one oversized
+      // GATT write (which silently fails on many compact thermal printers).
+      const raw = Buffer.from('\u001b@' + text + '\n\n\n\u001dV\u0001', 'utf8');
+      const chunkSize = 180;
+      for (let offset = 0; offset < raw.length; offset += chunkSize) {
+        const payload = raw.subarray(offset, Math.min(offset + chunkSize, raw.length)).toString('base64');
+        if (writable.isWritableWithoutResponse) {
+          await connected.writeCharacteristicWithoutResponseForService(service.uuid, writable.uuid, payload);
+        } else {
+          await connected.writeCharacteristicWithResponseForService(service.uuid, writable.uuid, payload);
+        }
       }
       return;
     }
