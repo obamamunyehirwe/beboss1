@@ -192,8 +192,30 @@ fn known_variants(qcc_output: &str) -> Vec<String> {
         .collect()
 }
 
-fn qemu_image_directory(root: Option<&Path>) -> Option<PathBuf> {
-    root.and_then(|base| canonical_dir(base.join("images/qemu/qemu")))
+fn application_data_directory(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path().app_data_dir().map_err(|error| error.to_string())
+}
+
+fn qemu_workspace_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(application_data_directory(app)?
+        .join("qnx-workbench")
+        .join("qemu"))
+}
+
+fn qemu_image_directory(app: &tauri::AppHandle, architecture: &str) -> Result<PathBuf, String> {
+    if !["x86_64", "aarch64le"].contains(&architecture) {
+        return Err("Choose x86_64 or aarch64le for the QEMU target.".into());
+    }
+    let root = qemu_workspace_root(app)?;
+    fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    let root = root.canonicalize().map_err(|error| error.to_string())?;
+    let image = root.join(architecture);
+    fs::create_dir_all(&image).map_err(|error| error.to_string())?;
+    let image = image.canonicalize().map_err(|error| error.to_string())?;
+    if !image.starts_with(&root) {
+        return Err("The QEMU image directory resolved outside the BeBoss workbench workspace.".into());
+    }
+    Ok(image)
 }
 
 fn supports_qemu_host_os(release: &str) -> bool {
@@ -227,12 +249,10 @@ fn qemu_host_supported() -> bool {
     }
 }
 
-fn has_qemu_package_files(directory: Option<&Path>) -> bool {
-    directory
-        .and_then(|path| fs::read_dir(path).ok())
-        .is_some_and(|entries| entries.filter_map(Result::ok).any(|entry| {
-            entry.file_type().map(|kind| kind.is_file() || kind.is_dir()).unwrap_or(false)
-        }))
+fn qemu_workspace_has_build(image_directory: Option<&Path>) -> bool {
+    image_directory.is_some_and(|directory| {
+        directory.join("local").is_dir() && directory.join("output").is_dir()
+    })
 }
 
 /// Compile and link a tiny target program so "ready" means more than finding
@@ -289,7 +309,7 @@ fn verify_qcc_variants(
     (verified, diagnostics)
 }
 
-fn probe(install_root: Option<String>) -> Result<QnxToolchainStatus, String> {
+fn probe(app: &tauri::AppHandle, install_root: Option<String>) -> Result<QnxToolchainStatus, String> {
     let root = resolve_qnx_root(install_root)?;
     let host = host_directory(root.as_deref());
     let target = target_directory(root.as_deref());
@@ -326,8 +346,8 @@ fn probe(install_root: Option<String>) -> Result<QnxToolchainStatus, String> {
         && env::consts::ARCH == "x86_64";
     let qemu_host_supported = host_supported && qemu_host_supported();
 
-    let image_directory = qemu_image_directory(root.as_deref());
-    let qemu_package_directory_present = has_qemu_package_files(image_directory.as_deref());
+    let workspace_root = qemu_workspace_root(app).ok();
+    let qemu_workspace_present = workspace_root.as_deref().is_some_and(Path::is_dir);
 
     let mut notes = compiler_diagnostics
         .into_iter()
@@ -361,8 +381,8 @@ fn probe(install_root: Option<String>) -> Result<QnxToolchainStatus, String> {
     if !qemu_host_supported {
         notes.push("The QNX SDP 8.0 QEMU quick-start image workflow requires an x86-64 Ubuntu 22.04 or 24.04 host. qcc cross-compilation and mkifs remain separate host-tool workflows.".into());
     }
-    if !qemu_package_directory_present {
-        notes.push("The unpacked QNX QEMU image directory is missing or empty at QNX_BASE/images/qemu/qemu. Install and unpack the QNX quick-start image package.".into());
+    if !qemu_workspace_present {
+        notes.push("The BeBoss QEMU workspace will be created in the current user's application-data directory when a target is staged.".into());
     }
 
     let host_tree_present = host.is_some();
@@ -397,19 +417,19 @@ fn probe(install_root: Option<String>) -> Result<QnxToolchainStatus, String> {
         qcc_found: qcc.is_some(),
         sdp8_ready,
         qcc_variants: variants,
-        qemu_image_dir: image_directory.as_ref().map(|path| path.display().to_string()),
-        qemu_package_directory_present,
+        qemu_image_dir: workspace_root.as_ref().map(|path| path.display().to_string()),
+        qemu_workspace_present,
         notes,
     })
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub fn qnx_probe(install_root: Option<String>) -> Result<QnxToolchainStatus, String> {
-    probe(install_root)
+pub fn qnx_probe(app: tauri::AppHandle, install_root: Option<String>) -> Result<QnxToolchainStatus, String> {
+    probe(&app, install_root)
 }
 
-fn required_status(install_root: Option<String>) -> Result<QnxToolchainStatus, String> {
-    let status = probe(install_root)?;
+fn required_status(app: &tauri::AppHandle, install_root: Option<String>) -> Result<QnxToolchainStatus, String> {
+    let status = probe(app, install_root)?;
     if !status.host_supported {
         return Err("QNX SDP 8.0 tools require a supported x86-64 Windows or Linux development host.".into());
     }
