@@ -114,6 +114,48 @@ export function QnxDevelopmentPage() {
     return () => { active = false; };
   }, []);
 
+  async function discoverQemuGuestIp() {
+    setBusy("qemu-ip");
+    setError("");
+    setRouteNotice("");
+    try {
+      const next = await invoke<QnxResult>("qnx_get_qemu_ip", {
+        installRoot: installRoot.trim() || null,
+        architecture: effectiveTargetArch
+      });
+      const match = next.stdout.match(/\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b/);
+      if (!match) throw new Error("QNX did not return a guest IPv4 address.");
+      setEscposRoute((current) => ({ ...current, targetIp: match[0] }));
+      setResult(next);
+      setRouteNotice("QEMU guest IP detected. Save the route to enable receipt forwarding.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function saveEscposRoute() {
+    setBusy("route-save");
+    setError("");
+    setRouteNotice("");
+    try {
+      const next = await invoke<QnxEscposRoute>("qnx_set_escpos_route", {
+        enabled: escposRoute.enabled,
+        targetIp: escposRoute.targetIp.trim(),
+        port: escposRoute.port
+      });
+      setEscposRoute(next);
+      setRouteNotice(next.enabled
+        ? "QNX ESC/POS routing is enabled. The next BeBoss thermal receipt will be sent to the guest and requires a Neutrino acknowledgement."
+        : "QNX ESC/POS routing is disabled. Thermal receipts use the normal host printer queue.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function runOperation(name: string, operation: () => Promise<QnxResult>): Promise<QnxResult | null> {
     setBusy(name);
     setError("");
@@ -315,6 +357,28 @@ export function QnxDevelopmentPage() {
             }}><Square size={15} /> Stop QEMU</button>
           </div>
         </div>
+        <div className="panel-heading"><div><span className="eyebrow muted">POS TELEMETRY BRIDGE</span><h3>Route ESC/POS receipts to QNX</h3></div><Activity size={18} className="muted-icon" /></div>
+        <p className="settings-section-description">When enabled, the existing BeBoss thermal receipt encoder sends the exact ESC/POS bytes to the QNX TCP bridge (port 8799). The guest bridge forwards each receipt through Neutrino MsgSend and must return an accepted acknowledgement. When disabled, the normal host printer queue is used.</p>
+        <label className="field-wide">
+          <input type="checkbox" checked={escposRoute.enabled} onChange={(event) => setEscposRoute((current) => ({ ...current, enabled: event.target.checked }))} />
+          Enable QNX receipt routing for BeBoss thermal printing
+        </label>
+        <label className="field-wide">QNX QEMU guest IP address
+          <input value={escposRoute.targetIp} onChange={(event) => setEscposRoute((current) => ({ ...current, targetIp: event.target.value }))} placeholder="Example: 10.0.2.15" />
+        </label>
+        <div className="form-footer">
+          <span className="muted small-text">TCP port 8799 · private-network addresses only</span>
+          <div className="heading-actions">
+            <button className="btn-outline" disabled={!qemuImageReady || !qemuLogActive || Boolean(busy)} onClick={() => void discoverQemuGuestIp()}>
+              {busy === "qemu-ip" ? <LoaderCircle size={15} className="spin" /> : <Activity size={15} />} Detect guest IP
+            </button>
+            <button className="btn-primary" disabled={Boolean(busy) || (escposRoute.enabled && !escposRoute.targetIp.trim())} onClick={() => void saveEscposRoute()}>
+              {busy === "route-save" ? <LoaderCircle size={15} className="spin" /> : <Wrench size={15} />} Save POS route
+            </button>
+          </div>
+        </div>
+        {routeNotice && <div className="global-alert success"><CheckCircle2 size={16} /><span>{routeNotice}</span></div>}
+        <DetailRow label="Receipt route" value={escposRoute.enabled ? "QNX edge agent · enabled" : "Host printer queue · default"} ok={escposRoute.enabled} />
         <div className="panel-heading"><div><span className="eyebrow muted">LIVE GUEST OUTPUT</span><h3>QNX serial console</h3></div><Terminal size={18} className="muted-icon" /></div>
         <pre className="qnx-output" aria-label="QNX QEMU console output">{qemuLog || "Waiting for output/qemu.out. Launch the headless QEMU image to stream boot and Neutrino IPC test output here."}</pre>
         <div className="form-footer">
