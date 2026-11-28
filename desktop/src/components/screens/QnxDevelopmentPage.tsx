@@ -124,6 +124,24 @@ export function QnxDevelopmentPage() {
     }
   }
 
+  const sdkReady = Boolean(status?.sdp8Ready);
+  const targetVariant = targetArch === "x86_64" ? "gcc_ntox86_64" : "gcc_ntoaarch64le";
+  const effectiveTargetArch = status?.qccVariants.includes(targetVariant)
+    ? targetArch
+    : status?.qccVariants.includes("gcc_ntox86_64")
+      ? "x86_64"
+      : status?.qccVariants.includes("gcc_ntoaarch64le")
+        ? "aarch64le"
+        : targetArch;
+  const selectedVariant = effectiveTargetArch === "x86_64" ? "gcc_ntox86_64" : "gcc_ntoaarch64le";
+  const selectedTargetVerified = Boolean(status?.qccVariants.includes(selectedVariant));
+  const canStageQemu = sdkReady && selectedTargetVerified && Boolean(status?.qemuHostSupported)
+    && Boolean(status?.mkqnximagePath);
+  const qemuStageReady = stagedArchitecture === effectiveTargetArch;
+  const qemuImageReady = builtArchitecture === effectiveTargetArch;
+  const canBuildQemu = canStageQemu && qemuStageReady;
+  const canRunQemu = canBuildQemu && qemuImageReady;
+
   useEffect(() => {
     if (!qemuLogActive) return;
     let disposed = false;
@@ -161,24 +179,6 @@ export function QnxDevelopmentPage() {
       window.clearInterval(timer);
     };
   }, [qemuLogActive, effectiveTargetArch]);
-
-  const sdkReady = Boolean(status?.sdp8Ready);
-  const targetVariant = targetArch === "x86_64" ? "gcc_ntox86_64" : "gcc_ntoaarch64le";
-  const effectiveTargetArch = status?.qccVariants.includes(targetVariant)
-    ? targetArch
-    : status?.qccVariants.includes("gcc_ntox86_64")
-      ? "x86_64"
-      : status?.qccVariants.includes("gcc_ntoaarch64le")
-        ? "aarch64le"
-        : targetArch;
-  const selectedVariant = effectiveTargetArch === "x86_64" ? "gcc_ntox86_64" : "gcc_ntoaarch64le";
-  const selectedTargetVerified = Boolean(status?.qccVariants.includes(selectedVariant));
-  const canStageQemu = sdkReady && selectedTargetVerified && Boolean(status?.qemuHostSupported)
-    && Boolean(status?.mkqnximagePath);
-  const qemuStageReady = stagedArchitecture === effectiveTargetArch;
-  const qemuImageReady = builtArchitecture === effectiveTargetArch;
-  const canBuildQemu = canStageQemu && qemuStageReady;
-  const canRunQemu = canBuildQemu && qemuImageReady;
 
   return <div className="page-stack">
     <PageHeading eyebrow="DEVELOPER TOOLING · QNX SDP 8.0" title="QNX Development Center"
