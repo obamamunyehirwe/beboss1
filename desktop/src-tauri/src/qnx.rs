@@ -917,17 +917,33 @@ fn validate_qemu_stage(directory: &Path, architecture: &str) -> Result<(String, 
     if manifest.get("targetArchitecture").and_then(serde_json::Value::as_str) != Some(architecture) {
         return Err("The staged QNX binaries do not match the selected QEMU architecture. Stage them again.".into());
     }
+    let expected_names = [
+        "beboss-qnx-edge-agent",
+        "beboss-qnx-ipc-client",
+        "beboss-qnx-pos-resmgr",
+        "beboss-qnx-pos-resmgr-test",
+        "beboss-qnx-tcp-pos-bridge",
+    ];
     let files = manifest.get("artifacts").and_then(serde_json::Value::as_array)
         .ok_or("The QEMU staging manifest has no artifact list.")?;
-    if files.len() != 5 {
+    if files.len() != expected_names.len() {
         return Err("The QEMU stage must contain the edge agent, IPC client, POS resource manager, POS test client and TCP POS bridge.".into());
     }
-    for artifact in files {
+    let canonical_edge_dir = edge_dir.canonicalize()
+        .map_err(|error| format!("Could not resolve the QEMU staging directory: {error}"))?;
+    for (artifact, expected_name) in files.iter().zip(expected_names) {
         let name = artifact.get("name").and_then(serde_json::Value::as_str)
             .ok_or("A staged QNX artifact is missing its name.")?;
+        if name != expected_name {
+            return Err(format!("Unexpected QNX staged artifact name '{name}'. Re-stage the complete set."));
+        }
         let expected = artifact.get("sha256").and_then(serde_json::Value::as_str)
             .ok_or("A staged QNX artifact is missing its SHA-256 hash.")?;
-        let path = edge_dir.join(name);
+        let path = canonical_edge_dir.join(name).canonicalize()
+            .map_err(|error| format!("Staged QNX artifact {name} is missing: {error}"))?;
+        if !path.starts_with(&canonical_edge_dir) || !path.is_file() {
+            return Err(format!("Staged QNX artifact {name} resolves outside the staging directory."));
+        }
         let actual = sha256_file(&path)?;
         if actual != expected {
             return Err(format!("Staged QNX artifact {name} failed SHA-256 verification. Stage the binaries again."));
