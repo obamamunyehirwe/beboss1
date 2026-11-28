@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
-  AdminDashboard, AdminRow, approvePaymentAndIssueBB3, deleteMasterBranchSnapshot, deleteMasterDevice,
+  AdminDashboard, AdminRow, approvePaymentAndIssueBB3, deleteMasterBranchSnapshot, deleteMasterDevice, deleteMasterShopAccount,
   deleteMasterShopUser, extendMasterShopLicense, loadMasterAdminDashboard, masterAdminSession,
   rejectMasterAdminPayment, resetMasterShopTrial, revokeMasterUnlockCode, saveMasterPaymentConfiguration,
   setMasterDeviceActive, setMasterShopStatus, signInMasterAdmin, signOutMasterAdmin, updateMasterShopLimits,
@@ -193,6 +193,7 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
             <Action title="Suspend" danger onPress={() => confirm('Suspend shop?', 'Suspension expires the current licence immediately.', () => setMasterShopStatus(item, 'SUSPENDED'), 'Shop suspended.')} disabled={busy} />
           </View>
           <Action title="Reset 4-day trial" secondary onPress={() => confirm('Reset trial?', 'This sets the shop to a new four-day trial period.', () => resetMasterShopTrial(item, 4), 'Trial reset.')} disabled={busy} />
+          <Action title="Delete shop registry" danger onPress={() => confirm('Delete shop registry?', 'This permanently removes the shop account registry row. It may affect related cloud records. Export a complete shop backup and confirm the intended shop before continuing.', () => deleteMasterShopAccount(item), 'Shop registry record deleted.')} disabled={busy} />
           <Text style={styles.label}>Subscription limits</Text>
           <View style={styles.inline}>
             <TextInput style={[styles.input, styles.limit]} keyboardType="number-pad" value={draft.branches} onChangeText={value => setDraft('branches', value)} placeholder="Branches" />
