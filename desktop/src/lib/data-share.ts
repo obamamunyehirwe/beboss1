@@ -1,4 +1,4 @@
-import { mergeSnapshots } from "./snapshot-merge";
+import { mergeSnapshots } from "./snapshot-merge.ts";
 import type { Snapshot } from "./types";
 
 export type ShareRecordCounts = {
