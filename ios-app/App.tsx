@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Modal, Platform, Pressable,
+  ActivityIndicator, Alert, AppState, KeyboardAvoidingView, Linking, Modal, Platform, Pressable,
   ScrollView, StatusBar, StyleSheet, Text, TextInput, View
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -90,6 +90,9 @@ function AppRoot(): React.JSX.Element {
   const [deviceLocalPin, setDeviceLocalPin] = useState('');
   const [deviceLocalPassword, setDeviceLocalPassword] = useState('');
   const [iosDeviceEnrolled, setIosDeviceEnrolled] = useState(false);
+  const autoSyncRunningRef = useRef(false);
+  const lastAutoSyncAtRef = useRef(0);
+  const syncNowRef = useRef<() => Promise<void>>(async () => {});
   const [iosSyncReady, setIosSyncReady] = useState(false);
   const [iosSyncRole, setIosSyncRole] = useState('');
   const [latestCloudUpdatedAt, setLatestCloudUpdatedAt] = useState(0);
@@ -700,6 +703,57 @@ function AppRoot(): React.JSX.Element {
       setBusy(false);
     }
   };
+
+  syncNowRef.current = synchronizeIosNow;
+
+  // iOS does not run Android WorkManager jobs. Re-sync when an enrolled BeBoss
+  // terminal returns to the foreground or the network reconnects, while leaving
+  // durable queued writes untouched until the device-authenticated cloud sync
+  // succeeds.
+  useEffect(() => {
+    if (!actor || !iosDeviceEnrolled) return;
+    let disposed = false;
+
+    const attemptAutomaticSync = async () => {
+      if (disposed || autoSyncRunningRef.current) return;
+      if (Date.now() - lastAutoSyncAtRef.current < 15_000) return;
+      autoSyncRunningRef.current = true;
+      try {
+        const network = await NetInfo.fetch();
+        if (!network.isConnected || network.isInternetReachable === false || disposed) return;
+
+        const status = await getIosCloudSyncStatus();
+        if (!status.ready || !status.canUpload || disposed) return;
+
+        lastAutoSyncAtRef.current = Date.now();
+        setIosSyncReady(true);
+        setIosSyncRole(status.role);
+        setLatestCloudUpdatedAt(status.latestUpdatedAt);
+        await syncNowRef.current();
+      } catch {
+        // The manual Sync screen continues to show detailed authorization/network
+        // errors. A transient foreground check must not interrupt a cashier flow.
+      } finally {
+        autoSyncRunningRef.current = false;
+      }
+    };
+
+    const networkSubscription = NetInfo.addEventListener(state => {
+      if (state.isConnected && state.isInternetReachable !== false) {
+        void attemptAutomaticSync();
+      }
+    });
+    const appStateSubscription = AppState.addEventListener('change', state => {
+      if (state === 'active') void attemptAutomaticSync();
+    });
+
+    if (online) void attemptAutomaticSync();
+    return () => {
+      disposed = true;
+      networkSubscription();
+      appStateSubscription.remove();
+    };
+  }, [actor?.id, iosDeviceEnrolled, online]);
 
   const requestOtp = async () => {
     if (!ownerOtpUsername.trim() || !ownerOtpPhone.trim()) {
