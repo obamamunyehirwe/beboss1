@@ -220,6 +220,7 @@ export async function approvePaymentAndIssueBB3(request: AdminRow, verificationN
 
   const operator = name + ' (' + email + ')';
   let codeId = 'ios-bb3-' + String(request.id);
+  let codeToUse = code;
   let existingCode: AdminRow | null = null;
   const lookup = await api.from('unlock_codes').select('id,unlock_code,plan_digest,status')
     .eq('payment_request_id', String(request.id)).in('status', ['ISSUED', 'REDEEMED']).maybeSingle();
@@ -228,9 +229,12 @@ export async function approvePaymentAndIssueBB3(request: AdminRow, verificationN
   }
   existingCode = lookup.data as AdminRow | null;
   if (existingCode) {
-    if (String(existingCode.plan_digest || '').toUpperCase() !== digest || String(existingCode.unlock_code || '') !== code) {
-      throw new Error('A different BB3 code is already linked to this payment. Stop and reconcile the ledger; no replacement was issued.');
+    if (String(existingCode.plan_digest || '').toUpperCase() !== digest || !String(existingCode.unlock_code || '')) {
+      throw new Error('A different payment plan is already linked to this BB3 record. Stop and reconcile the ledger; no replacement was issued.');
     }
+    // ECDSA signatures may be randomized. Reuse the already-issued code for
+    // this exact immutable plan digest; never mint a second voucher.
+    codeToUse = String(existingCode.unlock_code);
     codeId = String(existingCode.id);
   } else {
     const inserted = await api.from('unlock_codes').insert({
@@ -260,10 +264,11 @@ export async function approvePaymentAndIssueBB3(request: AdminRow, verificationN
     if (inserted.error) {
       const raced = await api.from('unlock_codes').select('id,unlock_code,plan_digest,status')
         .eq('payment_request_id', String(request.id)).maybeSingle();
-      if (raced.error || !raced.data || String(raced.data.plan_digest || '').toUpperCase() !== digest ||
-          String(raced.data.unlock_code || '') !== code) {
-        throw new Error('Could not save the unique BB3 code for this payment: ' + inserted.error.message);
+      if (raced.error || !raced.data || !['ISSUED', 'REDEEMED'].includes(String(raced.data.status)) ||
+          String(raced.data.plan_digest || '').toUpperCase() !== digest || !String(raced.data.unlock_code || '')) {
+        throw new Error('Could not save or safely reuse the unique BB3 code for this payment: ' + inserted.error.message);
       }
+      codeToUse = String(raced.data.unlock_code);
       codeId = String(raced.data.id);
     }
   }
@@ -272,7 +277,7 @@ export async function approvePaymentAndIssueBB3(request: AdminRow, verificationN
     status: 'APPROVED',
     approval_mode: 'UNLOCK_CODE',
     amount_rwf: amount,
-    generated_unlock_code: code,
+    generated_unlock_code: codeToUse,
     verified_by_admin: operator,
     admin_verification_note: note || 'Provider settlement verified by the server.',
     rejection_reason: '',
@@ -281,8 +286,8 @@ export async function approvePaymentAndIssueBB3(request: AdminRow, verificationN
   if (updatedPayment.error || !updatedPayment.data?.length) {
     const current = await api.from('payment_requests').select('status,generated_unlock_code')
       .eq('id', String(request.id)).maybeSingle();
-    if (current.data?.status === 'APPROVED' && current.data.generated_unlock_code === code) {
-      return code;
+    if (current.data?.status === 'APPROVED' && current.data.generated_unlock_code === codeToUse) {
+      return codeToUse;
     }
     if (!existingCode) await api.from('unlock_codes').update({ status: 'REVOKED' }).eq('id', codeId).eq('status', 'ISSUED');
     throw new Error(updatedPayment.error?.message || 'The payment was changed by another administrator. Refresh the queue before retrying.');
@@ -307,7 +312,7 @@ export async function approvePaymentAndIssueBB3(request: AdminRow, verificationN
     throw new Error('The payment and BB3 code are saved, but the shop subscription update failed. Use the Licences tab to reconcile it: ' + (licence.error?.message || 'no shop row updated'));
   }
   await audit(api, email, 'APPROVE_PAYMENT', String(request.owner_username || ''), 'Verified payment ' + request.id + ' (' + amount + ' RWF); payment-linked BB3 issued and licence extended.');
-  return code;
+  return codeToUse;
 }
 
 export async function rejectMasterAdminPayment(request: AdminRow, reason: string): Promise<void> {
@@ -356,6 +361,16 @@ export async function resetMasterShopTrial(shop: AdminRow, daysInput = 4): Promi
   }).eq('id', String(shop.id)).select('id');
   if (result.error || !result.data?.length) throw new Error(result.error?.message || 'The free trial could not be reset.');
   await audit(api, email, 'RESET_TRIAL', String(shop.owner_username || ''), 'Reset trial to ' + days + ' days.');
+}
+
+export async function deleteMasterShopAccount(shop: AdminRow): Promise<void> {
+  const { api, email } = await requireMasterAdmin();
+  const result = await api.from('shop_accounts').delete().eq('id', String(shop.id)).select('id');
+  if (result.error || !result.data?.length) {
+    throw new Error(result.error?.message || 'The shop registry record was not deleted.');
+  }
+  await audit(api, email, 'DELETE_SHOP', String(shop.owner_username || shop.id),
+    'Removed shop registry record for ' + String(shop.shop_name || shop.id) + '.');
 }
 
 export async function updateMasterShopLimits(shop: AdminRow, branchesInput: number, workersInput: number, devicesInput: number): Promise<void> {
@@ -427,6 +442,7 @@ export async function saveMasterPaymentConfiguration(input: {
   const result = await api.from('app_config').upsert({
     id: 'global',
     admin_whatsapp_number: input.whatsapp.trim(),
+    per_device_fee_rwf: 2000,
     mtn_momo_code: input.mtnCode.trim(),
     mtn_momo_phone: input.mtnPhone.trim(),
     mtn_recipient_name: input.mtnName.trim(),
