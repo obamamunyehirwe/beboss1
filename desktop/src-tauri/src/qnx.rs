@@ -2,14 +2,18 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
+    io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
 };
 use tauri::Manager;
 use uuid::Uuid;
 
 const EDGE_AGENT_SOURCE: &str = include_str!("../../../qnx/edge-agent/main.c");
 const EDGE_CLIENT_SOURCE: &str = include_str!("../../../qnx/edge-agent/client.c");
+const EDGE_PROTOCOL_HEADER: &str = include_str!("../../../qnx/edge-agent/protocol.h");
+const POS_RESMGR_SOURCE: &str = include_str!("../../../qnx/edge-agent/pos_resmgr.c");
+const POS_RESMGR_TEST_SOURCE: &str = include_str!("../../../qnx/edge-agent/pos_resmgr_test.c");
 const QNX_COMPILER_PROBE_SOURCE: &str =
     "#include <sys/neutrino.h>\nint main(void) { return 0; }\n";
 
@@ -32,7 +36,7 @@ pub struct QnxToolchainStatus {
     pub sdp8_ready: bool,
     pub qcc_variants: Vec<String>,
     pub qemu_image_dir: Option<String>,
-    pub qemu_package_directory_present: bool,
+    pub qemu_workspace_present: bool,
     pub notes: Vec<String>,
 }
 
@@ -47,6 +51,7 @@ pub struct QnxOperationResult {
     pub process_id: Option<u32>,
     pub stdout: String,
     pub stderr: String,
+    pub manifest_json: Option<String>,
 }
 
 fn canonical_dir(path: impl AsRef<Path>) -> Option<PathBuf> {
