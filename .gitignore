@@ -30,3 +30,12 @@ desktop/target/
 *.jks
 *.p12
 *.pfx
+
+# QNX workbench build outputs (keep QNX source and protocol files)
+beboss-qnx-edge-agent-*
+beboss-qnx-ipc-client-*
+beboss-qnx-pos-resmgr-*
+beboss-qnx-pos-resmgr-test-*
+beboss-qnx-tcp-pos-bridge-*
+*.ifs
+*.ifs.sha256
