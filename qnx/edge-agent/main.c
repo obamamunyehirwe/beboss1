@@ -219,6 +219,7 @@ int main(void)
             } else if (received.pulse.code == BEBOSS_PULSE_CLIENT_HEARTBEAT) {
                 uint64_t now = monotonic_milliseconds();
                 last_client_heartbeat = now;
+                client_seen = 1;
                 ++heartbeat_count;
                 if (watchdog_stale) {
                     (void)puts("WATCHDOG recovered=client-heartbeat");
