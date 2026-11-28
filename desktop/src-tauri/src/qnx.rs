@@ -1342,6 +1342,7 @@ mod tests {
             "beboss-qnx-ipc-client",
             "beboss-qnx-pos-resmgr",
             "beboss-qnx-pos-resmgr-test",
+            "beboss-qnx-tcp-pos-bridge",
         ];
         let mut artifacts = Vec::new();
         for name in names {
