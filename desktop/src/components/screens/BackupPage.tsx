@@ -137,9 +137,10 @@ export function BackupPage({ snapshot, cloud, offline, onCommit, onCreateBranchS
     try {
       if (!snapshot) throw new Error("Sync the shop snapshot before creating a branch share package.");
       const created = await onCreateBranchShare(shareBranchId);
-      if (!created.token.startsWith("BBSHARE2:")) throw new Error("The server did not return a shop-scoped BBSHARE2 token.");
+      const token = created.token;
+      if (!token.startsWith("BBSHARE2:")) throw new Error("The server did not return a shop-scoped BBSHARE2 token.");
       const counts = { ...snapshotRecordCounts(snapshot), ...(created.counts ?? {}) };
-      setShareToken(created.token);
+      setShareToken(token);
       setShareManifest({ ...created, counts });
       setSharePreview(null);
       setShareMessage("Signed DataShare package created. Review the scope, record manifest and expiry before sending it to the intended terminal.");
