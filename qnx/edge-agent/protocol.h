@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <sys/iomsg.h>
+#include <sys/neutrino.h>
 
 #define BEBOSS_QNX_SERVICE_NAME "beboss/edge_agent"
 #define BEBOSS_EDGE_PROTOCOL_VERSION 2u
