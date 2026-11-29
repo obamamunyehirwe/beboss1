@@ -381,9 +381,9 @@ set revoked_at = 0,
 where shop_id = '__beboss_device_test_shop_a__'
   and device_id = 'DEV-TEST-ANDROID-001';
 
--- Isolate this fixture mutation from the existing admin-only shop guard.
--- The test runs as the SQL superuser without a BeBoss admin JWT; the production
--- guard remains unchanged. Re-enable it before asserting the credential trigger.
+-- Isolate the credential-revocation trigger from the existing owner/admin
+-- guard: this SQL regression runs as the database test superuser, not a real
+-- BeBoss admin identity. The guard is restored immediately after this one update.
 alter table public.shop_accounts disable trigger trg_guard_shop_account;
 update public.shop_accounts
 set remote_kill_switch = true
