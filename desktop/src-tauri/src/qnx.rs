@@ -1922,6 +1922,81 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
+
+    fn create_qnx_build_report_fixture(directory: &Path, architecture: &str) {
+        fs::create_dir_all(directory).expect("build fixture directory should be created");
+        let variant = target_variant(architecture).expect("fixture target should be supported");
+        let expected = [
+            ("beboss-qnx-edge-agent", "beboss-qnx-edge-agent.c"),
+            ("beboss-qnx-ipc-client", "beboss-qnx-ipc-client.c"),
+            ("beboss-qnx-pos-resmgr", "beboss-qnx-pos-resmgr.c"),
+            ("beboss-qnx-pos-resmgr-test", "beboss-qnx-pos-resmgr-test.c"),
+            ("beboss-qnx-tcp-pos-bridge", "beboss-qnx-tcp-pos-bridge.c"),
+        ];
+        let mut artifacts = Vec::new();
+        for (name, source_file) in expected {
+            let source_path = directory.join(source_file);
+            let binary_file = format!("{name}-{architecture}");
+            let binary_path = directory.join(&binary_file);
+            fs::write(&source_path, format!("fixture source {source_file}"))
+                .expect("fixture source should be written");
+            fs::write(&binary_path, format!("fixture binary {binary_file}"))
+                .expect("fixture binary should be written");
+            let (binary_sha256, binary_size) =
+                verify_nonempty_output(&binary_path).expect("fixture binary should hash");
+            write_sha256_sidecar(&binary_path, &binary_sha256)
+                .expect("fixture binary sidecar should be written");
+            let source_metadata = fs::metadata(&source_path).expect("fixture source metadata should exist");
+            let source_sha256 = sha256_file(&source_path).expect("fixture source should hash");
+
+            artifacts.push(serde_json::json!({
+                "name": name,
+                "sourceFile": source_file,
+                "sourceSha256": source_sha256,
+                "sourceSizeBytes": source_metadata.len(),
+                "binaryFile": binary_file,
+                "targetArchitecture": architecture,
+                "compilerVariant": variant,
+                "sizeBytes": binary_size,
+                "sha256": binary_sha256,
+                "verified": true
+            }));
+        }
+
+        let report = serde_json::json!({
+            "schemaVersion": 1,
+            "target": "QNX SDP 8.0 / Neutrino",
+            "targetArchitecture": architecture,
+            "compilerVariant": variant,
+            "artifactCount": artifacts.len(),
+            "allArtifactsVerified": true,
+            "artifacts": artifacts
+        });
+        let report_text = serde_json::to_string_pretty(&report).expect("fixture report should serialize");
+        let report_path = directory.join("beboss-qnx-build-report.json");
+        fs::write(&report_path, &report_text).expect("fixture report should be written");
+        let report_sha256 = sha256_hex(report_text.as_bytes());
+        write_sha256_sidecar(&report_path, &report_sha256)
+            .expect("fixture report sidecar should be written");
+    }
+
+    #[test]
+    fn qnx_build_report_validates_exact_sources_binaries_and_target() {
+        let directory = env::temp_dir().join(format!("beboss-qnx-build-report-test-{}", Uuid::new_v4().simple()));
+        create_qnx_build_report_fixture(&directory, "x86_64");
+
+        let (digest, report) = validate_qnx_build_report(&directory, "x86_64")
+            .expect("matching five-artifact build report should validate");
+        assert_eq!(digest, sha256_hex(report.as_bytes()));
+        assert!(validate_qnx_build_report(&directory, "aarch64le").is_err());
+
+        fs::write(directory.join("beboss-qnx-edge-agent.c"), "source changed after build")
+            .expect("tampered source fixture should be written");
+        assert!(validate_qnx_build_report(&directory, "x86_64").is_err());
+
+        let _ = fs::remove_dir_all(directory);
+    }
+
     #[test]
     fn maps_supported_qnx_compiler_variants() {
         let variants = known_variants("gcc_ntox86_64\n gcc_ntoaarch64le\n gcc_ntoarmv7le");
