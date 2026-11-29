@@ -9,6 +9,7 @@ const authUi = read("desktop/src/components/AuthScreen.tsx");
 const cloud = read("desktop/src/lib/cloud.ts");
 const ownerNormalizer = read("desktop/src/lib/owner-auth.ts");
 const server = read("web/supabase/functions/beboss-desktop/index.ts");
+const app = read("desktop/src/App.tsx");
 const failures = [];
 
 function fail(message) {
@@ -94,6 +95,16 @@ for (const required of [
   'from("shop_owner_memberships")',
 ]) {
   if (!ownerGuard.includes(required)) fail("The server owner guard is missing its shared-shop identity check: " + required);
+}
+
+const authenticatedStart = app.indexOf("async function authenticated(");
+const authenticatedEnd = app.indexOf("\\n  async function confirmDeviceRegistration", authenticatedStart);
+const authenticated = authenticatedStart >= 0 && authenticatedEnd > authenticatedStart
+  ? app.slice(authenticatedStart, authenticatedEnd)
+  : "";
+if (!authenticated.includes("e instanceof OwnerAuthorizationError") ||
+    (authenticated.match(/invalidateOwnerAuthorization\\(\\)/g) ?? []).length < 2) {
+  fail("Rejected shop-owner or device authorization must clear the authenticated session and stored owner identity.");
 }
 
 if (failures.length) {
