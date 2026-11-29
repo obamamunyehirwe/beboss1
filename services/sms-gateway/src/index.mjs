@@ -169,8 +169,15 @@ async function sendAfricaTalkingSms({ env, phone, otp, fetchImpl }) {
 }
 
 export async function handleRequest(request, env, fetchImpl = fetch, nowMs = Date.now()) {
+  const url = new URL(request.url);
+  if (request.method === "GET" && url.pathname === "/health") {
+    return json(200, { status: "ok", service: "beboss-sms-gateway" });
+  }
   if (request.method !== "POST") {
     return json(405, { error: "Method not allowed." }, { Allow: "POST" });
+  }
+  if (url.pathname !== "/v1/send-sms") {
+    return json(404, { error: "Not found." });
   }
 
   const contentLength = Number(request.headers.get("content-length") ?? 0);
