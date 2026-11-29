@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { normalizeLanguage, translateBeBoss } from '../src/services/localization';
 
 describe('BeBoss localization', () => {
@@ -51,5 +53,31 @@ describe('BeBoss localization', () => {
   it('preserves dynamic server text when no reviewed translation exists', () => {
     const dynamicText = 'A shop-specific server response';
     expect(translateBeBoss(dynamicText, 'rw')).toBe(dynamicText);
+  });
+
+  it('has reviewed translations for static text in the shop app and Master Admin console', () => {
+    const files = [
+      resolve(__dirname, '../App.tsx'),
+      resolve(__dirname, '../src/MasterAdminConsole.tsx')
+    ];
+    const labels = new Set<string>();
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      for (const match of source.matchAll(/<Text\\b[^>]*>([^<>]*?)<\\/Text>/gs)) {
+        const label = match[1].replace(/\\s+/g, ' ').trim();
+        if (label && label.length < 180 && !label.includes('{') && /[A-Za-z]/.test(label)) labels.add(label);
+      }
+      for (const match of source.matchAll(/\\b(?:title|label|placeholder)=[\\"']([^\\"']+)[\\"']/g)) {
+        if (match[1].length < 160 && /[A-Za-z]/.test(match[1])) labels.add(match[1]);
+      }
+    }
+
+    const intentionalLiterals = new Set(['B', 'teammate@example.com']);
+    for (const language of ['rw', 'fr', 'sw'] as const) {
+      for (const label of labels) {
+        if (intentionalLiterals.has(label)) continue;
+        expect(translateBeBoss(label, language)).not.toBe(label);
+      }
+    }
   });
 });
