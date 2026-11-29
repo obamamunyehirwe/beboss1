@@ -98,12 +98,12 @@ for (const required of [
 }
 
 const authenticatedStart = app.indexOf("async function authenticated(");
-const authenticatedEnd = app.indexOf("\\n  async function confirmDeviceRegistration", authenticatedStart);
+const authenticatedEnd = app.indexOf("async function confirmDeviceRegistration", authenticatedStart);
 const authenticated = authenticatedStart >= 0 && authenticatedEnd > authenticatedStart
   ? app.slice(authenticatedStart, authenticatedEnd)
   : "";
 if (!authenticated.includes("e instanceof OwnerAuthorizationError") ||
-    (authenticated.match(/invalidateOwnerAuthorization\\(\\)/g) ?? []).length < 2) {
+    (authenticated.split("invalidateOwnerAuthorization()").length - 1) < 2) {
   fail("Rejected shop-owner or device authorization must clear the authenticated session and stored owner identity.");
 }
 
