@@ -47,6 +47,12 @@ function rawEcdsaToDer(raw: Uint8Array): Uint8Array {
   return new Uint8Array([0x30, body.length, ...body]);
 }
 
+function toOwnedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
 function toBase64(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -80,7 +86,7 @@ async function loadPrivateKey(): Promise<CryptoKey> {
   }
   const privateKey = await crypto.subtle.importKey(
     "pkcs8",
-    decodePem(pem),
+    toOwnedArrayBuffer(decodePem(pem)),
     { name: "ECDSA", namedCurve: "P-256" },
     true,
     ["sign"],
@@ -88,7 +94,7 @@ async function loadPrivateKey(): Promise<CryptoKey> {
   const privateJwk = await crypto.subtle.exportKey("jwk", privateKey);
   const expectedPublicKey = await crypto.subtle.importKey(
     "spki",
-    decodePem(BB3_ANDROID_PUBLIC_KEY_PEM),
+    toOwnedArrayBuffer(decodePem(BB3_ANDROID_PUBLIC_KEY_PEM)),
     { name: "ECDSA", namedCurve: "P-256" },
     true,
     ["verify"],
