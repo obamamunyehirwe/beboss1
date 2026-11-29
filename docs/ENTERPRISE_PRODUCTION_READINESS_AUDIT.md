@@ -14,6 +14,7 @@ This is a repository-level engineering audit using source review and CI evidence
 
 | Priority | Area | Finding | Status |
 |---|---|---|---|
+| P0 | Historical Android signing key | The root-level `release.keystore` remains in the reachable public Git history (path history includes commits `61627cf8` and `fd0fb8fd`) even though it is no longer tracked by the current branch. Removing the file from the working tree does not revoke the exposed private key. | Not resolved. Rotate the production signing identity/fingerprint using a validated existing-install upgrade plan, then manually execute and verify the guarded all-ref purge workflow. Request GitHub cache/PR-reference cleanup and require collaborators to re-clone. |
 | P0 | Android build | The original `syncAllDataToCloud` coroutine exceeded the JVM 64 KB bytecode-method limit. It has been extracted into smaller sync stages. The first extracted revision then exposed Kotlin scope/syntax errors in dead-letter handling and sync retry. | The owner has since adjusted sync-stage state and disabled incremental KSP processing. Latest verification is running; Android is not marked green until it completes. |
 | P1 | Android encrypted database upgrade | Legacy plaintext-to-SQLCipher migration deleted the source database before confirming that the encrypted replacement could be promoted, and did not explicitly checkpoint the WAL before export. | A safer checkpoint/export/atomic-promotion change is included with this audit; it requires CI and physical-device testing. |
 | P1 | Android authentication throttling | Mutable failed-login counters could lose increments when simultaneous authentication attempts raced. | Rate-limiter operations are serialized and a concurrent regression test is included; automated test result pending. |
@@ -53,6 +54,7 @@ Required completion before customer release:
 1. Require secure and transition Android variants to compile and test on a clean runner; resolve every compiler/KSP error.
 2. Test SQLCipher upgrades on physical supported devices with representative legacy databases and non-empty WAL files, interrupted upgrades, low storage and recovery conditions.
 3. Verify the release keystore certificate SHA-256 against the owner-controlled fingerprint. Never distribute a debug-signed APK.
+4. Treat the previously exposed root-level `release.keystore` as compromised until a replacement signing identity has been registered and the old key has been retired. The repository contains a manual all-branch/all-tag history-rewrite workflow, but it has **not** been run in this pass. Do not run it until the replacement fingerprint is set in protected secrets and the update path for existing installations is approved and tested. After rewriting, verify that the old blob is unreachable from every branch/tag and request GitHub cache/PR-reference cleanup.
 4. Confirm the exact migration approval path and inventory all installed legacy devices before removing compatibility support. An update cannot be assumed to have migrated an installation that never opened the transitional build.
 5. Exercise offline sales, cash/debt/customer payments, sync replay, duplicate event handling, multi-device merge, revoked devices, time drift, transfer approval and encrypted backup restoration.
 6. Confirm production Supabase URL/publishable key, real TLS SPKI pins and Sentry DSN. Never ship service-role credentials in the APK.
@@ -105,7 +107,7 @@ The iPhone project has its own release sign-off and physical-device workflow. Th
 - [ ] Latest `Verify BeBoss` passes all Android secure/transition compile and test tasks.
 - [ ] The iPhone-device and React Native iOS build workflows pass independently.
 - [ ] SQLCipher upgrade is tested on physical devices with interrupted and WAL-backed legacy databases.
-- [ ] Android release APK has the verified production signing identity and checksum.
+- [ ] Android signing key has been rotated after the historical public exposure; all branches/tags are rewritten and the old blob is verified unreachable; GitHub caches/PR references are addressed; the new production certificate fingerprint and APK checksum are verified.
 - [ ] Windows release installer signature is verified.
 - [ ] macOS release is signed, notarized and stapled; Linux package signing/verification is defined.
 - [ ] Web deployment and Supabase migration status are verified for the intended production environment.
