@@ -14,6 +14,7 @@ type Copy = {
   navCapabilities: string; navWorkflow: string; navSecurity: string;
   workflowEyebrow: string; workflowTitle: string; workflowBody: string;
   workflowSteps: { title: string; body: string }[];
+  backToTop: string;
 };
 const COPY: Record<DesktopLanguage, Copy> = {
   en: {
@@ -24,7 +25,7 @@ const COPY: Record<DesktopLanguage, Copy> = {
     signIn: "Sign in to your shop", explore: "Explore the workspace",
     trust: "Owner access protected by your registered username, phone and password",
     platform: "BE BOSS · RETAIL OPERATIONS",
-    navCapabilities: "Capabilities", navWorkflow: "How it works", navSecurity: "Security",
+    navCapabilities: "Capabilities", navWorkflow: "How it works", navSecurity: "Security", backToTop: "Back to top",
     workflowEyebrow: "A CLEAR OPERATING FLOW", workflowTitle: "From first sign-in to confident daily operations.",
     workflowBody: "One connected desktop workspace, backed by verified owner access and the same shop records used across BeBoss.",
     workflowSteps: [
@@ -57,7 +58,7 @@ const COPY: Record<DesktopLanguage, Copy> = {
     signIn: "Injira mu iduka ryawe", explore: "Reba ibikoresho bihari",
     trust: "Kwinjira k'umuyobozi birindwa n'izina ry'ukoresha, telefone n'ijambo ry'ibanga byanditse",
     platform: "BE BOSS · IMICUNGIRE Y'UBUCURUZI",
-    navCapabilities: "Ibyo ushobora gucunga", navWorkflow: "Uko ikora", navSecurity: "Umutekano",
+    navCapabilities: "Ibyo ushobora gucunga", navWorkflow: "Uko ikora", navSecurity: "Umutekano", backToTop: "Subira hejuru",
     workflowEyebrow: "UBURYO BWO GUKORA BUSOBANUTSE", workflowTitle: "Kuva winjiye kugeza ucunga ubucuruzi bwa buri munsi.",
     workflowBody: "Ahantu hamwe ho gukorera kuri mudasobwa, hakoreshejwe kwemeza umuyobozi no gukorana n'amakuru amwe akoreshwa kuri BeBoss.",
     workflowSteps: [
@@ -90,7 +91,7 @@ const COPY: Record<DesktopLanguage, Copy> = {
     signIn: "Se connecter à votre boutique", explore: "Découvrir l'espace de travail",
     trust: "Accès propriétaire protégé par le nom d’utilisateur, le téléphone et le mot de passe enregistrés",
     platform: "BE BOSS · GESTION COMMERCIALE",
-    navCapabilities: "Fonctionnalités", navWorkflow: "Comment ça marche", navSecurity: "Sécurité",
+    navCapabilities: "Fonctionnalités", navWorkflow: "Comment ça marche", navSecurity: "Sécurité", backToTop: "Retour en haut",
     workflowEyebrow: "UN FLUX DE TRAVAIL CLAIR", workflowTitle: "De la première connexion à la gestion quotidienne.",
     workflowBody: "Un espace de travail sur ordinateur, avec un accès propriétaire vérifié et les mêmes données de boutique que les autres applications BeBoss.",
     workflowSteps: [
@@ -123,7 +124,7 @@ const COPY: Record<DesktopLanguage, Copy> = {
     signIn: "Ingia kwenye duka lako", explore: "Chunguza sehemu ya kazi",
     trust: "Ufikiaji wa mmiliki unalindwa kwa jina la mtumiaji, simu na nenosiri vilivyosajiliwa",
     platform: "BE BOSS · UENDESHAJI WA BIASHARA",
-    navCapabilities: "Vipengele", navWorkflow: "Jinsi inavyofanya kazi", navSecurity: "Usalama",
+    navCapabilities: "Vipengele", navWorkflow: "Jinsi inavyofanya kazi", navSecurity: "Usalama", backToTop: "Rudi juu",
     workflowEyebrow: "MTIRIRIKO WAZI WA KAZI", workflowTitle: "Kutoka kuingia kwa mara ya kwanza hadi usimamizi wa kila siku.",
     workflowBody: "Eneo moja la kazi kwenye kompyuta, lenye uthibitishaji wa mmiliki na rekodi zilezile za duka zinazotumiwa na BeBoss.",
     workflowSteps: [
@@ -184,7 +185,7 @@ export function LandingPage({
               <option value="en">EN</option><option value="rw">RW</option><option value="fr">FR</option><option value="sw">SW</option>
             </select>
           </label>
-          <button type="button" className="landing-theme" onClick={() => onThemeChange(isDark ? "light" : "dark")} aria-label={isDark ? "Switch to light appearance" : "Switch to dark appearance"} title={t.theme} aria-pressed={!isDark}>
+          <button type="button" className="landing-theme" onClick={() => onThemeChange(isDark ? "light" : "dark")} aria-label={isDark ? "Switch to light appearance" : "Switch to dark appearance"} title={t.theme} aria-pressed={isDark}>
             {isDark ? <Sun size={17} /> : <Moon size={17} />}
           </button>
           <button className="landing-login landing-login-small" onClick={onSignIn}>{t.signIn}<ArrowRight size={15} /></button>
@@ -264,7 +265,7 @@ export function LandingPage({
         <div><span className="landing-eyebrow">{t.ownerAccess}</span><strong>{t.footer}</strong></div>
         <button className="landing-security-action" onClick={onSignIn}>{t.signIn}<ArrowRight size={16} /></button>
       </section>
-      <footer className="landing-footer"><span>© {new Date().getFullYear()} BeBoss Retail Operations</span><span>{t.platform}</span><a href="#top" className="landing-back-top">Back to top ↑</a></footer>
+      <footer className="landing-footer"><span>© {new Date().getFullYear()} BeBoss Retail Operations</span><span>{t.platform}</span><a href="#top" className="landing-back-top">{t.backToTop} ↑</a></footer>
     </main>
   );
 }
