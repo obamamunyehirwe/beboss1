@@ -722,7 +722,7 @@ fun ShopRegistrationScreen(
     var joinPassword by remember { mutableStateOf("") }
     var showJoinPassword by remember { mutableStateOf(false) }
 
-    // Real SMS OTP verification (Supabase Auth -> Africa's Talking) proving the
+    // Real SMS OTP verification (Supabase Auth -> configured Phone SMS provider) proving the
     // person pairing this terminal controls the registered owner phone.
     var joinOtp by remember { mutableStateOf("") }
     var joinOtpSent by remember { mutableStateOf(false) }
@@ -1282,7 +1282,7 @@ fun ShopRegistrationScreen(
                             )
                         )
 
-                        // Real owner-phone SMS verification (Africa's Talking via Supabase).
+                        // Real owner-phone SMS verification through Supabase Auth's configured Phone provider.
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = if (joinOtpVerified) ProfitGreen.copy(alpha = 0.1f) else OrangePrimary.copy(alpha = 0.08f),
