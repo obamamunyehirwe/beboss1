@@ -307,11 +307,7 @@ pub fn route_escpos_receipt_if_enabled(
     let mut acknowledgement = String::new();
     reader.take(8192).read_line(&mut acknowledgement)
         .map_err(|error| format!("Could not read the QNX Neutrino receipt acknowledgement: {error}"))?;
-    let response: serde_json::Value = serde_json::from_str(acknowledgement.trim())
-        .map_err(|error| format!("The QNX POS bridge returned an invalid acknowledgement: {error}"))?;
-    if response.get("accepted").and_then(serde_json::Value::as_bool) != Some(true) {
-        return Err(format!("The QNX edge agent rejected the ESC/POS receipt: {}", acknowledgement.trim()));
-    }
+    validate_escpos_acknowledgement(&acknowledgement, payload)?;
     Ok(Some(QnxEscposDelivery {
         target: address.to_string(),
         payload_bytes: payload.len(),
@@ -345,6 +341,52 @@ pub fn qnx_send_diagnostic_receipt(
         stderr: String::new(),
         manifest_json: Some(delivery_json),
     })
+}
+
+fn fnv1a32_hex(bytes: &[u8]) -> String {
+    let mut hash = 2166136261u32;
+    for byte in bytes {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(16777619);
+    }
+    format!("{hash:08x}")
+}
+
+fn validate_escpos_acknowledgement(
+    acknowledgement: &str,
+    payload: &[u8],
+) -> Result<serde_json::Value, String> {
+    let response: serde_json::Value = serde_json::from_str(acknowledgement.trim())
+        .map_err(|error| format!("The QNX POS bridge returned an invalid acknowledgement: {error}"))?;
+    if response.get("accepted").and_then(serde_json::Value::as_bool) != Some(true) {
+        return Err(format!("The QNX edge agent rejected the ESC/POS receipt: {}", acknowledgement.trim()));
+    }
+    let sequence = response.get("sequence").and_then(serde_json::Value::as_u64)
+        .filter(|value| *value > 0)
+        .ok_or("The QNX POS bridge acknowledgement has no valid receipt sequence.")?;
+    let agent_reply = response.get("agentReply")
+        .ok_or("The QNX POS bridge acknowledgement is missing the Neutrino agent reply.")?;
+    if agent_reply.get("accepted").and_then(serde_json::Value::as_bool) != Some(true)
+        || agent_reply.get("kind").and_then(serde_json::Value::as_str) != Some("escpos")
+    {
+        return Err("The Neutrino edge agent did not return an accepted ESC/POS acknowledgement.".into());
+    }
+    let acknowledged_bytes = agent_reply.get("bytes").and_then(serde_json::Value::as_u64)
+        .ok_or("The Neutrino edge agent acknowledgement has no valid payload byte count.")?;
+    if acknowledged_bytes != payload.len() as u64 {
+        return Err(format!(
+            "The Neutrino edge agent acknowledged {acknowledged_bytes} bytes, but BeBoss sent {} bytes.",
+            payload.len()
+        ));
+    }
+    let acknowledged_checksum = agent_reply.get("fnv1a32").and_then(serde_json::Value::as_str)
+        .ok_or("The Neutrino edge agent acknowledgement has no FNV-1a payload checksum.")?;
+    let expected_checksum = fnv1a32_hex(payload);
+    if acknowledged_checksum != expected_checksum {
+        return Err("The Neutrino edge agent receipt checksum does not match the ESC/POS payload sent by BeBoss.".into());
+    }
+    let _ = sequence;
+    Ok(response)
 }
 
 fn output_text(bytes: &[u8]) -> String {
@@ -1997,6 +2039,32 @@ mod tests {
         assert!(validate_qnx_build_report(&directory, "x86_64").is_err());
 
         let _ = fs::remove_dir_all(directory);
+    }
+
+
+    #[test]
+    fn escpos_acknowledgement_requires_matching_agent_byte_count_and_checksum() {
+        let payload = b"BeBoss TEST ONLY - NO SALE";
+        let checksum = fnv1a32_hex(payload);
+        let response = format!(
+            r#"{{"accepted":true,"sequence":1001,"agentReply":{{"accepted":true,"kind":"escpos","bytes":{},"fnv1a32":"{}"}}}}"#,
+            payload.len(),
+            checksum
+        );
+        assert!(validate_escpos_acknowledgement(&response, payload).is_ok());
+        assert!(validate_escpos_acknowledgement(
+            &response.replace(&checksum, "00000000"),
+            payload
+        ).is_err());
+        assert!(validate_escpos_acknowledgement(
+            &response.replace(&payload.len().to_string(), "999"),
+            payload
+        ).is_err());
+    }
+
+    #[test]
+    fn fnv1a32_matches_the_standard_hello_vector() {
+        assert_eq!(fnv1a32_hex(b"hello"), "4f9f2cab");
     }
 
     #[test]
