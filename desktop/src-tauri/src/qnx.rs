@@ -488,10 +488,16 @@ fn validate_qnx_guest_log(log: &str) -> Result<(serde_json::Value, Vec<serde_jso
         ));
     }
 
-    let benchmark_line = log.lines()
-        .find(|line| line.starts_with("QNX_BENCHMARK "))
-        .ok_or("QNX guest did not emit its Neutrino MsgSend benchmark line.")?;
-    let benchmark = parse_qnx_benchmark_line(benchmark_line)?;
+    let benchmark_lines = log.lines()
+        .filter(|line| line.starts_with("QNX_BENCHMARK "))
+        .collect::<Vec<_>>();
+    if benchmark_lines.len() != 1 {
+        return Err(format!(
+            "QNX guest acceptance requires exactly one complete Neutrino MsgSend benchmark record; found {}.",
+            benchmark_lines.len()
+        ));
+    }
+    let benchmark = parse_qnx_benchmark_line(benchmark_lines[0])?;
     let checks = required_markers.iter()
         .map(|(name, marker)| serde_json::json!({
             "name": name,
@@ -1922,6 +1928,24 @@ mod tests {
         assert_eq!(parsed["iterations"], 1000);
         assert_eq!(parsed["protocol"], "neutrino_msgsnd");
         assert_eq!(parsed["p99Microseconds"], 25.0);
+    }
+
+    #[test]
+    fn qnx_guest_acceptance_rejects_duplicate_benchmark_records() {
+        let log = [
+            "READY service=beboss/edge_agent",
+            "READY resource_manager=/dev/beboss/pos0",
+            "TCP_READY port=8799",
+            "TCP_RECEIPT_ACCEPTED sequence=1001 bytes=64",
+            "PASS BeBoss QNX IPC and heartbeat smoke test completed.",
+            "WATCHDOG timeout=client-heartbeat",
+            "WATCHDOG recovered=client-heartbeat",
+            "PASS watchdog_fault_injection silence_ms=4500 expected=timeout,recovery",
+            "PASS BeBoss QNX POS resource-manager test completed",
+            "QNX_BENCHMARK protocol=neutrino_msgsnd iterations=1000 payload_bytes=37 request_bytes=53 reply_bytes=49 avg_us=12.500 p50_us=10.000 p95_us=18.000 p99_us=25.000 max_us=30.000 ops_per_sec=80000.00",
+            "QNX_BENCHMARK protocol=neutrino_msgsnd iterations=1000 payload_bytes=37 request_bytes=53 reply_bytes=49 avg_us=12.500 p50_us=10.000 p95_us=18.000 p99_us=25.000 max_us=30.000 ops_per_sec=80000.00"
+        ].join("\n");
+        assert!(validate_qnx_guest_log(&log).is_err());
     }
 
     #[test]
