@@ -1,4 +1,4 @@
-import { Activity, ArrowRight, ArrowUpRight, BarChart3, Building2, CreditCard, Megaphone, Package, RefreshCw, ShieldCheck, ShoppingCart, Smartphone, Truck, Users, Wallet, Zap } from "lucide-react";
+import { Activity, ArrowRight, ArrowUpRight, BarChart3, Building2, CreditCard, Megaphone, Package, Command, RefreshCw, ShieldCheck, ShoppingCart, Smartphone, Truck, Users, Wallet, Zap } from "lucide-react";
 import { money, n, rows, s } from "../../lib/format";
 import type { CloudState, NavKey, Row, Snapshot } from "../../lib/types";
 import type { DesktopLanguage } from "../../lib/i18n";
@@ -6,7 +6,7 @@ import { PageHeading, SalesTable, StatCard, StatusPill } from "../ui";
 
 type WelcomeCopy = {
   greeting: [string, string, string];
-  eyebrow: string; description: string; newSale: string; notices: string; noticeHeading: string;
+  eyebrow: string; description: string; newSale: string; refresh: string; commands: string; notices: string; noticeHeading: string;
   verified: string; pending: string; offline: string; welcomeTo: string; shopFallback: string;
   welcomeBody: string; overview: string; management: string; retailEyebrow: string; retailTitle: string;
   retailBody: string; pointOfSale: string; team: string; signedSnapshot: string; syncMode: string;
@@ -24,7 +24,7 @@ const WELCOME_COPY: Record<DesktopLanguage, WelcomeCopy> = {
   en: {
     greeting: ["Good morning", "Good afternoon", "Good evening"], eyebrow: "YOUR RETAIL WORKSPACE",
     description: "Your business workspace is ready. Review today's performance or jump straight into an operation.",
-    newSale: "New sale", notices: "BEBOSS NOTICES", noticeHeading: "Updates for your shop",
+    newSale: "New sale", refresh: "Refresh data", commands: "Quick commands", notices: "BEBOSS NOTICES", noticeHeading: "Updates for your shop",
     verified: "CLOUD SNAPSHOT VERIFIED", pending: "CLOUD VERIFICATION PENDING", offline: "OFFLINE · LOCAL DATA",
     welcomeTo: "Welcome to", shopFallback: "your BeBoss shop",
     welcomeBody: "One workspace for point of sale, inventory, people, branches, finance and secure cross-device operations.",
@@ -57,7 +57,7 @@ const WELCOME_COPY: Record<DesktopLanguage, WelcomeCopy> = {
   rw: {
     greeting: ["Mwaramutse", "Mwiriwe", "Mwiriwe neza"], eyebrow: "AHO UCUCUNGIRA UBUCURUZI",
     description: "Ahantu ho gukorera hariteguye. Reba uko ubucuruzi bwifashe uyu munsi cyangwa uhite ukora igikorwa.",
-    newSale: "Gurisha", notices: "AMATANGAZO YA BEBOSS", noticeHeading: "Amakuru y'iduka ryawe",
+    newSale: "Gurisha", refresh: "Ongera uvugurure", commands: "Ibikorwa byihuse", notices: "AMATANGAZO YA BEBOSS", noticeHeading: "Amakuru y'iduka ryawe",
     verified: "AMAKURU YO MURI CLOUD YAGENZUWE", pending: "IGENZURA RYA CLOUD RIRACYATEGEREJWE", offline: "NTA INTERNET · AMAKURU YO KURI IKI GICURUZWA",
     welcomeTo: "Murakaza neza kuri", shopFallback: "iduka ryawe rya BeBoss",
     welcomeBody: "Ahantu hamwe ho kugurishiriza, gucunga ububiko, abantu, amashami, imari n'ibikoresho bihujwe mu mutekano.",
@@ -92,7 +92,7 @@ const WELCOME_COPY: Record<DesktopLanguage, WelcomeCopy> = {
   fr: {
     greeting: ["Bonjour", "Bon après-midi", "Bonsoir"], eyebrow: "VOTRE ESPACE COMMERCIAL",
     description: "Votre espace de travail est prêt. Consultez les performances du jour ou lancez directement une opération.",
-    newSale: "Nouvelle vente", notices: "ACTUALITÉS BEBOSS", noticeHeading: "Actualités de votre boutique",
+    newSale: "Nouvelle vente", refresh: "Actualiser les données", commands: "Commandes rapides", notices: "ACTUALITÉS BEBOSS", noticeHeading: "Actualités de votre boutique",
     verified: "INSTANTANÉ CLOUD VÉRIFIÉ", pending: "VÉRIFICATION CLOUD EN ATTENTE", offline: "HORS LIGNE · DONNÉES LOCALES",
     welcomeTo: "Bienvenue chez", shopFallback: "votre boutique BeBoss",
     welcomeBody: "Un espace unique pour le point de vente, les stocks, les équipes, les succursales, les finances et les opérations sécurisées entre appareils.",
@@ -127,7 +127,7 @@ const WELCOME_COPY: Record<DesktopLanguage, WelcomeCopy> = {
   sw: {
     greeting: ["Habari za asubuhi", "Habari za mchana", "Habari za jioni"], eyebrow: "ENEO LA BIASHARA YAKO",
     description: "Eneo lako la kazi liko tayari. Angalia utendaji wa leo au anza shughuli mara moja.",
-    newSale: "Mauzo mapya", notices: "TAARIFA ZA BEBOSS", noticeHeading: "Habari za duka lako",
+    newSale: "Mauzo mapya", refresh: "Sasisha taarifa", commands: "Amri za haraka", notices: "TAARIFA ZA BEBOSS", noticeHeading: "Habari za duka lako",
     verified: "TAARIFA YA CLOUD IMETHIBITISHWA", pending: "UTHIBITISHAJI WA CLOUD UNASUBIRI", offline: "BILA MTANDAO · DATA YA NDANI",
     welcomeTo: "Karibu kwenye", shopFallback: "duka lako la BeBoss",
     welcomeBody: "Eneo moja la mauzo, hesabu ya bidhaa, watu, matawi, fedha na shughuli salama kwenye vifaa mbalimbali.",
@@ -161,10 +161,11 @@ const WELCOME_COPY: Record<DesktopLanguage, WelcomeCopy> = {
   },
 };
 
-export function WelcomePage({ cloud, snapshot, offline, revenueToday, profitToday, lowStock, onNavigate, onReceipt, onAnnouncementAction, language }: {
+export function WelcomePage({ cloud, snapshot, offline, revenueToday, profitToday, lowStock, onNavigate, onReceipt, onAnnouncementAction, onRefresh, refreshing, onOpenCommand, language }: {
   cloud: CloudState; snapshot: Snapshot | null; offline: boolean; revenueToday: number; profitToday: number; lowStock: number;
   onNavigate: (view: NavKey) => void; onReceipt: (sale: Row) => void;
-  onAnnouncementAction?: (urlValue: string) => Promise<void>; language: string
+  onAnnouncementAction?: (urlValue: string) => Promise<void>;
+  onRefresh: () => Promise<void>; refreshing: boolean; onOpenCommand: () => void; language: string
 }) {
   const locale: DesktopLanguage = language in WELCOME_COPY ? language as DesktopLanguage : "en";
   const t = WELCOME_COPY[locale];
@@ -198,7 +199,11 @@ export function WelcomePage({ cloud, snapshot, offline, revenueToday, profitToda
   const verified = cloud.verifiedChunks > 0;
   return <div className="page-stack welcome-page">
     <PageHeading eyebrow={t.eyebrow} title={greeting + ", " + firstName} description={t.description}
-      action={<button className="btn-primary" onClick={() => onNavigate("checkout")}><ShoppingCart size={16} /> {t.newSale}</button>} />
+      action={<div className="heading-actions welcome-heading-actions">
+        <button type="button" className="btn-outline small" onClick={onOpenCommand} title="Open quick commands (Ctrl+K)"><Command size={15} /> {t.commands}</button>
+        <button type="button" className="btn-outline small" onClick={() => void onRefresh()} disabled={refreshing} aria-label={t.refresh} title={t.refresh}><RefreshCw size={15} className={refreshing ? "spin" : ""} /> {t.refresh}</button>
+        <button type="button" className="btn-primary" onClick={() => onNavigate("checkout")}><ShoppingCart size={16} /> {t.newSale}</button>
+      </div>} />
     {announcements.length > 0 ? (
       <section className="panel announcements" aria-label={t.notices}>
         <div className="panel-heading">
@@ -212,7 +217,7 @@ export function WelcomePage({ cloud, snapshot, offline, revenueToday, profitToda
               <strong>{s(notice.title)}</strong>
               {s(notice.body) ? <p>{s(notice.body)}</p> : null}
               {s(notice.cta_label) && s(notice.cta_url) ? (
-                <button className="text-action" onClick={() => { void onAnnouncementAction?.(s(notice.cta_url)); }}>{s(notice.cta_label)} <ArrowUpRight size={13} /></button>
+                <button className="text-action" onClick={() => { void onAnnouncementAction?.(s(notice.cta_url)); }} disabled={!onAnnouncementAction}>{s(notice.cta_label)} <ArrowUpRight size={13} /></button>
               ) : null}
             </div>
           </article>
@@ -238,42 +243,20 @@ export function WelcomePage({ cloud, snapshot, offline, revenueToday, profitToda
         <small className="welcome-snapshot-time">{cloud.snapshotUpdatedAt ? t.lastSnapshot + " " + new Date(cloud.snapshotUpdatedAt).toLocaleString() : t.noSnapshot}</small>
       </div>
     </section>
-    <section className="welcome-visual-stage">
-      <div className="welcome-visual-copy">
-        <span className="eyebrow">{t.retailEyebrow}</span>
-        <h3>{t.retailTitle}</h3>
-        <p>{t.retailBody}</p>
-        <div className="welcome-visual-actions">
-          <button className="btn-primary" onClick={() => onNavigate("checkout")}><ShoppingCart size={15} /> {t.pointOfSale}</button>
-          <button className="btn-outline" onClick={() => onNavigate("staff")}><Users size={15} /> {t.team}</button>
-        </div>
-        <div className="welcome-visual-footnote"><ShieldCheck size={15} /> {t.signedSnapshot} · {offline ? t.offlineQueue : t.workspace}</div>
-      </div>
-      <div className="welcome-visual-art">
-        <div className="welcome-art-image"><img src="/Friendly%20Modern%20Store%20Checkout.png" alt="Modern retail checkout counter" /></div>
-        <div className="welcome-art-shade" />
-        <div className="welcome-art-brand"><img src="/beboss-wordmark-light.png" alt="BeBoss" /></div>
-        <div className="welcome-art-float welcome-art-float-revenue"><span>{t.revenue.toUpperCase()}</span><strong>{money(revenueToday)}</strong><small>{t.fromSavedSales}</small></div>
-        <div className="welcome-art-float welcome-art-float-stock"><span>{t.products.toUpperCase()}</span><strong>{lowStock.toLocaleString()}</strong><small>{t.reorderItems}</small></div>
-        <div className="welcome-art-orbit welcome-art-orbit-one" />
-        <div className="welcome-art-orbit welcome-art-orbit-two" />
-        <div className="welcome-art-caption"><span><i /> {offline ? t.offlineQueue : t.workspace}</span><b>{activeBranches.length} {t.branchCount} · {activeDevices.length} {t.terminalCount}</b></div>
-      </div>
-    </section>
     <div className="stat-grid four">
       <StatCard label={t.revenue} value={money(revenueToday)} sub={t.revenueSub} icon={Wallet} tone="blue" />
       <StatCard label={t.grossProfit} value={money(profitToday)} sub={t.profitSub} icon={ArrowUpRight} tone="green" />
       <StatCard label={t.products} value={products.length.toLocaleString()} sub={lowStock + " " + t.productSub} icon={Package} tone="orange" />
       <StatCard label={t.customers} value={customers.length.toLocaleString()} sub={money(receivables) + " " + t.receivables} icon={Users} tone="purple" />
     </div>
-    <section className="welcome-section">
-      <div className="section-title-row"><div><span className="eyebrow muted">{t.quickAccess}</span><h3>{t.continueWork}</h3></div><button className="text-action" onClick={() => onNavigate("management")}>{t.allAreas} <ArrowRight size={14} /></button></div>
+    <section className="welcome-section panel" aria-labelledby="welcome-quick-access-title">
+      <div className="section-title-row"><div><span className="eyebrow muted">{t.quickAccess}</span><h3 id="welcome-quick-access-title">{t.continueWork}</h3></div><button className="text-action" onClick={() => onNavigate("management")}>{t.allAreas} <ArrowRight size={14} /></button></div>
       <div className="welcome-shortcut-grid">{shortcuts.map((item) => { const Icon = item.icon; return <button className="welcome-shortcut" key={item.view} onClick={() => onNavigate(item.view)}>
         <span className={"welcome-shortcut-icon " + item.tone}><Icon size={19} /></span><span className="welcome-shortcut-copy"><strong>{item.title}</strong><small>{item.description}</small></span><ArrowRight size={15} className="welcome-shortcut-arrow" />
       </button>; })}</div>
     </section>
     <div className="welcome-bottom-grid">
-      <section className="panel table-panel"><div className="panel-heading"><div><span className="eyebrow muted">{t.latestActivity}</span><h3>{t.recentSales}</h3></div><button className="text-action" onClick={() => onNavigate("sales")}>{t.ledger} <ArrowRight size={14} /></button></div><SalesTable sales={sales.slice(0, 5)} onReceipt={onReceipt} /></section>
+      <section className="panel table-panel welcome-recent-sales" aria-label={t.recentSales}><div className="panel-heading"><div><span className="eyebrow muted">{t.latestActivity}</span><h3>{t.recentSales}</h3></div><button type="button" className="text-action" onClick={() => onNavigate("sales")}>{t.ledger} <ArrowRight size={14} /></button></div><SalesTable sales={sales.slice(0, 5)} onReceipt={onReceipt} /></section>
       <section className="panel welcome-attention">
         <div className="panel-heading"><div><span className="eyebrow muted">{t.attention}</span><h3>{t.attention}</h3></div><Zap size={18} className="muted-icon" /></div>
         <button className="welcome-pulse-row" onClick={() => onNavigate("products")}><span className="welcome-pulse-icon warning"><Package size={16} /></span><span><strong>{t.lowStock}</strong><small>{t.lowStockSub}</small></span><b>{lowStock}</b></button>

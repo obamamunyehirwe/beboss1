@@ -11,6 +11,10 @@ type Copy = {
   sectionEyebrow: string; sectionTitle: string; sectionBody: string;
   features: { title: string; body: string }[];
   footer: string; ownerAccess: string; theme: string;
+  navCapabilities: string; navWorkflow: string; navSecurity: string;
+  workflowEyebrow: string; workflowTitle: string; workflowBody: string;
+  workflowSteps: { title: string; body: string }[];
+  backToTop: string;
 };
 const COPY: Record<DesktopLanguage, Copy> = {
   en: {
@@ -21,6 +25,15 @@ const COPY: Record<DesktopLanguage, Copy> = {
     signIn: "Sign in to your shop", explore: "Explore the workspace",
     trust: "Owner access protected by your registered username, phone and password",
     platform: "BE BOSS · RETAIL OPERATIONS",
+    navCapabilities: "Capabilities", navWorkflow: "How it works", navSecurity: "Security", backToTop: "Back to top",
+    workflowEyebrow: "A CLEAR OPERATING FLOW", workflowTitle: "From first sign-in to confident daily operations.",
+    workflowBody: "One connected desktop workspace, backed by verified owner access and the same shop records used across BeBoss.",
+    workflowSteps: [
+      { title: "Verify your shop", body: "The registered owner signs in before shop information or actions become available." },
+      { title: "Run daily operations", body: "Sell, receive stock, serve customers and coordinate staff from one workspace." },
+      { title: "Coordinate every location", body: "Keep branches, devices, teams and stock movements visible in one operating view." },
+      { title: "Stay synchronized", body: "Work with a protected local recovery queue and reconcile changes with BeBoss Cloud." }
+    ],
     sectionEyebrow: "ONE CONNECTED WORKSPACE",
     sectionTitle: "The tools your operation actually uses.",
     sectionBody: "Work with your shop's synchronized records, not sample figures. Your access is verified before any business data is opened.",
@@ -45,6 +58,15 @@ const COPY: Record<DesktopLanguage, Copy> = {
     signIn: "Injira mu iduka ryawe", explore: "Reba ibikoresho bihari",
     trust: "Kwinjira k'umuyobozi birindwa n'izina ry'ukoresha, telefone n'ijambo ry'ibanga byanditse",
     platform: "BE BOSS · IMICUNGIRE Y'UBUCURUZI",
+    navCapabilities: "Ibyo ushobora gucunga", navWorkflow: "Uko ikora", navSecurity: "Umutekano", backToTop: "Subira hejuru",
+    workflowEyebrow: "UBURYO BWO GUKORA BUSOBANUTSE", workflowTitle: "Kuva winjiye kugeza ucunga ubucuruzi bwa buri munsi.",
+    workflowBody: "Ahantu hamwe ho gukorera kuri mudasobwa, hakoreshejwe kwemeza umuyobozi no gukorana n'amakuru amwe akoreshwa kuri BeBoss.",
+    workflowSteps: [
+      { title: "Emeza iduka ryawe", body: "Umuyobozi wanditse arabanza kwinjira mbere y'uko amakuru cyangwa ibikorwa by'iduka bifunguka." },
+      { title: "Cunga ibikorwa bya buri munsi", body: "Gurisha, yakira ibicuruzwa, korohereza abakiriya no gucunga abakozi ahantu hamwe." },
+      { title: "Huza amashami yose", body: "Kurikirana amashami, ibikoresho, abakozi n'iyimurwa ry'ibicuruzwa mu buryo bumwe." },
+      { title: "Komeza uhuze amakuru", body: "Koresha ububiko bw'agateganyo burinzwe kandi uhuze impinduka na BeBoss Cloud." }
+    ],
     sectionEyebrow: "AHANTU HAMWE HO GUKORERA",
     sectionTitle: "Ibikoresho ubucuruzi bukenera.",
     sectionBody: "Koresha amakuru y'iduka ryawe yahujwe, si imibare y'icyitegererezo. Uburenganzira bwawe buragenzurwa mbere yo gufungura amakuru.",
@@ -69,6 +91,15 @@ const COPY: Record<DesktopLanguage, Copy> = {
     signIn: "Se connecter à votre boutique", explore: "Découvrir l'espace de travail",
     trust: "Accès propriétaire protégé par le nom d’utilisateur, le téléphone et le mot de passe enregistrés",
     platform: "BE BOSS · GESTION COMMERCIALE",
+    navCapabilities: "Fonctionnalités", navWorkflow: "Comment ça marche", navSecurity: "Sécurité", backToTop: "Retour en haut",
+    workflowEyebrow: "UN FLUX DE TRAVAIL CLAIR", workflowTitle: "De la première connexion à la gestion quotidienne.",
+    workflowBody: "Un espace de travail sur ordinateur, avec un accès propriétaire vérifié et les mêmes données de boutique que les autres applications BeBoss.",
+    workflowSteps: [
+      { title: "Vérifier votre boutique", body: "Le propriétaire enregistré se connecte avant l'accès aux informations et aux opérations de la boutique." },
+      { title: "Gérer les opérations", body: "Vendez, réceptionnez les stocks, servez les clients et coordonnez les équipes au même endroit." },
+      { title: "Coordonner les sites", body: "Consultez les succursales, appareils, équipes et mouvements de stock dans une seule vue." },
+      { title: "Rester synchronisé", body: "Utilisez une file locale protégée et réconciliez les modifications avec BeBoss Cloud." }
+    ],
     sectionEyebrow: "UN ESPACE DE TRAVAIL CONNECTÉ",
     sectionTitle: "Les outils utiles à vos opérations.",
     sectionBody: "Travaillez sur les données synchronisées de votre boutique, pas sur des chiffres fictifs. Votre accès est vérifié avant toute ouverture des données.",
@@ -93,6 +124,15 @@ const COPY: Record<DesktopLanguage, Copy> = {
     signIn: "Ingia kwenye duka lako", explore: "Chunguza sehemu ya kazi",
     trust: "Ufikiaji wa mmiliki unalindwa kwa jina la mtumiaji, simu na nenosiri vilivyosajiliwa",
     platform: "BE BOSS · UENDESHAJI WA BIASHARA",
+    navCapabilities: "Vipengele", navWorkflow: "Jinsi inavyofanya kazi", navSecurity: "Usalama", backToTop: "Rudi juu",
+    workflowEyebrow: "MTIRIRIKO WAZI WA KAZI", workflowTitle: "Kutoka kuingia kwa mara ya kwanza hadi usimamizi wa kila siku.",
+    workflowBody: "Eneo moja la kazi kwenye kompyuta, lenye uthibitishaji wa mmiliki na rekodi zilezile za duka zinazotumiwa na BeBoss.",
+    workflowSteps: [
+      { title: "Thibitisha duka lako", body: "Mmiliki aliyesajiliwa huingia kabla ya taarifa au shughuli za duka kufunguliwa." },
+      { title: "Simamia shughuli za kila siku", body: "Uza, pokea bidhaa, hudumia wateja na ratibu wafanyakazi katika eneo moja." },
+      { title: "Unganisha maeneo yote", body: "Fuatilia matawi, vifaa, timu na uhamishaji wa bidhaa katika mwonekano mmoja." },
+      { title: "Endelea kusawazisha", body: "Tumia foleni salama ya ndani na linganisha mabadiliko na BeBoss Cloud." }
+    ],
     sectionEyebrow: "SEHEMU MOJA ILIYOUNGANISHWA",
     sectionTitle: "Zana za shughuli zako za kila siku.",
     sectionBody: "Tumia rekodi halisi zilizosawazishwa za duka lako, si takwimu za mfano. Ufikiaji wako unathibitishwa kabla ya data kufunguliwa.",
@@ -126,7 +166,7 @@ export function LandingPage({
   const t = COPY[language];
   const isDark = theme === "dark";
   return (
-    <main className="landing-screen" data-mode={theme}>
+    <main className="landing-screen" data-mode={theme} aria-label="BeBoss Desktop introduction">
       <div className="landing-atmosphere" aria-hidden="true"><i /><b /><span /></div>
       <header className="landing-header">
         <a className="landing-brand" href="#top" aria-label="BeBoss home">
@@ -134,8 +174,9 @@ export function LandingPage({
           <span><strong>BeBoss</strong><small>DESKTOP</small></span>
         </a>
         <nav className="landing-nav" aria-label="Main navigation">
-          <a href="#capabilities">{t.sectionTitle}</a>
-          <a href="#security">{t.ownerAccess}</a>
+          <a href="#capabilities">{t.navCapabilities}</a>
+          <a href="#workflow">{t.navWorkflow}</a>
+          <a href="#security">{t.navSecurity}</a>
         </nav>
         <div className="landing-header-actions">
           <label className="landing-language" title="Language">
@@ -144,18 +185,18 @@ export function LandingPage({
               <option value="en">EN</option><option value="rw">RW</option><option value="fr">FR</option><option value="sw">SW</option>
             </select>
           </label>
-          <button className="landing-theme" onClick={() => onThemeChange(isDark ? "light" : "dark")} aria-label={t.theme} title={t.theme}>
+          <button type="button" className="landing-theme" onClick={() => onThemeChange(isDark ? "light" : "dark")} aria-label={isDark ? "Switch to light appearance" : "Switch to dark appearance"} title={t.theme} aria-pressed={isDark}>
             {isDark ? <Sun size={17} /> : <Moon size={17} />}
           </button>
           <button className="landing-login landing-login-small" onClick={onSignIn}>{t.signIn}<ArrowRight size={15} /></button>
-          <button className="landing-admin-entry" type="button" onClick={onOpenAdmin}><ShieldCheck size={14} />Master Admin</button>
+          <button className="landing-admin-entry" type="button" onClick={onOpenAdmin} title="Open the separately authenticated Master Admin Console"><ShieldCheck size={14} />Master Admin</button>
         </div>
       </header>
 
-      <section className="landing-hero" id="top">
+      <section className="landing-hero" id="top" aria-labelledby="landing-title">
         <div className="landing-hero-copy">
           <span className="landing-eyebrow"><span />{t.eyebrow}</span>
-          <h1>{t.headline}<em>{t.accent}</em></h1>
+          <h1 id="landing-title">{t.headline}<em>{t.accent}</em></h1>
           <p>{t.subtitle}</p>
           <div className="landing-hero-actions">
             <button className="landing-login" onClick={onSignIn}>{t.signIn}<ArrowRight size={17} /></button>
@@ -184,9 +225,9 @@ export function LandingPage({
         </div>
       </section>
 
-      <section className="landing-capabilities" id="capabilities">
+      <section className="landing-capabilities" id="capabilities" aria-labelledby="landing-capabilities-title">
         <div className="landing-section-heading">
-          <div><span className="landing-eyebrow">{t.sectionEyebrow}</span><h2>{t.sectionTitle}</h2></div>
+          <div><span className="landing-eyebrow">{t.sectionEyebrow}</span><h2 id="landing-capabilities-title">{t.sectionTitle}</h2></div>
           <p>{t.sectionBody}</p>
         </div>
         <div className="landing-feature-grid">
@@ -202,12 +243,29 @@ export function LandingPage({
         </div>
       </section>
 
-      <section className="landing-security" id="security">
+      <section className="landing-workflow" id="workflow" aria-labelledby="landing-workflow-title">
+        <div className="landing-workflow-heading">
+          <div><span className="landing-eyebrow">{t.workflowEyebrow}</span><h2 id="landing-workflow-title">{t.workflowTitle}</h2></div>
+          <p>{t.workflowBody}</p>
+        </div>
+        <div className="landing-workflow-grid">
+          {t.workflowSteps.map((step, index) => (
+            <article className="landing-workflow-step" key={step.title}>
+              <span className="landing-workflow-number">0{index + 1}</span>
+              <span className="landing-workflow-connector" aria-hidden="true"><ArrowRight size={15} /></span>
+              <h3>{step.title}</h3>
+              <p>{step.body}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="landing-security" id="security" aria-label={t.ownerAccess}>
         <div className="landing-security-symbol"><LockKeyhole size={23} /></div>
         <div><span className="landing-eyebrow">{t.ownerAccess}</span><strong>{t.footer}</strong></div>
         <button className="landing-security-action" onClick={onSignIn}>{t.signIn}<ArrowRight size={16} /></button>
       </section>
-      <footer className="landing-footer"><span>© {new Date().getFullYear()} BeBoss Retail Operations</span><span>{t.platform}</span></footer>
+      <footer className="landing-footer"><span>© {new Date().getFullYear()} BeBoss Retail Operations</span><span>{t.platform}</span><a href="#top" className="landing-back-top">{t.backToTop} ↑</a></footer>
     </main>
   );
 }
