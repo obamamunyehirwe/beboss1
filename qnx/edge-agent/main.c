@@ -249,7 +249,7 @@ int main(void)
 
         make_reply(&received.request, &reply);
         if (MsgReply(receive_id, EOK, &reply,
-                     offsetof(beboss_edge_reply_t, payload) + reply.payload_length) == -1) {
+                     (int)(offsetof(beboss_edge_reply_t, payload) + reply.payload_length)) == -1) {
             perror("BeBoss QNX edge agent: MsgReply");
         }
     }
