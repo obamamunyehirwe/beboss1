@@ -15,10 +15,12 @@ Deno.serve(async (req:Request) => {
   const otp=typeof sms.otp==="string"||typeof sms.otp==="number"?String(sms.otp).trim():"";
   const message=typeof sms.message==="string"?sms.message.trim():otp?"Your BeBoss verification code is "+otp:"";
   if(!isValidInternationalPhone(phone)||!message||message.length>1600) return reply(422,{error:{http_code:422,message:"Invalid SMS destination or message"}});
-  const environment=Deno.env.get("AFRICASTALKING_ENV")??"";
-  if(!isValidAfricaTalkingEnvironment(environment)) return reply(503,{error:{http_code:503,message:"AFRICASTALKING_ENV must be sandbox or production"}});
-  const username=Deno.env.get("AFRICASTALKING_USERNAME")??"", apiKey=Deno.env.get("AFRICASTALKING_API_KEY")??"", sender=Deno.env.get("AFRICASTALKING_FROM")??"";
-  if(!username||!apiKey||(environment==="sandbox"&&username!=="sandbox")) return reply(503,{error:{http_code:503,message:"Africa's Talking credentials are incomplete for the selected environment"}});
+  const envRaw=(Deno.env.get("AFRICASTALKING_ENV")??"").trim().toLowerCase();
+  const username=(Deno.env.get("AFRICASTALKING_USERNAME")??"").trim();
+  const apiKey=(Deno.env.get("AFRICASTALKING_API_KEY")??"").trim();
+  const sender=(Deno.env.get("AFRICASTALKING_FROM")??"").trim();
+  const environment=isValidAfricaTalkingEnvironment(envRaw)?envRaw:(username&&username!=="sandbox"?"production":"sandbox");
+  if(!username||!apiKey||(environment==="sandbox"&&username!=="sandbox")||(environment==="production"&&username==="sandbox")) return reply(503,{error:{http_code:503,message:"Africa's Talking credentials are incomplete for the selected environment"}});
   const form=new URLSearchParams({username,to:phone,message}); if(sender.trim()) form.set("from",sender.trim());
   const endpoint=environment==="sandbox"?AFRICASTALKING_SANDBOX_URL:AFRICASTALKING_LIVE_URL;
   const sent=await fetch(endpoint,{method:"POST",headers:{apiKey,Accept:"application/json","Content-Type":"application/x-www-form-urlencoded"},body:form,signal:AbortSignal.timeout(5000)});

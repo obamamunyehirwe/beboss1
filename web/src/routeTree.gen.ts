@@ -23,6 +23,7 @@ import { Route as MyShopRouteImport } from './routes/my-shop'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as StatusRouteImport } from './routes/status'
+import { Route as VerifyRouteImport } from './routes/verify'
 import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authenticated/admin/route'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as AuthenticatedAdminAnalyticsRouteImport } from './routes/_authenticated/admin/analytics'
@@ -40,6 +41,8 @@ import { Route as AuthenticatedAdminTeamRouteImport } from './routes/_authentica
 import { Route as AuthenticatedAdminUsersRouteImport } from './routes/_authenticated/admin/users'
 import { Route as AuthenticatedAdminShopsIndexRouteImport } from './routes/_authenticated/admin/shops.index'
 import { Route as AuthenticatedAdminShopsShopIdRouteImport } from './routes/_authenticated/admin/shops.$shopId'
+import { Route as ApiPublicDesktopReleaseDownloadRouteImport } from './routes/api/public/desktop-release.download'
+import { Route as ApiPublicDesktopReleaseLatestRouteImport } from './routes/api/public/desktop-release.latest'
 import { Route as ApiPublicDownloadLatestRouteImport } from './routes/api/public/download.latest'
 
 const IndexRoute = IndexRouteImport.update({
@@ -109,6 +112,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const StatusRoute = StatusRouteImport.update({
   id: '/status',
   path: '/status',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VerifyRoute = VerifyRouteImport.update({
+  id: '/verify',
+  path: '/verify',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedAdminRouteRoute = AuthenticatedAdminRouteRouteImport.update({
@@ -205,6 +213,18 @@ const AuthenticatedAdminShopsShopIdRoute =
     path: '/shops/$shopId',
     getParentRoute: () => AuthenticatedAdminRouteRoute,
   } as any)
+const ApiPublicDesktopReleaseDownloadRoute =
+  ApiPublicDesktopReleaseDownloadRouteImport.update({
+    id: '/api/public/desktop-release/download',
+    path: '/api/public/desktop-release/download',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicDesktopReleaseLatestRoute =
+  ApiPublicDesktopReleaseLatestRouteImport.update({
+    id: '/api/public/desktop-release/latest',
+    path: '/api/public/desktop-release/latest',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicDownloadLatestRoute = ApiPublicDownloadLatestRouteImport.update({
   id: '/api/public/download/latest',
   path: '/api/public/download/latest',
@@ -225,6 +245,7 @@ export interface FileRoutesByFullPath {
   '/pricing': typeof PricingRoute
   '/reset-password': typeof ResetPasswordRoute
   '/status': typeof StatusRoute
+  '/verify': typeof VerifyRoute
   '/admin': typeof AuthenticatedAdminRouteRouteWithChildren
   '/admin/analytics': typeof AuthenticatedAdminAnalyticsRoute
   '/admin/announcements': typeof AuthenticatedAdminAnnouncementsRoute
@@ -241,6 +262,8 @@ export interface FileRoutesByFullPath {
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/admin/shops/$shopId': typeof AuthenticatedAdminShopsShopIdRoute
+  '/api/public/desktop-release/download': typeof ApiPublicDesktopReleaseDownloadRoute
+  '/api/public/desktop-release/latest': typeof ApiPublicDesktopReleaseLatestRoute
   '/api/public/download/latest': typeof ApiPublicDownloadLatestRoute
   '/admin/shops/': typeof AuthenticatedAdminShopsIndexRoute
 }
@@ -258,6 +281,7 @@ export interface FileRoutesByTo {
   '/pricing': typeof PricingRoute
   '/reset-password': typeof ResetPasswordRoute
   '/status': typeof StatusRoute
+  '/verify': typeof VerifyRoute
   '/admin/analytics': typeof AuthenticatedAdminAnalyticsRoute
   '/admin/announcements': typeof AuthenticatedAdminAnnouncementsRoute
   '/admin/audit': typeof AuthenticatedAdminAuditRoute
@@ -273,6 +297,8 @@ export interface FileRoutesByTo {
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/admin/shops/$shopId': typeof AuthenticatedAdminShopsShopIdRoute
+  '/api/public/desktop-release/download': typeof ApiPublicDesktopReleaseDownloadRoute
+  '/api/public/desktop-release/latest': typeof ApiPublicDesktopReleaseLatestRoute
   '/api/public/download/latest': typeof ApiPublicDownloadLatestRoute
   '/admin/shops': typeof AuthenticatedAdminShopsIndexRoute
 }
@@ -292,6 +318,7 @@ export interface FileRoutesById {
   '/pricing': typeof PricingRoute
   '/reset-password': typeof ResetPasswordRoute
   '/status': typeof StatusRoute
+  '/verify': typeof VerifyRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteRouteWithChildren
   '/_authenticated/admin/analytics': typeof AuthenticatedAdminAnalyticsRoute
   '/_authenticated/admin/announcements': typeof AuthenticatedAdminAnnouncementsRoute
@@ -308,6 +335,8 @@ export interface FileRoutesById {
   '/_authenticated/admin/users': typeof AuthenticatedAdminUsersRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/_authenticated/admin/shops/$shopId': typeof AuthenticatedAdminShopsShopIdRoute
+  '/api/public/desktop-release/download': typeof ApiPublicDesktopReleaseDownloadRoute
+  '/api/public/desktop-release/latest': typeof ApiPublicDesktopReleaseLatestRoute
   '/api/public/download/latest': typeof ApiPublicDownloadLatestRoute
   '/_authenticated/admin/shops/': typeof AuthenticatedAdminShopsIndexRoute
 }
@@ -327,6 +356,7 @@ export interface FileRouteTypes {
     | '/pricing'
     | '/reset-password'
     | '/status'
+    | '/verify'
     | '/admin'
     | '/admin/analytics'
     | '/admin/announcements'
@@ -343,6 +373,8 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/admin/'
     | '/admin/shops/$shopId'
+    | '/api/public/desktop-release/download'
+    | '/api/public/desktop-release/latest'
     | '/api/public/download/latest'
     | '/admin/shops/'
   fileRoutesByTo: FileRoutesByTo
@@ -360,6 +392,7 @@ export interface FileRouteTypes {
     | '/pricing'
     | '/reset-password'
     | '/status'
+    | '/verify'
     | '/admin/analytics'
     | '/admin/announcements'
     | '/admin/audit'
@@ -375,6 +408,8 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/admin'
     | '/admin/shops/$shopId'
+    | '/api/public/desktop-release/download'
+    | '/api/public/desktop-release/latest'
     | '/api/public/download/latest'
     | '/admin/shops'
   id:
@@ -393,6 +428,7 @@ export interface FileRouteTypes {
     | '/pricing'
     | '/reset-password'
     | '/status'
+    | '/verify'
     | '/_authenticated/admin'
     | '/_authenticated/admin/analytics'
     | '/_authenticated/admin/announcements'
@@ -409,6 +445,8 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/users'
     | '/_authenticated/admin/'
     | '/_authenticated/admin/shops/$shopId'
+    | '/api/public/desktop-release/download'
+    | '/api/public/desktop-release/latest'
     | '/api/public/download/latest'
     | '/_authenticated/admin/shops/'
   fileRoutesById: FileRoutesById
@@ -428,6 +466,9 @@ export interface RootRouteChildren {
   PricingRoute: typeof PricingRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   StatusRoute: typeof StatusRoute
+  VerifyRoute: typeof VerifyRoute
+  ApiPublicDesktopReleaseDownloadRoute: typeof ApiPublicDesktopReleaseDownloadRoute
+  ApiPublicDesktopReleaseLatestRoute: typeof ApiPublicDesktopReleaseLatestRoute
   ApiPublicDownloadLatestRoute: typeof ApiPublicDownloadLatestRoute
 }
 
@@ -529,6 +570,13 @@ declare module '@tanstack/react-router' {
       path: '/status'
       fullPath: '/status'
       preLoaderRoute: typeof StatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verify': {
+      id: '/verify'
+      path: '/verify'
+      fullPath: '/verify'
+      preLoaderRoute: typeof VerifyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/admin': {
@@ -650,6 +698,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminShopsShopIdRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
     }
+    '/api/public/desktop-release/download': {
+      id: '/api/public/desktop-release/download'
+      path: '/api/public/desktop-release/download'
+      fullPath: '/api/public/desktop-release/download'
+      preLoaderRoute: typeof ApiPublicDesktopReleaseDownloadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/desktop-release/latest': {
+      id: '/api/public/desktop-release/latest'
+      path: '/api/public/desktop-release/latest'
+      fullPath: '/api/public/desktop-release/latest'
+      preLoaderRoute: typeof ApiPublicDesktopReleaseLatestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/download/latest': {
       id: '/api/public/download/latest'
       path: '/api/public/download/latest'
@@ -730,6 +792,9 @@ const rootRouteChildren: RootRouteChildren = {
   PricingRoute: PricingRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   StatusRoute: StatusRoute,
+  VerifyRoute: VerifyRoute,
+  ApiPublicDesktopReleaseDownloadRoute: ApiPublicDesktopReleaseDownloadRoute,
+  ApiPublicDesktopReleaseLatestRoute: ApiPublicDesktopReleaseLatestRoute,
   ApiPublicDownloadLatestRoute: ApiPublicDownloadLatestRoute,
 }
 export const routeTree = rootRouteImport
