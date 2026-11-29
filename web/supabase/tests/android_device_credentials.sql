@@ -322,5 +322,56 @@ select set_config(
 select public._assert_android_device_tenant_test('', '__beboss_device_test_shop_b__', '', '');
 
 reset role;
+
+-- Pausing a terminal must explicitly revoke its protected token pair, not
+-- merely rely on the active-device join in the tenant resolver.
+update beboss_private.android_device_credentials
+set revoked_at = 0,
+    access_expires_at = public.now_ms() + 3600000
+where shop_id = '__beboss_device_test_shop_a__'
+  and device_id = 'DEV-TEST-ANDROID-001';
+
+update public.shop_devices
+set is_active = false
+where id = '__beboss_device_test_record_a__'
+  and shop_sync_key = '__beboss_device_test_shop_a__';
+
+do $function$
+begin
+  if not exists (
+    select 1 from beboss_private.android_device_credentials
+    where shop_id = '__beboss_device_test_shop_a__'
+      and device_id = 'DEV-TEST-ANDROID-001'
+      and revoked_at > 0
+  ) then
+    raise exception 'Pausing a device did not revoke its device credential.';
+  end if;
+end;
+$function$;
+
+-- Shop-level emergency disable revokes every remaining credential as well.
+update beboss_private.android_device_credentials
+set revoked_at = 0,
+    access_expires_at = public.now_ms() + 3600000
+where shop_id = '__beboss_device_test_shop_a__'
+  and device_id = 'DEV-TEST-ANDROID-001';
+
+update public.shop_accounts
+set remote_kill_switch = true
+where id = '__beboss_device_test_shop_a__';
+
+do $function$
+begin
+  if not exists (
+    select 1 from beboss_private.android_device_credentials
+    where shop_id = '__beboss_device_test_shop_a__'
+      and device_id = 'DEV-TEST-ANDROID-001'
+      and revoked_at > 0
+  ) then
+    raise exception 'Enabling the shop kill switch did not revoke device credentials.';
+  end if;
+end;
+$function$;
+
 drop function public._assert_android_device_tenant_test(text,text,text,text);
 rollback;
