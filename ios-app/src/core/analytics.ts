@@ -14,6 +14,8 @@ export type CustomerAgingEntry = {
   creditUtilizationPercent: number; isOverLimit: boolean; oldestUnpaidDays: number;
   agingBucket: '0-30d' | '31-60d' | '61-90d' | '90+d'; category: string;
 };
+export type CustomerAgingSale = Pick<Sale, 'customerId' | 'saleDate' | 'totalAmount' | 'amountPaid'>;
+
 export type CustomerAgingSummary = {
   totalReceivable: number; bucket0To30: number; bucket31To60: number;
   bucket61To90: number; bucket90Plus: number; overLimitCount: number; entries: CustomerAgingEntry[];
@@ -84,7 +86,7 @@ export function computeStaffPerformance(sales: Sale[], period: AnalyticsPeriod, 
   }).sort((a, b) => b.revenue - a.revenue);
 }
 
-export function computeCustomerAging(customers: Customer[], sales: Sale[], nowMs = Date.now()): CustomerAgingSummary {
+export function computeCustomerAging(customers: Customer[], sales: CustomerAgingSale[], nowMs = Date.now()): CustomerAgingSummary {
   let bucket0To30 = 0, bucket31To60 = 0, bucket61To90 = 0, bucket90Plus = 0, overLimitCount = 0;
   const entries = customers.filter(customer => !customer.isDeleted && customer.debtBalance > 0).map(customer => {
     const oldest = sales.filter(sale => sale.customerId === customer.id && sale.totalAmount > sale.amountPaid + 0.01)

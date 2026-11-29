@@ -2725,3 +2725,36 @@ export async function clearLocalSession(): Promise<void> {
   // The iOS user ID is deliberately held by the app process, not persisted as an unlocked session.
   await execute('PRAGMA optimize');
 }
+
+
+/** Full outstanding-sale projection for receivables ageing (not restricted to the dashboard's last 500 sales). */
+export async function listCustomerAgingSales(): Promise<Array<{
+  customerId: string | null; saleDate: number; totalAmount: number; amountPaid: number
+}>> {
+  const rows = await query<Row>(
+    'SELECT customer_id,total_cents,paid_cents,created_at FROM sales WHERE customer_id IS NOT NULL AND total_cents > paid_cents ORDER BY created_at ASC'
+  );
+  return rows.map(row => ({
+    customerId: String(row.customer_id),
+    totalAmount: centsToMoney(Number(row.total_cents || 0)),
+    amountPaid: centsToMoney(Number(row.paid_cents || 0)),
+    saleDate: Number(row.created_at || 0)
+  }));
+}
+
+/** Full sales history for one customer statement; no dashboard row limit. */
+export async function listCustomerSalesHistory(customerId: string): Promise<Sale[]> {
+  const rows = await query<Row>(
+    'SELECT data FROM sales WHERE customer_id=? ORDER BY created_at ASC',
+    [customerId]
+  );
+  return rows.map(row => saleFromRow(row));
+}
+
+/** Full customer payment history for one account or the whole shop, without the dashboard's latest-500 limit. */
+export async function listCustomerPaymentHistory(customerId?: string): Promise<CustomerPayment[]> {
+  const rows = customerId
+    ? await query<Row>('SELECT data FROM customer_payments WHERE customer_id=? ORDER BY created_at ASC', [customerId])
+    : await query<Row>('SELECT data FROM customer_payments ORDER BY created_at ASC');
+  return rows.map(row => fromJson<CustomerPayment>(row.data));
+}

@@ -17,6 +17,7 @@ import {
   adjustStock, archiveBranch, authenticate, cancelStockTransfer, checkout, confirmStockTransfer, deleteCustomer,
   deleteHeldCart, deleteProduct, deletePurchaseRecord, buildIosCloudSnapshot, initializeStore,
   listArchivedCustomers, listArchivedProducts, loadSnapshot, markIosOutboxFailed, markIosOutboxSynced,
+  listCustomerAgingSales, listCustomerSalesHistory, listCustomerPaymentHistory,
   mergeIosCloudSnapshots, recordCustomerPayment, recordPurchase, recordStockTransfer, registerOwner,
   restoreCustomer, restoreEncryptedBackupData, restoreProduct, reverseSale, saveBranch, saveCustomer,
   saveHeldCart, saveProduct, saveShopSettings, saveStaff, setBranchOperationalStatus,
@@ -34,12 +35,13 @@ import {
 import { calculateSubscriptionQuote, isSubscriptionActive, roundMoney } from './src/core/domain';
 import { buildReorderSuggestions } from './src/core/forecast';
 import { AnalyticsPeriod, computeBranchPerformance, computeCategorySalesBreakdown, computeCustomerAging, computeStaffPerformance } from './src/core/analytics';
-import { exportInventoryCsv, exportSalesCsv } from './src/services/reports';
+import { exportCustomerDebtCsv, exportInventoryCsv, exportSalesCsv } from './src/services/reports';
 import { verifyDatabaseIntegrity, optimizeDatabase } from './src/storage/database';
 import type { DatabaseIntegrityResult } from './src/storage/database';
 import { DEFAULT_IOS_DEVICE_PREFERENCES, loadIosDevicePreferences, saveIosDevicePreferences } from './src/services/device-preferences';
 import type { IosDevicePreferences } from './src/services/device-preferences';
 import { wrapReceiptLines } from './src/services/receipt-format';
+import { customerStatementPdf } from './src/core/customer-statement';
 
 type Screen = 'dashboard' | 'pos' | 'inventory' | 'customers' | 'sales' | 'reports' | 'purchases' | 'branches' | 'staff' | 'sync' | 'subscription' | 'settings' | 'admin';
 type ModalName = 'product' | 'adjust' | 'customer' | 'payment' | 'checkout' | 'quickSale' | 'purchase' | 'branch' | 'transfer' | 'staff' | 'settings' | 'scanner' | 'backup' | null;
@@ -160,6 +162,54 @@ function AppRoot(): React.JSX.Element {
 
   const profile = snapshot?.profile || null;
   const currency = profile?.currencySymbol || 'RWF';
+  const [customerSearchQuery, setCustomerSearchQuery] = useState('');
+  const [customerFilter, setCustomerFilter] = useState<'ALL' | 'OWES' | 'OVERDUE_30' | 'OVER_LIMIT'>('ALL');
+  const [customerAgingSales, setCustomerAgingSales] = useState<Array<{
+    customerId: string | null; saleDate: number; totalAmount: number; amountPaid: number
+  }>>([]);
+  const [customerAgingLoading, setCustomerAgingLoading] = useState(false);
+  const [customerAgingLoaded, setCustomerAgingLoaded] = useState(false);
+
+  const refreshCustomerAging = useCallback(async () => {
+    setCustomerAgingLoading(true);
+    try {
+      setCustomerAgingSales(await listCustomerAgingSales());
+      setCustomerAgingLoaded(true);
+    } finally {
+      setCustomerAgingLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (screen !== 'customers' || !actor) return;
+    void refreshCustomerAging().catch((caught: any) => {
+      setError(caught?.message || 'Could not load complete receivables ageing.');
+    });
+  }, [screen, actor?.id, snapshot?.customers, refreshCustomerAging]);
+
+  const customerAgingSummary = useMemo(
+    () => computeCustomerAging(snapshot?.customers || [], customerAgingSales),
+    [snapshot?.customers, customerAgingSales]
+  );
+  const customerAgingById = useMemo(
+    () => new Map(customerAgingSummary.entries.map(entry => [entry.customerId, entry])),
+    [customerAgingSummary.entries]
+  );
+  const visibleCustomers = useMemo(() => {
+    const term = customerSearchQuery.trim().toLowerCase();
+    return [...(snapshot?.customers || [])]
+      .filter(customer => !term || [customer.name, customer.phone, customer.email, customer.address]
+        .some(value => String(value || '').toLowerCase().includes(term)))
+      .filter(customer => {
+        const aging = customerAgingById.get(customer.id);
+        if (customerFilter === 'OWES') return customer.debtBalance > 0;
+        if (customerFilter === 'OVERDUE_30') return !!aging && aging.oldestUnpaidDays > 30;
+        if (customerFilter === 'OVER_LIMIT') return aging?.isOverLimit === true;
+        return true;
+      })
+      .sort((a, b) => b.debtBalance - a.debtBalance || a.name.localeCompare(b.name));
+  }, [snapshot?.customers, customerSearchQuery, customerFilter, customerAgingById]);
+
 
   const reload = useCallback(async (userId?: string | null) => {
     const next = await loadSnapshot(userId === undefined ? actor?.id || null : userId);
@@ -480,10 +530,11 @@ function AppRoot(): React.JSX.Element {
 
   const saveCustomerPayment = async () => {
     const amount = Number(form.amount);
-    await run(async () => {
+    const completed = await run(async () => {
       await recordCustomerPayment(selectedCustomerId, amount, form.method, form.note || '', actor!);
       setModal(null);
     }, 'Customer payment recorded.');
+    if (completed && screen === 'customers') await refreshCustomerAging();
   };
 
   const openPurchase = (product?: Product) => {
@@ -1293,9 +1344,76 @@ function AppRoot(): React.JSX.Element {
     </View>
   );
 
+  const shareCustomerStatement = async (customer: Customer) => {
+    await run(async () => {
+      const [sales, payments] = await Promise.all([
+        listCustomerSalesHistory(customer.id),
+        listCustomerPaymentHistory(customer.id)
+      ]);
+      const statement = customerStatementPdf({
+        shopName: profile?.shopName || 'BeBoss',
+        currency,
+        customer,
+        sales,
+        payments,
+        aging: customerAgingById.get(customer.id)
+      });
+      const safeName = customer.name.replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 48) || 'customer';
+      const path = RNFS.DocumentDirectoryPath + '/BeBoss_' + safeName + '_statement_' + Date.now() + '.pdf';
+      await RNFS.writeFile(path, statement, 'base64');
+      await Share.open({ url: 'file://' + path, type: 'application/pdf', title: 'BeBoss customer account statement' });
+    }, 'Customer statement created and ready to share.');
+  };
+
+  const sendCustomerDebtReminder = (customer: Customer) => {
+    const phone = customer.phone.trim();
+    if (!phone) {
+      setError('Add a phone number to this customer before sending a reminder.');
+      return;
+    }
+    const message = customer.debtBalance > 0
+      ? 'Hello ' + customer.name + ', ' + (profile?.shopName || 'our shop') +
+        ' records an outstanding balance of ' + money(customer.debtBalance, currency) +
+        '. Please contact us to confirm and settle your account. Thank you.'
+      : 'Hello ' + customer.name + ', thank you for shopping with ' + (profile?.shopName || 'our shop') + '.';
+    const internationalPhone = phone.replace(/[\s().-]/g, '');
+    const whatsappNumber = internationalPhone.replace(/^\+/, '');
+    Alert.alert('Customer account reminder', 'Review and send the message in your chosen app.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'WhatsApp',
+        onPress: () => {
+          if (!/^\+?[1-9]\d{7,14}$/.test(internationalPhone)) {
+            setError('WhatsApp requires an international phone number, for example +2507XXXXXXXX.');
+            return;
+          }
+          void Linking.openURL('https://wa.me/' + whatsappNumber + '?text=' + encodeURIComponent(message))
+            .catch((caught: any) => setError(caught?.message || 'Could not open WhatsApp.'));
+        }
+      },
+      {
+        text: 'SMS',
+        onPress: () => void Linking.openURL('sms:' + encodeURIComponent(phone) + '&body=' + encodeURIComponent(message))
+          .catch((caught: any) => setError(caught?.message || 'Could not open Messages.'))
+      }
+    ]);
+  };
+
+  const exportCustomerDebtReport = async () => {
+    if (!profile || !actor?.canExportReports) {
+      setError('Your staff role cannot export customer debt reports.');
+      return;
+    }
+    await run(async () => {
+      const payments = await listCustomerPaymentHistory();
+      await exportCustomerDebtCsv(snapshot?.customers || [], customerAgingSummary.entries, payments, profile);
+    }, 'Complete customer receivables and payment ledger export opened.');
+  };
+
   const renderCustomers = () => (
     <View>
-      <PageHeading title="Customers & credit" subtitle="Customer profiles, account balances and payment ledger." action="Add customer" onAction={() => openCustomer()} />
+      <PageHeading title="Customers & credit" subtitle="Customer profiles, complete receivables ageing, collections and account statements." action="Add customer" onAction={() => openCustomer()} />
+      <ButtonSecondary title="Export customer debt and payment ledger (CSV)" onPress={() => void exportCustomerDebtReport()} disabled={!actor.canExportReports || busy} />
       <ButtonSecondary title={showArchivedCustomers ? 'Hide archived customers' : 'View archived customers'} onPress={async () => {
         if (!showArchivedCustomers) {
           try { setArchivedCustomers(await listArchivedCustomers()); }
@@ -1303,20 +1421,45 @@ function AppRoot(): React.JSX.Element {
         }
         setShowArchivedCustomers(value => !value);
       }} />
-      <Metric label="Total outstanding debt" value={money(snapshot?.totalDebt || 0, currency)} tone="red" />
-      {(snapshot?.customers || []).map(customer => (
-        <View key={customer.id} style={styles.customerCard}>
+      <Metric label="Total outstanding debt" value={money(customerAgingSummary.totalReceivable, currency)} tone="red" />
+      <View style={styles.metricGrid}>
+        <Metric label="0–30 days" value={money(customerAgingSummary.bucket0To30, currency)} />
+        <Metric label="31–60 days" value={money(customerAgingSummary.bucket31To60, currency)} tone="amber" />
+        <Metric label="61–90 days" value={money(customerAgingSummary.bucket61To90, currency)} tone="red" />
+        <Metric label="90+ days" value={money(customerAgingSummary.bucket90Plus, currency)} tone="red" />
+      </View>
+      <Text style={styles.muted}>
+        {customerAgingLoading ? 'Refreshing complete receivables history…' :
+          customerAgingLoaded ? customerAgingSummary.overLimitCount + ' accounts exceed their credit limit.' :
+          'Receivables ageing loads from the complete local sales ledger when this screen opens.'}
+      </Text>
+      <TextInput style={styles.input} value={customerSearchQuery} onChangeText={setCustomerSearchQuery}
+        placeholder="Search customer, phone, email or address" autoCapitalize="none"
+        accessibilityLabel="Search customers" />
+      <SelectChips label="Customer account filter" values={[
+        { label: 'All', value: 'ALL' }, { label: 'Owes', value: 'OWES' },
+        { label: 'Overdue 30+', value: 'OVERDUE_30' }, { label: 'Over credit limit', value: 'OVER_LIMIT' }
+      ]} value={customerFilter} onChange={value => setCustomerFilter(value as typeof customerFilter)} />
+      <SectionHeader title="Customer accounts · highest balance first" />
+      {visibleCustomers.map(customer => {
+        const aging = customerAgingById.get(customer.id);
+        return <View key={customer.id} style={styles.customerCard}>
           <View style={{ flex: 1 }}>
             <Text style={styles.rowTitle}>{customer.name}</Text>
             <Text style={styles.rowSub}>{customer.phone || 'No phone'} • {customer.category}</Text>
             <Text style={[styles.price, { color: customer.debtBalance > 0 ? COLORS.red : COLORS.green }]}>{money(customer.debtBalance, currency)} due</Text>
+            <Text style={styles.rowSub}>Credit limit {money(customer.creditLimit, currency)} · {aging?.creditUtilizationPercent.toFixed(0) || '0'}% used</Text>
+            {aging ? <Text style={[styles.rowSub, { color: aging.isOverLimit || aging.oldestUnpaidDays > 30 ? COLORS.red : COLORS.sub }]}>
+              Oldest unpaid: {aging.oldestUnpaidDays} days · {aging.agingBucket}{aging.isOverLimit ? ' · OVER LIMIT' : ''}
+            </Text> : null}
           </View>
           <View style={{ alignItems: 'flex-end' }}>
             <ActionLink label="Edit" onPress={() => openCustomer(customer)} />
             <ActionLink label="Receive payment" onPress={() => openPayment(customer)} disabled={customer.debtBalance <= 0 || !actor.canCollectDebt} />
+            <ActionLink label="Statement PDF" onPress={() => void shareCustomerStatement(customer)} disabled={!actor.canExportReports || busy} />
+            <ActionLink label="Send reminder" onPress={() => sendCustomerDebtReminder(customer)} disabled={!customer.phone} />
             {actor.canDeleteRecords ? <ActionLink label="Archive customer" danger onPress={() => Alert.alert(
-              'Archive customer?',
-              'The customer and payment history will be retained. The record can be restored later.',
+              'Archive customer?', 'The customer and payment history will be retained. The record can be restored later.',
               [
                 { text: 'Keep customer', style: 'cancel' },
                 { text: 'Archive', style: 'destructive', onPress: () => run(async () => {
@@ -1326,9 +1469,10 @@ function AppRoot(): React.JSX.Element {
               ]
             )} /> : null}
           </View>
-        </View>
-      ))}
-      {!snapshot?.customers.length ? <EmptyState title="No customer accounts" subtitle="Create customer records to keep contacts and credit balances in one place." /> : null}
+        </View>;
+      })}
+      {!visibleCustomers.length ? <EmptyState title={snapshot?.customers.length ? 'No matching customer accounts' : 'No customer accounts'}
+        subtitle={snapshot?.customers.length ? 'Change the search or ageing filter to view another account.' : 'Create customer records to keep contacts and credit balances in one place.'} /> : null}
       {showArchivedCustomers ? <>
         <SectionHeader title="Archived customers" />
         {archivedCustomers.map(customer => (

@@ -1,9 +1,13 @@
 import RNFS from 'react-native-fs';
 import Share from 'react-native-share';
-import { Branch, Product, Sale, ShopProfile } from '../core/types';
+import { Branch, Product, Sale, ShopProfile, Customer, CustomerPayment } from '../core/types';
+import { CustomerAgingEntry } from '../core/analytics';
+import { buildCustomerDebtReportRows } from '../core/customer-reports';
 
 function cell(value: unknown): string {
-  const text = String(value ?? '');
+  const raw = String(value ?? '');
+  // Prevent spreadsheet formula injection from names, notes and other user-controlled cells.
+  const text = /^[\s\u0000-\u001f]*[=+\-@]/.test(raw) ? "'" + raw : raw;
   return '"' + text.replace(/"/g, '""') + '"';
 }
 
@@ -64,4 +68,16 @@ export async function exportInventoryCsv(products: Product[], branches: Branch[]
     ]);
   }
   return saveAndShareCsv('BeBoss_inventory_report', rows);
+}
+
+export async function exportCustomerDebtCsv(
+  customers: Customer[],
+  aging: CustomerAgingEntry[],
+  payments: CustomerPayment[],
+  profile: ShopProfile
+): Promise<string> {
+  const rows = buildCustomerDebtReportRows(
+    customers, aging, payments, profile.shopName, profile.currencyCode || profile.currencySymbol
+  );
+  return saveAndShareCsv('BeBoss_customer_receivables', rows);
 }
