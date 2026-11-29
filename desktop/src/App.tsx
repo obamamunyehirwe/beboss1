@@ -938,6 +938,77 @@ function NativeDesktopApp() {
     }
   }
 
+  // After a successful cloud bootstrap, automatically recover a single paired
+  // Android phone on the local network. The native LAN bridge verifies the
+  // shop-key signature; mergeLanSnapshot persists an encrypted outbox record
+  // before attempting the cloud write. Multiple phones require owner selection
+  // in Sync Hub, and an absent phone never blocks opening the dashboard.
+  const autoLanOpsRef = useRef<{
+    prepare: typeof prepareDesktopLanPairing;
+    merge: typeof mergeLanSnapshot;
+  } | null>(null);
+  autoLanOpsRef.current = {
+    prepare: prepareDesktopLanPairing,
+    merge: mergeLanSnapshot,
+  };
+  const autoPhoneSyncStartedRef = useRef("");
+
+  useEffect(() => {
+    const shopSyncKey = s(cloud?.shop?.id);
+    if (!owner || !cloud || !shopSyncKey || offline || showAuth || !isTauri()) {
+      if (!owner) autoPhoneSyncStartedRef.current = "";
+      return;
+    }
+
+    const sessionKey = [
+      owner.username.trim().toLowerCase(),
+      owner.phone.replace(/\D/g, ""),
+      shopSyncKey,
+      deviceId
+    ].join(":");
+    if (autoPhoneSyncStartedRef.current === sessionKey) return;
+    autoPhoneSyncStartedRef.current = sessionKey;
+
+    let active = true;
+    void (async () => {
+      try {
+        const pairedShopKey = await autoLanOpsRef.current?.prepare();
+        if (!pairedShopKey || !active) return;
+        const peers = await window.beBossDesktop.lan.discoverHubs(pairedShopKey, 3500);
+        if (!active) return;
+
+        if (peers.length === 0) {
+          setNotice("Your cloud data is loaded. No paired Android phone was found on this Wi-Fi or hotspot; connect the phone and keep its BeBoss LAN Hub running, then use Sync Hub to retry.");
+          return;
+        }
+        if (peers.length > 1) {
+          setNotice("Your cloud data is loaded. Multiple paired BeBoss phones were found; open Sync Hub and choose which phone to merge.");
+          return;
+        }
+
+        const phone = peers[0];
+        const result = await window.beBossDesktop.lan.pullFromHub(
+          pairedShopKey, phone.ipAddress, phone.port
+        );
+        const remote = result.pulledSnapshot as Snapshot;
+        if (!result.success || !remote || !remote.metadata ||
+            !Array.isArray(remote.products) || !Array.isArray(remote.sales)) {
+          throw new Error("The paired phone did not return a valid authenticated shop snapshot.");
+        }
+        if (!active) return;
+
+        await autoLanOpsRef.current?.merge(remote);
+      } catch (error) {
+        if (active) {
+          console.warn("[BeBoss desktop] Automatic phone recovery did not complete.", error);
+          setNotice("Your verified cloud data is loaded. Phone recovery could not complete automatically; connect the Android phone to the same Wi-Fi or hotspot and retry from Sync Hub.");
+        }
+      }
+    })();
+
+    return () => { active = false; };
+  }, [owner, cloud?.shop?.id, offline, showAuth, deviceId]);
+
   async function refreshManagement() {
     if (!owner || offline) throw new Error("Reconnect the owner account before refreshing cloud management records.");
     const management = await callDesktopApi<{
