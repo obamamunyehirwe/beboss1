@@ -118,7 +118,7 @@ static void handle_client(int socket_fd, int edge_connection, uint32_t *sequence
     }
 
     if (MsgSend(edge_connection, &request,
-                offsetof(beboss_edge_request_t, payload) + payload_length,
+                (int)(offsetof(beboss_edge_request_t, payload) + payload_length),
                 &reply, sizeof(reply)) == -1) {
         (void)snprintf(response, sizeof(response),
                        "{\"accepted\":false,\"error\":\"Neutrino MsgSend failed\",\"errno\":%d}\n",
