@@ -2010,7 +2010,7 @@ pub fn qnx_export_evidence_bundle(
 
     let build_directory = edge_build_directory(&app)?;
     let (build_report_sha256, _) = validate_qnx_build_report(&build_directory, &architecture)?;
-    let (stage_manifest_sha256, stage_manifest_text) =
+    let (stage_manifest_sha256, _stage_manifest_text) =
         validate_qemu_stage(&qemu_directory, &build_directory, &architecture)?;
 
     let stage_directory = qemu_directory.join("local").join("beboss-edge");
@@ -2066,6 +2066,7 @@ pub fn qnx_export_evidence_bundle(
             "This bundle does not claim safety certification or a production QNX network boundary."
         ]
     })).map_err(|error| format!("Could not serialize the QNX evidence file index: {error}"))?;
+    let manifest_json = String::from_utf8_lossy(&index_json).to_string();
     entries.push(("bundle-manifest.json".into(), index_json));
 
     let archive = build_evidence_tar_gz(&entries)?;
@@ -2094,7 +2095,7 @@ pub fn qnx_export_evidence_bundle(
         process_id: None,
         stdout: format!("Guest console SHA-256: {guest_log_sha256}\nBuild report SHA-256: {build_report_sha256}\nStaging manifest SHA-256: {stage_manifest_sha256}\n"),
         stderr: String::new(),
-        manifest_json: Some(String::from_utf8_lossy(&index_json).to_string()),
+        manifest_json: Some(manifest_json),
     })
 }
 
