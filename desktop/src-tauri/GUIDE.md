@@ -13,14 +13,19 @@ Welcome to BeBoss Desktop - your retail operations command center!
 ## Getting Started
 
 ### 1. Sign In
-Enter your BeBoss shop owner credentials (username + phone number). You'll receive an SMS verification code.
+Enter the registered BeBoss shop owner username, Rwanda phone number and owner password. Normal desktop sign-in does not send an OTP.
+
+For an existing shop that has not yet linked a Supabase Auth password, choose **First time? Set up or reset desktop password**. BeBoss sends one SMS to verify the registered owner phone, then saves a password for desktop authentication. This one-time step does not change the password stored locally on the Android phone. The owner can choose the same password for both devices.
 
 ### 2. Sync Your Shop
-Upon first login, BeBoss will sync your shop data from the cloud. This includes:
-- Product catalog and inventory
-- Customer records and credit balances
-- Sales history
-- Branch and staff assignments
+After the owner session and desktop device are approved, BeBoss loads the latest complete, signed shop snapshot from Supabase and opens the dashboard. This includes the records already synchronized by Android and other shop terminals:
+- Product catalogue and inventory
+- Customers, credit balances and payments
+- Sales and sale items
+- Purchases and stock transfers
+- Branches, staff and shop profile data
+
+Phone records that have not reached the cloud yet remain on the phone. To recover those records, put the Android phone and desktop on the same Wi-Fi or hotspot, keep the BeBoss phone LAN Hub running, then open **Sync Hub → Discover phone → Preview phone → Import / merge**. The phone preview is read-only; desktop asks before merging, preserves existing records, and queues the merged snapshot for encrypted cloud sync.
 
 ### 3. Connect Android Terminal
 For the best experience, sync your Android BeBoss app with this desktop:
