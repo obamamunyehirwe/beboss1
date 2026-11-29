@@ -192,8 +192,8 @@ jobs:
     env:
       VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
-      SENTRY_DSN: ${{ secrets.DESKTOP_SENTRY_DSN || secrets.SENTRY_DSN }}
-      VITE_SENTRY_DSN: ${{ secrets.DESKTOP_SENTRY_DSN || secrets.SENTRY_DSN }}
+      SENTRY_DSN: ${{ secrets.DESKTOP_SENTRY_DSN || secrets.SENTRY_DSN || 'https://a8e77ac3f54b875cd0cf2b556eade5b9@o4512498787287040.ingest.us.sentry.io/4512498794954752' }}
+      VITE_SENTRY_DSN: ${{ secrets.DESKTOP_SENTRY_DSN || secrets.SENTRY_DSN || 'https://a8e77ac3f54b875cd0cf2b556eade5b9@o4512498787287040.ingest.us.sentry.io/4512498794954752' }}
     defaults:
       run:
         working-directory: desktop
