@@ -23,6 +23,8 @@ const QNX_JUDGE_GUIDE_SOURCE: &str = include_str!("../../../qnx/HACKATHON_JUDGE_
 const QNX_COMPILER_PROBE_SOURCE: &str =
     "#include <sys/neutrino.h>\nint main(void) { return 0; }\n";
 const QNX_POS_TCP_PORT: u16 = 8799;
+const QNX_TEST_RECEIPT_BYTES: &[u8] =
+    b"\x1b@\nBeBoss QNX EDGE TEST\nTEST ONLY - NO SALE\nNeutrino TCP bridge acceptance check\n\n";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -323,73 +325,100 @@ pub fn route_escpos_receipt_if_enabled(
 #[tauri::command(rename_all = "camelCase")]
 pub fn qnx_send_diagnostic_receipt(
     app: tauri::AppHandle,
+    architecture: String,
 ) -> Result<QnxOperationResult, String> {
-    const TEST_RECEIPT: &[u8] = b"\x1b@\nBeBoss QNX EDGE TEST\nTEST ONLY - NO SALE\nNeutrino TCP bridge acceptance check\n\n";
-    let delivery = route_escpos_receipt_if_enabled(&app, TEST_RECEIPT)?
+    let delivery = route_escpos_receipt_if_enabled(&app, QNX_TEST_RECEIPT_BYTES)?
         .ok_or("Enable and save QNX receipt routing before sending the diagnostic receipt.")?;
-    let delivery_json = serde_json::to_string_pretty(&delivery)
-        .map_err(|error| format!("Could not serialize the QNX receipt acknowledgement: {error}"))?;
+    let acknowledgement: serde_json::Value = serde_json::from_str(&delivery.acknowledgement)
+        .map_err(|error| format!("Could not parse the validated QNX receipt acknowledgement: {error}"))?;
+    let sequence = acknowledgement.get("sequence")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|value| *value > 0)
+        .ok_or("The validated QNX receipt acknowledgement has no sequence number.")?;
+    let agent_checksum = acknowledgement.get("agentReply")
+        .and_then(|value| value.get("fnv1a32"))
+        .and_then(serde_json::Value::as_str)
+        .ok_or("The validated QNX receipt acknowledgement has no agent checksum.")?
+        .to_string();
+    let guest_marker = format!(
+        "TCP_RECEIPT_ACCEPTED sequence={sequence} bytes={}",
+        QNX_TEST_RECEIPT_BYTES.len()
+    );
+
+    let qemu_directory = qemu_image_directory(&app, &architecture)?;
+    let output_directory = qemu_directory.join("output");
+    let guest_log_path = output_directory.join("qemu.out");
+    if !output_directory.is_dir() || !guest_log_path.is_file() {
+        return Err("Launch the QNX QEMU guest before sending the diagnostic receipt.".into());
+    }
+
+    // The bridge sends its reply immediately before logging the acceptance
+    // marker. Wait briefly for that flushed guest-side evidence before storing
+    // the desktop's checksum-verified receipt record.
+    let mut guest_log_text = String::new();
+    let mut marker_seen = false;
+    for _ in 0..20 {
+        let bytes = fs::read(&guest_log_path)
+            .map_err(|error| format!("Could not read the QNX guest log after receipt delivery: {error}"))?;
+        guest_log_text = String::from_utf8_lossy(&bytes).to_string();
+        if guest_log_text.contains(&guest_marker) {
+            marker_seen = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    if !marker_seen {
+        return Err("The Neutrino reply was received, but the QNX guest did not record the matching TCP_RECEIPT_ACCEPTED marker. Check the guest console before accepting this demonstration.".into());
+    }
+
+    let verified_at_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| format!("System clock is before UNIX epoch: {error}"))?
+        .as_millis();
+    let receipt_record = serde_json::json!({
+        "schemaVersion": 1,
+        "verified": true,
+        "targetArchitecture": architecture,
+        "target": delivery.target,
+        "guestMarker": guest_marker,
+        "sequence": sequence,
+        "payloadBytes": QNX_TEST_RECEIPT_BYTES.len(),
+        "payloadHex": QNX_TEST_RECEIPT_BYTES.iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
+        "payloadSha256": delivery.sha256,
+        "agentChecksum": agent_checksum,
+        "acknowledgement": acknowledgement,
+        "verifiedAtUnixMilliseconds": verified_at_ms
+    });
+    validate_host_receipt_evidence(&receipt_record, &architecture, &guest_log_text)?;
+    let receipt_json = serde_json::to_vec_pretty(&receipt_record)
+        .map_err(|error| format!("Could not serialize the host-verified QNX receipt record: {error}"))?;
+    let record_path = output_directory.join("host-receipt-ack.json");
+    let temporary_path = record_path.with_extension("json.tmp");
+    fs::write(&temporary_path, &receipt_json)
+        .map_err(|error| format!("Could not write the host-verified QNX receipt record: {error}"))?;
+    if record_path.exists() {
+        fs::remove_file(&record_path)
+            .map_err(|error| format!("Could not replace the previous QNX receipt record: {error}"))?;
+    }
+    fs::rename(&temporary_path, &record_path)
+        .map_err(|error| format!("Could not publish the host-verified QNX receipt record: {error}"))?;
+    let record_sha256 = sha256_file(&record_path)?;
+    write_sha256_sidecar(&record_path, &record_sha256)?;
 
     Ok(QnxOperationResult {
         success: true,
         message: format!(
-            "QNX Neutrino edge agent accepted a {}-byte TEST ONLY diagnostic receipt. This confirms host TCP-to-Neutrino delivery; it does not record a sale or claim that a physical printer printed paper.",
+            "QNX Neutrino accepted the {}-byte TEST ONLY diagnostic receipt. The desktop verified the exact byte count and FNV-1a checksum and saved a host-verification record tied to guest sequence {sequence}. No sale or physical print is claimed.",
             delivery.payload_bytes
         ),
-        command: "Send diagnostic ESC/POS frame over TCP 8799 and require Neutrino MsgSend acknowledgement".into(),
-        output_path: None,
-        sha256: Some(delivery.sha256.clone()),
+        command: "Send diagnostic ESC/POS frame, verify Neutrino checksum, and record host-confirmed guest evidence".into(),
+        output_path: Some(record_path.display().to_string()),
+        sha256: Some(record_sha256),
         process_id: None,
-        stdout: delivery_json.clone(),
+        stdout: serde_json::to_string_pretty(&receipt_record).unwrap_or_default(),
         stderr: String::new(),
-        manifest_json: Some(delivery_json),
+        manifest_json: Some(String::from_utf8_lossy(&receipt_json).to_string()),
     })
-}
-
-fn fnv1a32_hex(bytes: &[u8]) -> String {
-    let mut hash = 2166136261u32;
-    for byte in bytes {
-        hash ^= u32::from(*byte);
-        hash = hash.wrapping_mul(16777619);
-    }
-    format!("{hash:08x}")
-}
-
-fn validate_escpos_acknowledgement(
-    acknowledgement: &str,
-    payload: &[u8],
-) -> Result<serde_json::Value, String> {
-    let response: serde_json::Value = serde_json::from_str(acknowledgement.trim())
-        .map_err(|error| format!("The QNX POS bridge returned an invalid acknowledgement: {error}"))?;
-    if response.get("accepted").and_then(serde_json::Value::as_bool) != Some(true) {
-        return Err(format!("The QNX edge agent rejected the ESC/POS receipt: {}", acknowledgement.trim()));
-    }
-    let sequence = response.get("sequence").and_then(serde_json::Value::as_u64)
-        .filter(|value| *value > 0)
-        .ok_or("The QNX POS bridge acknowledgement has no valid receipt sequence.")?;
-    let agent_reply = response.get("agentReply")
-        .ok_or("The QNX POS bridge acknowledgement is missing the Neutrino agent reply.")?;
-    if agent_reply.get("accepted").and_then(serde_json::Value::as_bool) != Some(true)
-        || agent_reply.get("kind").and_then(serde_json::Value::as_str) != Some("escpos")
-    {
-        return Err("The Neutrino edge agent did not return an accepted ESC/POS acknowledgement.".into());
-    }
-    let acknowledged_bytes = agent_reply.get("bytes").and_then(serde_json::Value::as_u64)
-        .ok_or("The Neutrino edge agent acknowledgement has no valid payload byte count.")?;
-    if acknowledged_bytes != payload.len() as u64 {
-        return Err(format!(
-            "The Neutrino edge agent acknowledged {acknowledged_bytes} bytes, but BeBoss sent {} bytes.",
-            payload.len()
-        ));
-    }
-    let acknowledged_checksum = agent_reply.get("fnv1a32").and_then(serde_json::Value::as_str)
-        .ok_or("The Neutrino edge agent acknowledgement has no FNV-1a payload checksum.")?;
-    let expected_checksum = fnv1a32_hex(payload);
-    if acknowledged_checksum != expected_checksum {
-        return Err("The Neutrino edge agent receipt checksum does not match the ESC/POS payload sent by BeBoss.".into());
-    }
-    let _ = sequence;
-    Ok(response)
 }
 
 fn output_text(bytes: &[u8]) -> String {
