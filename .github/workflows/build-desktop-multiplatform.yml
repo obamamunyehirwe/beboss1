@@ -337,12 +337,16 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          mapfile -t dmgs < <(find src-tauri/target/release/bundle/dmg -maxdepth 1 -type f -name '*.dmg' | sort)
-          if [ "${#dmgs[@]}" -ne 1 ]; then
-            echo "Expected exactly one macOS DMG, found ${#dmgs[@]}."
+          dmg_count=0
+          dmg=""
+          while IFS= read -r candidate; do
+            dmg_count=$((dmg_count + 1))
+            dmg="$candidate"
+          done < <(find src-tauri/target/release/bundle/dmg -maxdepth 1 -type f -name '*.dmg' | sort)
+          if [ "$dmg_count" -ne 1 ]; then
+            echo "Expected exactly one macOS DMG, found $dmg_count."
             exit 1
           fi
-          dmg="${dmgs[0]}"
           mount="$RUNNER_TEMP/beboss-dmg-signature-check"
           mkdir -p "$mount"
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
@@ -389,8 +393,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t dmgs < <(find src-tauri/target/release/bundle/dmg -maxdepth 1 -type f -name '*.dmg' | sort)
-          dmg="${dmgs[0]}"
+          dmg_count=0
+          dmg=""
+          while IFS= read -r candidate; do
+            dmg_count=$((dmg_count + 1))
+            dmg="$candidate"
+          done < <(find src-tauri/target/release/bundle/dmg -maxdepth 1 -type f -name '*.dmg' | sort)
+          if [ "$dmg_count" -ne 1 ]; then
+            echo "Expected exactly one macOS DMG for install test, found $dmg_count."
+            exit 1
+          fi
           mount="$RUNNER_TEMP/beboss-dmg-install"
           mkdir -p "$mount"
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
