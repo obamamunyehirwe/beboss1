@@ -14,12 +14,15 @@ The following repository migrations were applied successfully:
 |---|---|---|
 | `20261129080823` | `atomic_admin_release_audit` | Transactional audit events for Android and desktop release metadata; guarded delete RPCs |
 | `20261129080922` | `atomic_shop_payment_owner_audit` | Transactional audit events for sensitive shop, staff, device, payment, refund, unlock-code, owner-membership and branch-snapshot changes |
+| `20261129081240` | `atomic_admin_team_roles` | Atomic delegated/Super Admin role grants and revocations, exact permission mapping, last-Super-Admin protection and audit records |
 
 The Supabase migration ledger reports both versions. A read-only catalog query confirmed that the corresponding release, shop, payment, device, owner-membership and snapshot triggers are installed and that the trigger/RPC functions have their expected fixed search paths.
 
 Sensitive mutations write an audit row inside the same PostgreSQL transaction as the row mutation. If the audit insert fails, PostgreSQL rolls back the originating mutation. Ordinary sync timestamps are excluded from sensitive-change auditing. The audit payload records changed field names and limited resulting state, not unlock codes, passwords, tokens, provider secrets or DataShare payloads.
 
 The owner-membership revocation path calls `admin_revoke_shop_owner_membership_atomic`, which checks the authenticated administrator, serializes concurrent revocations for a shop/user pair, locks the membership row and performs the membership update under the audit trigger.
+
+The administrator-team grant/revoke RPCs are now installed in the live database. They require an authenticated Master Admin, serialize global role changes under a transaction lock, recheck caller authority after acquiring the lock, preserve the last-Super-Admin invariant, update role/profile/grant rows and write the audit event in the same transaction. Anonymous and service-role execution are revoked; the RPCs are called through the authenticated administrator session.
 
 The source also uses transactional admin-team grant/revoke RPCs for role/profile/grant rows. Supabase Auth invitations occur outside PostgreSQL; a failed role-grant transaction can therefore leave an invitation pending, but it does not grant the administrator role unless the database RPC commits.
 
@@ -44,7 +47,7 @@ The database catalog checks verified migration ledger entries, trigger installat
 
 Those SQL regression files are designed for the isolated CI database and use fixtures that roll back. They should be run by the current branch's CI workflow; this record does not claim that the entire test suite has passed for this change. Do not run fixture-creation tests against customer data unless they are explicitly adapted and reviewed for the target environment.
 
-The catalog checks are not a substitute for a full live identity matrix. Verify allowed and denied operations using real master-admin, delegated-admin, support, shop-owner, staff, ordinary-authenticated and anonymous accounts in a production-equivalent environment.
+A live read-only probe using a synthetic non-member authenticated identity returned zero rows from `shop_accounts`, `shop_users`, `shop_devices`, `shop_branches` and `shop_stock_transfers`; RLS is enabled on all five tables. The `admin_release_definer_permissions.sql` SQL regression test was also executed against the live project and completed without an error. A narrow positive/negative matrix using real master-admin, delegated-admin, support, shop-owner and staff accounts remains outstanding; a synthetic identity cannot prove valid users receive only their intended access.
 
 ## Remaining release gates
 
