@@ -1942,7 +1942,9 @@ Deno.serve(async (req: Request) => {
       desktopOnlyActions.has(action) || actorDeviceId.startsWith("DESKTOP:");
     if (desktopRequest && action !== "register_desktop" && action !== "device_enroll") {
       const hasAnyDeviceCredential = !!req.headers.get("X-BeBoss-Device-ID") || !!req.headers.get("X-BeBoss-Device-Token");
-      if (hasAnyDeviceCredential || owner.shop.legacy_sync_disabled === true || !req.headers.get("X-BeBoss-Client")) {
+      if (hasAnyDeviceCredential ||
+          owner.shop.legacy_sync_disabled === true ||
+          req.headers.get("X-BeBoss-Client") === "desktop") {
         try {
           await requireDesktopDeviceCredential(req, admin, config.publishableKey, owner);
         } catch (credentialError) {

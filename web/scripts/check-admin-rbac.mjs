@@ -249,6 +249,25 @@ for (const action of ownerEdgeActions) {
   }
 }
 
+// Desktop credential rollout is dual-stack until the shop owner retires legacy sync.
+const desktopClientFile = "../desktop/src/lib/cloud.ts";
+const desktopClientSource = readFileSync(desktopClientFile, "utf8");
+if (!/headers:\s*\{\s*"X-BeBoss-Client":\s*"desktop",\s*\.\.\.credentialHeaders\s*\}/s.test(desktopClientSource)) {
+  fail(desktopClientFile + " :: modern desktop calls must identify themselves and send the enrolled device credential headers");
+}
+const desktopGateStart = edgeSource.indexOf("const desktopOnlyActions = new Set([");
+const desktopGateEnd = edgeSource.indexOf('if (action === "lan_pairing_credentials")', desktopGateStart);
+const desktopGate = desktopGateStart >= 0 && desktopGateEnd > desktopGateStart
+  ? edgeSource.slice(desktopGateStart, desktopGateEnd)
+  : "";
+if (!/hasAnyDeviceCredential\s*\|\|\s*owner\.shop\.legacy_sync_disabled\s*===\s*true\s*\|\|\s*req\.headers\.get\("X-BeBoss-Client"\)\s*===\s*"desktop"/s.test(desktopGate)) {
+  fail(edgeFile + " :: new desktop builds must present a credential; unmarked legacy desktop builds must remain compatible until the tenant retires legacy sync");
+}
+if (!/x-beboss-client/.test(edgeSource.slice(0, 1800))) {
+  fail(edgeFile + " :: CORS must allow the explicit desktop rollout marker");
+}
+checked += 1;
+
 const sensitiveEdgeMutations = [
   "save_snapshot",
   "approval_policy_save",

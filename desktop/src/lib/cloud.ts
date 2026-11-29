@@ -350,7 +350,7 @@ export async function callDesktopApi<T = Record<string, unknown>>(
     : await credentialHeadersForRequest(credentials);
   const { data, error } = await authClient.functions.invoke("beboss-desktop", {
     body: buildDesktopActionBody(action, credentials, payload),
-    headers: credentialHeaders
+    headers: { "X-BeBoss-Client": "desktop", ...credentialHeaders }
   });
   if (error) {
     const context = (error as { context?: Response }).context;
