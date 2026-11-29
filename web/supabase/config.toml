@@ -5,10 +5,13 @@ project_id = "ahlpvlhmpfiyeoercxol"
 [auth]
 enable_signup = false
 
-# The legacy BeBoss Africa's Talking sender has been retired. Keep the Auth
-# Send SMS hook explicitly disabled so Supabase uses the configured Phone
-# provider directly. This is source configuration; hosted dashboard hook
-# settings must also be disabled in the Supabase project.
+# Production SMS delivery is handled by the dedicated external Cloudflare
+# Worker in services/sms-gateway, which calls Africa's Talking. The Worker
+# stores the Africa's Talking API key outside Supabase and verifies the signed
+# Supabase Send SMS Auth Hook. Keep the local hook disabled by default because
+# its URL/signing secret are provisioned securely by
+# scripts/configure-africastalking-cloudflare-sms.ps1. Do not push this local
+# disabled setting over the production Auth configuration.
 [auth.hook.send_sms]
 enabled = false
 
