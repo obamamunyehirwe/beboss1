@@ -590,7 +590,6 @@ class CloudSyncManager(private val database: AppDatabase) {
 
     private suspend fun uploadSupabaseSnapshotAndAccounts(sync: CloudSyncExecution) {
         val userDao = database.userDao()
-        val shopProfileDao = database.shopProfileDao()
         val chunkedTokens = sync.chunkedTokens
         val shopSyncKey = sync.tokenShopSyncKey
         val deviceId = sync.deviceId
@@ -605,6 +604,7 @@ class CloudSyncManager(private val database: AppDatabase) {
         val recordsSummary = sync.recordsSummary
         val syncGeneration = sync.syncGeneration
 
+        val latestUsers = userDao.getAllUsersDirect()
         var allChunksUploaded = chunkedTokens.isNotEmpty()
         // Upload independent immutable chunks in small parallel batches.
         // Four concurrent requests reduce large-shop sync latency without
