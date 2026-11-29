@@ -55,7 +55,7 @@ describe('BeBoss localization', () => {
     expect(translateBeBoss(dynamicText, 'rw')).toBe(dynamicText);
   });
 
-  it('has reviewed translations for static text in the shop app and Master Admin console', () => {
+  it('has reviewed translations for static text, native alerts and scanner text across iOS screens', () => {
     const files = [
       resolve(__dirname, '../App.tsx'),
       resolve(__dirname, '../src/MasterAdminConsole.tsx'),
