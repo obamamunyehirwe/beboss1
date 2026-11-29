@@ -123,7 +123,7 @@ export class DeviceFeeConfirmationRequired extends Error {
 
 function isOwnerAuthorizationMessage(value: unknown) {
   const message = typeof value === "string" ? value.toLowerCase() : "";
-  return /sign in with the registered shop-owner phone|sms-verified account|registered beboss shop owner|shop has been disabled|owner access .*revoked|not been enrolled as the owner|secure shop-owner enrollment|owner session has expired|unauthorized|forbidden|not authorized/.test(message);
+  return /sign in with the registered shop-owner username, phone and password|sign in with the registered shop-owner username, phone and password|registered beboss shop owner|shop has been disabled|owner access .*revoked|not been enrolled as the owner|secure shop-owner enrollment|owner session has expired|unauthorized|forbidden|not authorized/.test(message);
 }
 export type DesktopAction =
   | "bootstrap"
@@ -163,7 +163,7 @@ export async function signInOwnerWithPassword(credentials: OwnerCredentials, pas
   if (error || !data.session || !data.user) {
     const detail = error?.message?.toLowerCase() ?? "";
     if (detail.includes("invalid login") || detail.includes("invalid credentials")) {
-      throw new Error("The shop username, registered phone or password is incorrect. For first-time desktop access, use the one-time password setup.");
+      throw new Error("The shop username, registered phone or password is incorrect, or this owner account does not yet have a desktop password.");
     }
     throw new Error(error?.message || "Supabase Auth did not return an owner session.");
   }
@@ -171,69 +171,8 @@ export async function signInOwnerWithPassword(credentials: OwnerCredentials, pas
   const signedInPhone = data.user.phone ? normalizeOwnerPhoneE164(data.user.phone) : "";
   if (!data.user.phone_confirmed_at || signedInPhone !== normalized.phone) {
     await authClient.auth.signOut({ scope: "local" }).catch(() => undefined);
-    throw new Error("This account is not confirmed for the registered shop-owner phone. Use the one-time password setup to verify it.");
+    throw new Error("This owner account's registered phone is not confirmed. Contact BeBoss support to review the shop-owner account before signing in.");
   }
-  return data.session;
-}
-
-/**
- * Link a password to the phone-authenticated owner account. This is used only
- * after the one-time SMS setup flow; normal desktop sign-ins never request OTP.
- * The raw password is sent only to Supabase Auth over HTTPS and is never stored
- * in desktop secure storage or the BeBoss business database.
- */
-export async function setOwnerPassword(password: string, expectedPhone: string) {
-  const secret = normalizeDesktopOwnerPassword(password);
-  const expected = normalizeOwnerPhoneE164(expectedPhone);
-  const { data: current, error: sessionError } = await authClient.auth.getSession();
-  const currentPhone = current.session?.user?.phone
-    ? normalizeOwnerPhoneE164(current.session.user.phone)
-    : "";
-  if (sessionError || !current.session?.user || currentPhone !== expected) {
-    throw new Error("The verified owner session does not match the registered shop phone. Verify the phone again before setting a password.");
-  }
-  const { data, error } = await authClient.auth.updateUser({ password: secret });
-  if (error || !data.user) {
-    throw new Error(error?.message || "Supabase Auth could not save the desktop password.");
-  }
-
-  // Supabase may terminate the session after a password change. Establish a
-  // fresh password session explicitly before the caller starts cloud bootstrap.
-  const { data: signedIn, error: signInError } = await authClient.auth.signInWithPassword({
-    phone: expected,
-    password: secret
-  });
-  const signedInPhone = signedIn.user?.phone
-    ? normalizeOwnerPhoneE164(signedIn.user.phone)
-    : "";
-  if (signInError || !signedIn.session || !signedIn.user?.phone_confirmed_at || signedInPhone !== expected) {
-    await authClient.auth.signOut({ scope: "local" }).catch(() => undefined);
-    throw new Error(signInError?.message || "The desktop password was saved, but Supabase could not establish a fresh owner session. Sign in again with your new password.");
-  }
-}
-
-export async function requestOwnerOtp(credentials: OwnerCredentials) {
-  const response = await fetch(url + "/functions/v1/request-desktop-owner-otp", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      apikey: publishableKey
-    },
-    body: JSON.stringify(credentials)
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || result?.accepted !== true) {
-    throw new Error(typeof result?.message === "string" ? result.message : "The owner verification request could not be processed.");
-  }
-}
-
-export async function verifyOwnerOtp(phone: string, token: string) {
-  const { data, error } = await authClient.auth.verifyOtp({
-    phone,
-    token: token.trim(),
-    type: "sms"
-  });
-  if (error || !data.session) throw new Error(error?.message || "The SMS code is invalid or expired.");
   return data.session;
 }
 
