@@ -1,3 +1,5 @@
+import { getSupabaseServiceKey, supabaseServiceFetch, supabaseServiceHeaders } from "../_shared/supabase-admin.ts";
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "apikey, content-type",
@@ -7,7 +9,7 @@ const corsHeaders = {
 };
 
 const supabaseUrl = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
-const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const serviceRoleKey = getSupabaseServiceKey();
 
 function text(status: number, message: string) {
   return new Response(message, { status, headers: { ...corsHeaders, "Content-Type": "text/plain; charset=utf-8" } });
@@ -15,9 +17,7 @@ function text(status: number, message: string) {
 
 async function adminRest(path: string, init: RequestInit = {}) {
   if (!supabaseUrl || !serviceRoleKey) throw new Error("The Supabase download service is not configured.");
-  const headers = new Headers(init.headers);
-  headers.set("apikey", serviceRoleKey);
-  headers.set("Authorization", "Bearer " + serviceRoleKey);
+  const headers = supabaseServiceHeaders(serviceRoleKey, init.headers);
   headers.set("Content-Type", "application/json");
   return fetch(supabaseUrl + "/rest/v1/" + path, { ...init, headers });
 }
@@ -108,7 +108,7 @@ Deno.serve(async (request: Request) => {
       supabaseUrl + "/storage/v1/object/sign/releases/" + encodedPath,
       {
         method: "POST",
-        headers: { apikey: serviceRoleKey, Authorization: "Bearer " + serviceRoleKey, "Content-Type": "application/json" },
+        headers: supabaseServiceHeaders(serviceRoleKey, { "Content-Type": "application/json" }),
         body: JSON.stringify({ expiresIn: 900, download: fileName }),
       },
     );
