@@ -81,11 +81,11 @@ The iPhone supports Android-compatible v3 .beboss file export/import, signed sho
 
 The following still require external hardware/account access or additional validation before production distribution:
 
-- Physical iPhone testing across supported iOS versions, especially BLE/MFi thermal printer models, camera/barcode performance, background/foreground recovery and real MTN MoMo/Flutterwave/Stripe payment operations.
+- Physical iPhone testing across supported iOS versions, especially BLE ESC/POS thermal-printer models, camera/barcode performance, background/foreground recovery and real MTN MoMo/Flutterwave/Stripe payment operations.
 - Test production shop-device invitations, SMS OTP, device revocation, concurrent snapshot conflicts and DataShare flows using a non-production shop before customer rollout.
 - Apple Developer distribution signing. The repository has a manual signed-IPA workflow, but it cannot produce a signed IPA until the Apple Distribution certificate, provisioning profile, profile name and Team ID are configured as GitHub Actions secrets.
 - iOS background sync scheduling and recovery across iOS suspension/relaunch require device-level verification and may need additional BGTaskScheduler work. iOS cannot promise continuous background sync like an Android foreground service.
-- Bluetooth Classic / serial printers that are not MFi or BLE compatible are not supported by iOS. Verify each intended printer model before promising compatibility.
+- This iPhone build supports BLE printers exposing compatible ESC/POS GATT services only. Bluetooth Classic and Apple MFi/ExternalAccessory printer protocols are not implemented. Verify each intended printer model before promising compatibility.
 
 The normal physical-device CI workflow builds the iphoneos target with code signing disabled. A successful run proves compilation and linking only; it does not prove hardware operation or produce an installable IPA.
 

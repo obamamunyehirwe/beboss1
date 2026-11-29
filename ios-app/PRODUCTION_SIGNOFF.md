@@ -41,7 +41,7 @@ Test on real iPhones across the minimum and current supported iOS versions:
 - SQLCipher database creation, Keychain key retention, Face ID/Touch ID, encrypted backup export/restore and app upgrade.
 - DataShare v3 and BBSHARE2 import/export, wrong-shop rejection, manager branch scope, duplicate/replay rejection and interrupted/conflicting sync.
 - Branch transfer send → receive and send → cancel with reason; verify exact stock quantities on both branches.
-- BLE printer scan/connect/reconnect, line wrapping, non-ASCII product names, long receipts, chunked writes, paper-out/disconnect and repeat print. Test each exact printer model. BLE/MFi models are supported; Bluetooth Classic/serial-only models are not supported by this client.
+- BLE printer scan/connect/reconnect, line wrapping, non-ASCII product names, long receipts, chunked writes, paper-out/disconnect and repeat print. Test each exact printer model. This build supports BLE devices exposing compatible ESC/POS GATT services only. Bluetooth Classic and MFi/ExternalAccessory protocols are not implemented.
 - Run payment operations in provider sandbox/test mode first. Verify callbacks/webhooks, currency, amount, transaction/reference, duplicate events, refunds and reconciliation. Use controlled low-value live transactions only after provider approval and internal sign-off.
 
 Record device model, iOS version, printer make/model/firmware, test case, result and evidence. Do not mark hardware acceptance complete based on CI alone.

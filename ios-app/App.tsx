@@ -2187,7 +2187,7 @@ function PermissionToggle({ label, checked, onChange }: { label: string; checked
 function PrinterControls({ printer }: { printer: ReturnType<typeof useBluetoothPrinters> }): React.JSX.Element {
   return <View style={styles.card}>
     <Text style={styles.rowTitle}>{printer.connected ? 'Connected: ' + (printer.connected.name || printer.connected.id) : 'No BLE printer connected'}</Text>
-    <Text style={styles.muted}>iOS supports Bluetooth LE accessories directly. Classic serial thermal printers may require an Apple MFi-certified accessory and compatible manufacturer protocol.</Text>
+    <Text style={styles.muted}>This build supports BLE printers that expose a compatible ESC/POS GATT service. Bluetooth Classic and Apple MFi/ExternalAccessory printer protocols are not implemented.</Text>
     <View style={styles.inlineActions}>
       <ButtonSecondary title={printer.scanning ? 'Stop scan' : 'Find BLE printer'} onPress={printer.scanning ? printer.stopScan : () => printer.scan().catch((e: any) => Alert.alert('Bluetooth', e.message))} />
       <ButtonSecondary title="Test print" onPress={() => printer.printText('BeBoss printer test\nDevice connected\n').then(() => Alert.alert('Printed', 'Test receipt sent.')).catch((e: any) => Alert.alert('Print failed', e.message))} disabled={!printer.connected} />
