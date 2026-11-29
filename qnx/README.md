@@ -167,7 +167,7 @@ The QEMU post-start script launches the edge agent first. The agent registers th
 beboss/edge_agent
 ```
 
-The IPC client uses `name_open` and synchronous `MsgSend` requests for health and echo. It sends five non-blocking `MsgSendPulse` heartbeats, then performs 1,000 validated echo round trips timed with `CLOCK_MONOTONIC`. The client sorts the samples and reports average, p50, p95, p99, maximum latency and operations per second. The QEMU post-start script invokes `--watchdog-fault-test`: it sends a heartbeat, deliberately remains silent for 4.5 seconds, then sends another heartbeat. The agent's 1-second watchdog timer must log both timeout and recovery. This is a controlled fault-injection demonstration; it is not a safety-certified watchdog implementation.
+The IPC client uses `name_open` and synchronous `MsgSend` requests for health and echo. It sends five non-blocking `MsgSendPulse` heartbeats, then performs 1,000 validated echo round trips timed with `CLOCK_MONOTONIC`. Each request carries only the protocol header plus its actual payload; the edge-agent replies with only the reply header plus its actual response. A short payload does not transfer the full 16 KiB backing arrays. The client sorts the samples and reports average, p50, p95, p99, maximum latency, operations per second, and the exact request/reply message byte counts. The QEMU post-start script invokes `--watchdog-fault-test`: it sends a heartbeat, deliberately remains silent for 4.5 seconds, then sends another heartbeat. The agent's 1-second watchdog timer must log both timeout and recovery. This is a controlled fault-injection demonstration; it is not a safety-certified watchdog implementation.
 
 Expected console markers include:
 
@@ -229,7 +229,7 @@ In **Route ESC/POS receipts to QNX**:
 3. Enable **QNX receipt routing** and save the setting.
 4. Trigger a BeBoss thermal receipt from the existing POS receipt preview.
 
-The existing BeBoss Rust command `print_escpos_thermal` still generates and preserves the normal encoded ESC/POS bytes. When QNX routing is enabled, it sends those exact bytes to the guest's private-network TCP bridge using a 4-byte network-order length prefix followed by the receipt payload. The bridge limits payloads to 16 KiB, accepts private/link-local IPv4 peers only, and forwards the payload to the Neutrino agent with `MsgSend`. The desktop requires a valid JSON acknowledgement with `accepted: true` before reporting the QNX route as successful.
+The existing BeBoss Rust command `print_escpos_thermal` still generates and preserves the normal encoded ESC/POS bytes. When QNX routing is enabled, it sends those exact bytes to the guest's private-network TCP bridge using a 4-byte network-order length prefix followed by the receipt payload. The bridge limits payloads to 16 KiB, accepts private/link-local IPv4 peers only, and forwards the payload to the Neutrino agent with `MsgSend`. The desktop then validates the bridge sequence, agent acceptance and ESC/POS kind, exact byte count, and the agent's FNV-1a checksum against the original host payload before reporting successful delivery.
 
 When routing is disabled, BeBoss continues to submit receipts to the existing host operating-system printer queue.
 
@@ -294,7 +294,7 @@ The agent should emit `WATCHDOG timeout=client-heartbeat` during the induced idl
 
 ## Validation status and honest limits
 
-The repository contains the host-side workbench, native QNX C sources, qcc command integration, QEMU staging/boot scripts, IPC benchmark, watchdog fault-injection path, machine-readable guest-log validator, receipt routing code, and this reviewer tutorial. The host-side parser has Rust unit tests for valid benchmark records, invalid percentile ordering, and missing runtime evidence.
+The repository contains the host-side workbench, native QNX C sources, qcc command integration, QEMU staging/boot scripts, variable-length IPC benchmark, watchdog fault-injection path, machine-readable guest-log validator, and receipt routing code. Host-side Rust tests cover valid benchmark records, request/reply size fields, invalid percentile ordering, missing runtime evidence, FNV-1a calculation, and rejection of receipt acknowledgements with altered byte counts or checksums.
 
 A licensed QNX SDP 8.0 installation is still required to verify actual compiler output and run the guest. The complete end-to-end runtime proof requires all five qcc builds, QEMU IFS creation, guest boot, benchmark execution, watchdog timeout/recovery, POS resource-manager test and a separately exercised routed ESC/POS receipt. This source update has not itself run a licensed QNX toolchain or QEMU guest. Do not describe guest execution, benchmark performance or receipt delivery as passed until the real console output and acceptance report exist.
 
