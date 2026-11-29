@@ -4,7 +4,7 @@ BeBoss keeps its application and identity data in Supabase, but external SMS del
 
 ## Owner phone OTP: Supabase Auth + external Africa's Talking API
 
-The desktop owner sign-in, Android "Join Existing Shop" and web owner verification use Supabase Auth `signInWithOtp({ phone })` and `verifyOtp({ phone, token, type: "sms" })`. Supabase generates and verifies the OTP. The Send SMS Auth Hook hands the signed OTP event to an external Cloudflare Worker, which delivers the message using the Africa's Talking SMS API. This keeps the existing Supabase-authenticated session and owner-membership model intact; the Worker does not generate, store, or verify BeBoss OTP codes.
+Normal desktop owner sign-in uses Supabase Auth `signInWithPassword({ phone, password })` with the registered owner phone and a desktop password. The password is stored and verified only by Supabase Auth; it is never copied from the Android SQLCipher database or stored in the desktop identity cache. Existing shops without a Supabase Auth password use a one-time setup/reset flow: the desktop requests an OTP, verifies it with `verifyOtp({ phone, token, type: "sms" })`, then sets the Auth password with `updateUser({ password })`. Subsequent desktop sign-ins do not use OTP. Android "Join Existing Shop" and web owner verification retain their existing OTP flow. Supabase generates and verifies those OTPs. Its Send SMS Auth Hook hands signed OTP events to an external Cloudflare Worker, which delivers them through the Africa's Talking SMS API. The Worker does not generate, store or verify BeBoss OTP codes.
 
 ### Message path
 
