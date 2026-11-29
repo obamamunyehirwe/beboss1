@@ -106,14 +106,25 @@ static void handle_client(int socket_fd, int edge_connection, uint32_t *sequence
                        "{\"accepted\":false,\"error\":\"Neutrino MsgSend failed\",\"errno\":%d}\n",
                        errno);
     } else if (reply.version != BEBOSS_EDGE_PROTOCOL_VERSION ||
-               reply.sequence != request.sequence || reply.status != EOK) {
+               reply.sequence != request.sequence || reply.status != EOK ||
+               reply.payload_length == 0u ||
+               reply.payload_length > sizeof(reply.payload)) {
         (void)snprintf(response, sizeof(response),
                        "{\"accepted\":false,\"error\":\"invalid Neutrino reply\",\"sequence\":%u}\n",
                        request.sequence);
     } else {
-        (void)snprintf(response, sizeof(response),
-                       "{\"accepted\":true,\"sequence\":%u,\"agentReply\":%.*s}\n",
-                       request.sequence, (int)reply.payload_length, reply.payload);
+        char agent_reply[BEBOSS_EDGE_PAYLOAD_BYTES + 1u];
+        memcpy(agent_reply, reply.payload, reply.payload_length);
+        agent_reply[reply.payload_length] = '\0';
+        if (strstr(agent_reply, "\"accepted\":true") == NULL) {
+            (void)snprintf(response, sizeof(response),
+                           "{\"accepted\":false,\"error\":\"edge agent did not accept the receipt\",\"sequence\":%u}\n",
+                           request.sequence);
+        } else {
+            (void)snprintf(response, sizeof(response),
+                           "{\"accepted\":true,\"sequence\":%u,\"agentReply\":%.*s}\n",
+                           request.sequence, (int)reply.payload_length, agent_reply);
+        }
     }
 
     response_length = strlen(response);
