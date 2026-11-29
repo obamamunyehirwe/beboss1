@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <stdint.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -73,7 +74,9 @@ static int send_request(int connection, uint16_t opcode, uint32_t sequence,
         memcpy(request.payload, payload, payload_length);
     }
 
-    result = MsgSend(connection, &request, sizeof(request), &reply, sizeof(reply));
+    result = MsgSend(connection, &request,
+                     offsetof(beboss_edge_request_t, payload) + payload_length,
+                     &reply, sizeof(reply));
     if (result == -1) {
         perror("BeBoss QNX IPC smoke test: MsgSend");
         return EXIT_FAILURE;
@@ -119,7 +122,9 @@ static int benchmark_msgsend(int connection)
 
         started = monotonic_nanoseconds();
         if (started == 0u ||
-            MsgSend(connection, &request, sizeof(request), &reply, sizeof(reply)) == -1) {
+            MsgSend(connection, &request,
+                     offsetof(beboss_edge_request_t, payload) + request.payload_length,
+                     &reply, sizeof(reply)) == -1) {
             perror("BeBoss QNX IPC benchmark: MsgSend");
             return EXIT_FAILURE;
         }
