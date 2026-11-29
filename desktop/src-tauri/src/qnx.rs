@@ -1679,6 +1679,7 @@ fn archive_previous_qemu_evidence(directory: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command(rename_all = "camelCase")]
 pub fn qnx_run_qemu(
     app: tauri::AppHandle,
     install_root: Option<String>,
@@ -1906,7 +1907,7 @@ mod tests {
         let old_log = output.join("qemu.out");
         let old_report = output.join("beboss-qnx-acceptance-report.json");
         fs::write(&old_log, "old guest PASS log").expect("old log should be written");
-        fs::write(&old_report, "{\\"validated\\":true}").expect("old report should be written");
+        fs::write(&old_report, r#"{"validated":true}"#).expect("old report should be written");
 
         archive_previous_qemu_evidence(&root).expect("previous evidence should be archived");
 
