@@ -1,6 +1,6 @@
 const MAX_HOOK_BODY_BYTES = 20 * 1024;
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
-const PHONE_E164 = /^\\+[1-9][0-9]{7,14}$/;
+const PHONE_E164 = /^\+[1-9][0-9]{7,14}$/;
 const OTP_PATTERN = /^[0-9]{4,8}$/;
 const ACCEPTED_AT_STATUS_CODES = new Set([100, 101, 102]);
 
