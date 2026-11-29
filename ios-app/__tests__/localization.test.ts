@@ -58,7 +58,8 @@ describe('BeBoss localization', () => {
   it('has reviewed translations for static text in the shop app and Master Admin console', () => {
     const files = [
       resolve(__dirname, '../App.tsx'),
-      resolve(__dirname, '../src/MasterAdminConsole.tsx')
+      resolve(__dirname, '../src/MasterAdminConsole.tsx'),
+      resolve(__dirname, '../src/services/hardware.tsx')
     ];
     const labels = new Set<string>();
     for (const file of files) {
@@ -69,6 +70,20 @@ describe('BeBoss localization', () => {
       }
       for (const match of source.matchAll(/\b(?:title|label|placeholder)=["']([^"']+)["']/g)) {
         if (match[1].length < 160 && /[A-Za-z]/.test(match[1])) labels.add(match[1]);
+      }
+    }
+
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      for (const match of source.matchAll(/(?:showBeBossAlert|confirm)\(\s*(['"])(.*?)\1(?:\s*,\s*(['"])(.*?)\3)?/gs)) {
+        if (match[2] && /[A-Za-z]/.test(match[2])) labels.add(match[2]);
+        if (match[4] && /[A-Za-z]/.test(match[4])) labels.add(match[4]);
+      }
+      for (const match of source.matchAll(/text:\s*(['"])(.*?)\1/g)) {
+        if (match[2] && /[A-Za-z]/.test(match[2])) labels.add(match[2]);
+      }
+      for (const match of source.matchAll(/translateBeBossCurrent\(\s*(['"])(.*?)\1/g)) {
+        if (match[2]) labels.add(match[2]);
       }
     }
 
