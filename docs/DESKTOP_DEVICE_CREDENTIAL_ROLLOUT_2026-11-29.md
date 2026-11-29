@@ -21,9 +21,9 @@ The live project still has two shops with legacy sync accepted. The device inven
 
 ## Supabase Auth leaked-password protection
 
-The project advisor currently reports leaked-password protection disabled. This is not a PostgreSQL migration. Supabase documents it as a Pro-plan-and-above Auth capability, configured under Authentication → Sign In / Providers → Email or through the Management API `PATCH /v1/projects/{ref}/config/auth` with `password_hibp_enabled=true`.
+The project advisor reports leaked-password protection disabled. The connected organization is confirmed to be on the **Free** plan, which does not include this feature. This is not a PostgreSQL migration. The owner must first approve an upgrade to Pro or above; then configure it under Authentication → Sign In / Providers → Email or through the Management API `PATCH /v1/projects/{ref}/config/auth` with `password_hibp_enabled=true`.
 
-The repository includes `web/scripts/enable-supabase-leaked-password-protection.ps1` plus an operator guide. It requires a scoped Supabase Personal Access Token with `auth_config_write` and `project_admin_write`; the token must be supplied by the project owner through the process environment. This connector session has no Auth configuration write action or Management API token, so the live setting has **not** been changed from this session. After the operator enables it, rerun the security advisor and test owner sign-in/password-reset flows.
+The repository includes `web/scripts/enable-supabase-leaked-password-protection.ps1` plus an operator guide. It requires a scoped Supabase Personal Access Token with `auth_config_write` and `project_admin_write` for the update and `auth_config_read` for the script's verification GET; the token must be supplied by the project owner through the process environment. This connector session has no Auth configuration write action or Management API token, so the live setting has **not** been changed from this session. After the operator enables it, rerun the security advisor and test owner sign-in/password-reset flows.
 
 ## Automated checks
 
