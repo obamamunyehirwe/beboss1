@@ -196,6 +196,20 @@ export async function setOwnerPassword(password: string, expectedPhone: string) 
   if (error || !data.user) {
     throw new Error(error?.message || "Supabase Auth could not save the desktop password.");
   }
+
+  // Supabase may terminate the session after a password change. Establish a
+  // fresh password session explicitly before the caller starts cloud bootstrap.
+  const { data: signedIn, error: signInError } = await authClient.auth.signInWithPassword({
+    phone: expected,
+    password: secret
+  });
+  const signedInPhone = signedIn.user?.phone
+    ? normalizeOwnerPhoneE164(signedIn.user.phone)
+    : "";
+  if (signInError || !signedIn.session || !signedIn.user?.phone_confirmed_at || signedInPhone !== expected) {
+    await authClient.auth.signOut({ scope: "local" }).catch(() => undefined);
+    throw new Error(signInError?.message || "The desktop password was saved, but Supabase could not establish a fresh owner session. Sign in again with your new password.");
+  }
 }
 
 export async function requestOwnerOtp(credentials: OwnerCredentials) {
