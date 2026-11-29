@@ -328,7 +328,7 @@ export function QnxDevelopmentPage() {
 
       <section className="panel diag-card">
         <div className="panel-heading"><div><span className="eyebrow muted">VIRTUAL TARGET</span><h3>QNX QEMU deployment</h3></div><Activity size={18} className="muted-icon" /></div>
-        <p className="settings-section-description">Build the Neutrino agent, IPC client, POS resource manager and POS test client, then link the verified executables into a per-architecture mkqnximage workspace without copying host file data. The IFS build still embeds those files in the guest image; the post-start snippet runs the health, heartbeat and POS resource-manager smoke tests.</p>
+        <p className="settings-section-description">Build the Neutrino agent, benchmark client, POS resource manager and test client, then link the verified executables into a per-architecture mkqnximage workspace without copying host file data. At guest boot, the acceptance sequence runs a 1,000-call MsgSend latency benchmark, a controlled heartbeat-loss/recovery test and the POS resource-manager smoke test. The IFS build still embeds the executables in the guest image.</p>
         <DetailRow label="QEMU host" value={status?.qemuHostSupported ? "Ubuntu 22.04 / 24.04 x86-64" : "Unsupported host for this QEMU workflow"} ok={Boolean(status?.qemuHostSupported)} />
         <DetailRow label="Workspace" value={status?.qemuImageDir || "Not created"} />
         <DetailRow label="Staged architecture" value={qemuStageReady ? effectiveTargetArch + " · hard links and hashes verified" : "Not staged for selected architecture"} ok={qemuStageReady} />
@@ -383,8 +383,16 @@ export function QnxDevelopmentPage() {
         </div>
         {routeNotice && <div className="global-alert success"><CheckCircle2 size={16} /><span>{routeNotice}</span></div>}
         <DetailRow label="Receipt route" value={escposRoute.enabled ? "QNX edge agent · enabled" : "Host printer queue · default"} ok={escposRoute.enabled} />
-        <div className="panel-heading"><div><span className="eyebrow muted">LIVE GUEST OUTPUT</span><h3>QNX serial console</h3></div><Terminal size={18} className="muted-icon" /></div>
-        <pre className="qnx-output" aria-label="QNX QEMU console output">{qemuLog || "Waiting for output/qemu.out. Launch the headless QEMU image to stream boot and Neutrino IPC test output here."}</pre>
+        <div className="panel-heading">
+          <div><span className="eyebrow muted">LIVE GUEST OUTPUT</span><h3>QNX serial console</h3></div>
+          <div className="heading-actions">
+            <button className="btn-primary" disabled={!qemuLog || Boolean(busy)} onClick={() => void runOperation("evidence", () => invoke<QnxResult>("qnx_validate_qemu_evidence", { architecture: effectiveTargetArch }))}>
+              {busy === "evidence" ? <LoaderCircle size={15} className="spin" /> : <CheckCircle2 size={15} />} Validate QNX acceptance
+            </button>
+          </div>
+        </div>
+        <p className="settings-section-description">Validation reads the complete QEMU guest log—not the browser preview—and requires the edge-agent, POS resource-manager and TCP bridge startup markers, IPC and POS smoke tests, watchdog timeout plus recovery, and a valid 1,000-iteration benchmark. A passing report is saved beside the guest log with its SHA-256 digest.</p>
+        <pre className="qnx-output" aria-label="QNX QEMU console output">{qemuLog || "Waiting for output/qemu.out. Launch the headless QEMU image to stream boot, Neutrino IPC benchmark and watchdog test output here."}</pre>
         <div className="form-footer">
           <span className="muted small-text">Read offset: {qemuLogOffset.toLocaleString()} bytes · {qemuLogActive ? "Streaming" : "Paused"}</span>
           <button className="btn-outline" disabled={!qemuLog} onClick={() => { qemuLogOffsetRef.current = 0; setQemuLogOffset(0); setQemuLog(""); }}>Clear console</button>
