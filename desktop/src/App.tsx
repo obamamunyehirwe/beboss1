@@ -13,6 +13,7 @@ import { ensureSnapshot, errorText, isToday, n, rows, s } from "./lib/format";
 import { mergeSnapshots } from "./lib/snapshot-merge";
 import { parseDesktopUpdateOffer, type DesktopUpdateOffer } from "./lib/desktop-update";
 import { resolveDesktopNavigationShortcut } from "./lib/desktop-keyboard-shortcuts";
+import { INSTALLATION_SETUP_SCHEMA_VERSION, isInstallationSetupCurrent, resolveDesktopTheme, type ResolvedDesktopTheme } from "./lib/desktop-preferences";
 import type { CloudState, DesktopPreferences, LanSyncResult, NavKey, ReceiptPayload, RestorePreview, Row, Snapshot } from "./lib/types";
 import { AuthScreen } from "./components/AuthScreen";
 import { DeviceRestorePrompt } from "./components/DeviceRestorePrompt";
@@ -154,6 +155,18 @@ function NativeDesktopApp() {
   const [deviceFeeBusy, setDeviceFeeBusy] = useState(false);
   const [deviceFeeError, setDeviceFeeError] = useState("");
   const syncProbeRef = useRef({ ownerKey: "", managementVersion: "", snapshotUpdatedAt: 0, inFlight: false });
+  const [systemTheme, setSystemTheme] = useState<ResolvedDesktopTheme>(() =>
+    window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+  );
+  const effectiveTheme = resolveDesktopTheme(preferences.theme, systemTheme);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const handleThemeChange = (event: MediaQueryListEvent) => setSystemTheme(event.matches ? "dark" : "light");
+    setSystemTheme(mediaQuery.matches ? "dark" : "light");
+    mediaQuery.addEventListener("change", handleThemeChange);
+    return () => mediaQuery.removeEventListener("change", handleThemeChange);
+  }, []);
 
   const desktopUpdateCheckInFlight = useRef(false);
   const lastDesktopUpdateCheckAt = useRef(0);
@@ -335,9 +348,8 @@ function NativeDesktopApp() {
           window.beBossDesktop.secureStore.get("installation-setup-version"),
           window.beBossDesktop.secureStore.get("installation-privacy-consent")
         ]);
-        const setupIsCurrent = completedVersion === window.beBossDesktop.version;
-        const privacyIsAccepted = Boolean(privacyConsent?.startsWith("v1:"));
-        if (alive) setSetupRequired(!completedAt || !setupIsCurrent || !privacyIsAccepted);
+        const setupIsCurrent = isInstallationSetupCurrent({ completedAt, completedVersion, privacyConsent });
+        if (alive) setSetupRequired(!setupIsCurrent);
       } catch (e) {
         if (alive) {
           setSetupRequired(true);
@@ -369,6 +381,10 @@ function NativeDesktopApp() {
     if (!root || !preferencesReady) return;
     return applyDesktopLanguage(root, preferences.language);
   }, [preferences.language, preferencesReady, owner, view, setupRequired]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [view]);
 
   useEffect(() => {
     if (!preferencesReady || !isTauri()) return;
@@ -528,6 +544,11 @@ function NativeDesktopApp() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        setPaletteOpen(false);
+        return;
+      }
       const modifierPressed = event.ctrlKey || event.metaKey;
       if (!modifierPressed) return;
       if (event.key.toLowerCase() === "k") {
@@ -1222,7 +1243,7 @@ function NativeDesktopApp() {
     return <DeviceRegistrationPrompt
       monthlyFeeRwf={deviceFeePrompt.monthlyAddonRwf}
       platform={deviceFeePrompt.platform}
-      theme={preferences.theme}
+      theme={effectiveTheme}
       language={preferences.language}
       busy={deviceFeeBusy}
       error={deviceFeeError}
@@ -1234,7 +1255,7 @@ function NativeDesktopApp() {
   if (restorePreview && restoreCredentials) {
     return <DeviceRestorePrompt
       preview={restorePreview}
-      theme={preferences.theme}
+      theme={effectiveTheme}
       language={preferences.language}
       busy={restoreBusy || busy}
       error={error}
@@ -1251,7 +1272,7 @@ function NativeDesktopApp() {
         if (!privacyAccepted) throw new Error("Privacy and device-access acknowledgement is required.");
         await saveDesktopPreferences(nextPreferences);
         await window.beBossDesktop.secureStore.set("installation-privacy-consent", "v1:" + new Date().toISOString());
-        await window.beBossDesktop.secureStore.set("installation-setup-version", window.beBossDesktop.version);
+        await window.beBossDesktop.secureStore.set("installation-setup-version", INSTALLATION_SETUP_SCHEMA_VERSION);
         await window.beBossDesktop.secureStore.set("installation-setup-completed-at", new Date().toISOString());
         setError(""); setSetupRequired(false); setShowAuth(false);
       }}
@@ -1259,10 +1280,7 @@ function NativeDesktopApp() {
   }
 
   if ((!owner || !cloud) && view === "masterAdmin") {
-    const adminTheme = preferences.theme === "system"
-      ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
-      : preferences.theme;
-    return <AdminConsolePage theme={adminTheme} onExit={() => setView("welcome")} />;
+    return <AdminConsolePage theme={effectiveTheme} onExit={() => setView("welcome")} />;
   }
 
   if (!owner || !cloud) {
@@ -1270,7 +1288,7 @@ function NativeDesktopApp() {
       return <>
         <LandingPage
           language={preferences.language}
-          theme={preferences.theme}
+          theme={effectiveTheme}
           onLanguageChange={(language: DesktopPreferences["language"]) => void saveDesktopPreferences({ ...preferences, language })}
           onThemeChange={(theme: DesktopPreferences["theme"]) => void saveDesktopPreferences({ ...preferences, theme })}
           onSignIn={() => void enterSignIn()}
@@ -1281,7 +1299,7 @@ function NativeDesktopApp() {
       </>;
     }
     return <>
-      <AuthScreen onAuthenticated={authenticated} onBack={() => { setShowAuth(false); setError(""); }} theme={preferences.theme} />
+      <AuthScreen onAuthenticated={authenticated} onBack={() => { setShowAuth(false); setError(""); }} theme={effectiveTheme} />
       {busy && <div className="global-loading"><LoaderCircle className="spin" size={26} /><span>Connecting to BeBoss Cloud…</span></div>}
       {error && <div className="login-error">{error}<button onClick={() => setError("")}><X size={15} /></button></div>}
     </>;
@@ -1308,17 +1326,17 @@ function NativeDesktopApp() {
     });
   }
 
-  return <div className="app-shell" data-theme={preferences.theme} data-density={preferences.density} data-accent={preferences.accent} data-motion={preferences.reducedMotion ? "reduced" : "full"} data-language={preferences.language}>
+  return <div className="app-shell" data-theme={effectiveTheme} data-density={preferences.density} data-accent={preferences.accent} data-motion={preferences.reducedMotion ? "reduced" : "full"} data-language={preferences.language}>
     {menuOpen && <button type="button" className="sidebar-backdrop" aria-label="Close navigation menu" onClick={() => setMenuOpen(false)} />}
     <aside className={"sidebar " + (menuOpen ? "open" : "")} id="desktop-navigation">
       <div className="brand-row"><span className="brand-mark brand-logo-mark"><img src="/beboss-app-icon.png" alt="BeBoss" /></span><div><strong>BeBoss</strong><small>RETAIL COMMAND</small></div><span className="desktop-tag">DESKTOP</span></div>
       <div className="shop-switcher"><span className="shop-avatar">{s(cloud.shop.shop_name).slice(0, 1).toUpperCase() || "B"}</span><div><strong>{s(cloud.shop.shop_name) || "My Shop"}</strong><small>@{owner.username}</small></div><ChevronDown size={15} /></div>
-      <nav className="side-nav">
+      <nav className="side-nav" aria-label="Primary navigation">
         {["Workspace", "Operations", "Intelligence", "Organization", "Administration"].map((group) => <div className="nav-group" key={group}>
           <span className="nav-label">{group}</span>
           {NAV.filter((item) => item.group === group).map((item) => {
             const Icon = item.icon;
-            return <button key={item.id} className={"nav-link " + (view === item.id ? "selected" : "")} onClick={() => { setView(item.id); setMenuOpen(false); }}>
+            return <button key={item.id} className={"nav-link " + (view === item.id ? "selected" : "")} aria-current={view === item.id ? "page" : undefined} onClick={() => { setView(item.id); setMenuOpen(false); }}>
               <Icon size={17} /><span>{item.label}</span>
               {item.id === "products" && lowStock > 0 && <em>{lowStock}</em>}
             </button>;
