@@ -10,89 +10,139 @@ import type { DesktopPreferences } from "../lib/types";
 import { errorText } from "../lib/format";
 
 type AuthLang = "EN" | "RW" | "FR" | "SW";
+
 type AuthCopy = {
-  marketing: string; headline: string; headlineEm: string; headlineSub: string;
-  showcaseTitle: string; showcaseFoot: string[];
-  pillEncrypted: string; pillSync: string; pillPlatforms: string; foot: string;
-  formEyebrow: string; formTitle: string; formSubtitle: string;
-  usernameLabel: string; phoneLabel: string; passwordLabel: string;
-  usernamePlaceholder: string; phonePlaceholder: string; passwordPlaceholder: string;
-  signInBtn: string; busy: string; secureNote: string;
-  language: string; backToHome: string;
+  marketing: string;
+  headline: string;
+  headlineEm: string;
+  headlineSub: string;
+  showcaseTitle: string;
+  showcaseFoot: string[];
+  pillEncrypted: string;
+  pillSync: string;
+  pillPlatforms: string;
+  foot: string;
+  formEyebrow: string;
+  formTitle: string;
+  formSubtitle: string;
+  usernameLabel: string;
+  phoneLabel: string;
+  passwordLabel: string;
+  usernamePlaceholder: string;
+  phonePlaceholder: string;
+  passwordPlaceholder: string;
+  signInBtn: string;
+  busy: string;
+  secureNote: string;
+  language: string;
+  backToHome: string;
 };
-const AUTH_COPY: Record<AuthLang, AuthCopy>
+
+const AUTH_COPY: Record<AuthLang, AuthCopy> = {
   EN: {
-    marketing: "RETAIL OPERATIONS PLATFORM", headline: "Run your business.",
+    marketing: "RETAIL OPERATIONS PLATFORM",
+    headline: "Run your business.",
     headlineEm: "From one command centre.",
     headlineSub: "Sales, inventory, customers, branches and staff — in sync with your BeBoss shop.",
     showcaseTitle: "SHOP PERFORMANCE",
     showcaseFoot: ["Sales intelligence", "Inventory control", "Multi-branch sync"],
-    pillEncrypted: "Encrypted", pillSync: "Real-time sync", pillPlatforms: "Mobile + Desktop",
+    pillEncrypted: "Encrypted",
+    pillSync: "Real-time sync",
+    pillPlatforms: "Mobile + Desktop",
     foot: "SECURE OWNER ACCESS · ENGLISH · IKINYARWANDA · FRANÇAIS · KISWAHILI",
-    formEyebrow: "OWNER SIGN IN", formTitle: "Welcome to BeBoss",
-    formSubtitle: "Sign in with the username, registered shop phone and owner password. Your cloud records are loaded after the server confirms your shop access.",
-    usernameLabel: "Shop owner username", phoneLabel: "Registered mobile number",
-    passwordLabel: "Shop owner password" confirmPasswordLabel: "Confirm new password"
-    usernamePlaceholder: "your-shop-username", phonePlaceholder: "+250 7XX XXX XXX",
-    passwordPlaceholder: "Enter your shop owner password"
-    signInBtn: "Sign in and open my dashboard"
-    busy: "Please wait…"
+    formEyebrow: "OWNER SIGN IN",
+    formTitle: "Welcome to BeBoss",
+    formSubtitle: "Sign in with the shop owner's username, registered phone and password. BeBoss verifies that all three belong to the same registered shop before opening your workspace.",
+    usernameLabel: "Shop owner username",
+    phoneLabel: "Registered mobile number",
+    passwordLabel: "Shop owner password",
+    usernamePlaceholder: "your-shop-username",
+    phonePlaceholder: "+250 7XX XXX XXX",
+    passwordPlaceholder: "Enter your shop owner password",
+    signInBtn: "Sign in and open my dashboard",
+    busy: "Please wait…",
     secureNote: "Your password is sent securely to Supabase Auth and is never saved in the desktop cache.",
-    language: "Language", backToHome: "Back to welcome"},
+    language: "Language",
+    backToHome: "Back to welcome"
+  },
   RW: {
-    marketing: "URUBURO RW'IMICUNGIRE Y'UBUCURUZI", headline: "Cunga ubucuruzi bwawe.",
+    marketing: "URUBURO RW'IMICUNGIRE Y'UBUCURUZI",
+    headline: "Cunga ubucuruzi bwawe.",
     headlineEm: "Uhereye ahantu hamwe.",
     headlineSub: "Kugurisha, ububiko, abakiriya, amashami n'abakozi — bihuzwa n'iduka ryawe rya BeBoss.",
     showcaseTitle: "IMIKORERE Y'IDUKA",
     showcaseFoot: ["Isesengura ry'igurisha", "Igenzura ry'ububiko", "Guhuza amashami"],
-    pillEncrypted: "Byarinzwe", pillSync: "Guhuza ako kanya", pillPlatforms: "Telefone + Mudasobwa",
+    pillEncrypted: "Byarinzwe",
+    pillSync: "Guhuza ako kanya",
+    pillPlatforms: "Telefone + Mudasobwa",
     foot: "KWINJIRA KW'UMUKURU KURINZWE · IKINYARWANDA · IGIFARANSA · IGISWAHILI · ICYONGEREZA",
-    formEyebrow: "KWINJIRA KW'UMUKURU", formTitle: "Murakaza neza kuri BeBoss",
-    formSubtitle: "Injira ukoresheje izina ry'ukoresha, telefone yanditse ku iduka n'ijambo ry'ibanga ry'umukuru. Amakuru yo kuri cloud afungurwa nyuma yo kwemezwa n'uburyo bw'umutekano.",
-    usernameLabel: "Izina ry'umukuru w'iduka", phoneLabel: "Numero ya telefone yanditse",
-    passwordLabel: "Ijambo ry'ibanga ry'umukuru" confirmPasswordLabel: "Ongera ijambo ry'ibanga"
-    usernamePlaceholder: "izina-ry-iduka", phonePlaceholder: "+250 7XX XXX XXX",
-    passwordPlaceholder: "Andika ijambo ry'ibanga ry'iduka"
-    signInBtn: "Injira ufungure dashboard yanjye"
-    busy: "Tegereza…"
+    formEyebrow: "KWINJIRA KW'UMUKURU",
+    formTitle: "Murakaza neza kuri BeBoss",
+    formSubtitle: "Injira ukoresheje izina ry'ukoresha ry'umukuru w'iduka, telefone yanditse n'ijambo ry'ibanga. BeBoss ibanza kugenzura ko ayo makuru uko ari atatu ari ay'iduka rimwe ryiyandikishije.",
+    usernameLabel: "Izina ry'umukuru w'iduka",
+    phoneLabel: "Numero ya telefone yanditse",
+    passwordLabel: "Ijambo ry'ibanga ry'umukuru",
+    usernamePlaceholder: "izina-ry-iduka",
+    phonePlaceholder: "+250 7XX XXX XXX",
+    passwordPlaceholder: "Andika ijambo ry'ibanga ry'iduka",
+    signInBtn: "Injira ufungure dashboard yanjye",
+    busy: "Tegereza…",
     secureNote: "Ijambo ry'ibanga rijya muri Supabase Auth mu buryo burinzwe kandi ntiribikwa muri cache ya mudasobwa.",
-    language: "Ururimi", backToHome: "Subira ku ntangiriro"},
+    language: "Ururimi",
+    backToHome: "Subira ku ntangiriro"
+  },
   FR: {
-    marketing: "PLATEFORME DE GESTION COMMERCIALE", headline: "Pilotez votre activité.",
+    marketing: "PLATEFORME DE GESTION COMMERCIALE",
+    headline: "Pilotez votre activité.",
     headlineEm: "Depuis un centre unique.",
     headlineSub: "Ventes, stocks, clients, succursales et équipes — synchronisés avec votre boutique BeBoss.",
     showcaseTitle: "PERFORMANCE DE LA BOUTIQUE",
     showcaseFoot: ["Analyse des ventes", "Contrôle des stocks", "Synchronisation multi-sites"],
-    pillEncrypted: "Chiffré", pillSync: "Synchronisation en direct", pillPlatforms: "Mobile + Bureau",
+    pillEncrypted: "Chiffré",
+    pillSync: "Synchronisation en direct",
+    pillPlatforms: "Mobile + Bureau",
     foot: "ACCÈS PROPRIÉTAIRE SÉCURISÉ · FRANÇAIS · IKINYARWANDA · KISWAHILI · ANGLAIS",
-    formEyebrow: "CONNEXION PROPRIÉTAIRE", formTitle: "Bienvenue sur BeBoss",
-    formSubtitle: "Connectez-vous avec le nom d'utilisateur, le téléphone enregistré de la boutique et le mot de passe du propriétaire. Les données cloud sont chargées après validation de vos droits.",
-    usernameLabel: "Nom d'utilisateur du propriétaire", phoneLabel: "Numéro mobile enregistré",
-    passwordLabel: "Mot de passe du propriétaire" confirmPasswordLabel: "Confirmer le nouveau mot de passe"
-    usernamePlaceholder: "nom-de-votre-boutique", phonePlaceholder: "+250 7XX XXX XXX",
-    passwordPlaceholder: "Saisissez le mot de passe du propriétaire"
-    signInBtn: "Se connecter et ouvrir le tableau de bord"
-    busy: "Veuillez patienter…"
+    formEyebrow: "CONNEXION PROPRIÉTAIRE",
+    formTitle: "Bienvenue sur BeBoss",
+    formSubtitle: "Connectez-vous avec le nom d'utilisateur du propriétaire, le téléphone enregistré de la boutique et son mot de passe. BeBoss vérifie que ces trois éléments correspondent à la même boutique avant d'ouvrir l'espace de travail.",
+    usernameLabel: "Nom d'utilisateur du propriétaire",
+    phoneLabel: "Numéro mobile enregistré",
+    passwordLabel: "Mot de passe du propriétaire",
+    usernamePlaceholder: "nom-de-votre-boutique",
+    phonePlaceholder: "+250 7XX XXX XXX",
+    passwordPlaceholder: "Saisissez le mot de passe du propriétaire",
+    signInBtn: "Se connecter et ouvrir le tableau de bord",
+    busy: "Veuillez patienter…",
     secureNote: "Le mot de passe est transmis à Supabase Auth de manière sécurisée et n'est jamais conservé dans le cache du bureau.",
-    language: "Langue", backToHome: "Retour à l’accueil"},
+    language: "Langue",
+    backToHome: "Retour à l’accueil"
+  },
   SW: {
-    marketing: "JUKWAA LA UENDESHAJI WA BIASHARA", headline: "Simamia biashara yako.",
+    marketing: "JUKWAA LA UENDESHAJI WA BIASHARA",
+    headline: "Simamia biashara yako.",
     headlineEm: "Kutoka kituo kimoja.",
     headlineSub: "Mauzo, bidhaa, wateja, matawi na wafanyakazi — vimesawazishwa na duka lako la BeBoss.",
     showcaseTitle: "UTENDAJI WA DUKA",
     showcaseFoot: ["Uchambuzi wa mauzo", "Udhibiti wa bidhaa", "Usawazishaji wa matawi"],
-    pillEncrypted: "Imesimbwa", pillSync: "Usawazishaji wa moja kwa moja", pillPlatforms: "Simu + Kompyuta",
+    pillEncrypted: "Imesimbwa",
+    pillSync: "Usawazishaji wa moja kwa moja",
+    pillPlatforms: "Simu + Kompyuta",
     foot: "UFIKIAJI SALAMA WA MMILIKI · KISWAHILI · IKINYARWANDA · KIFARANSA · KIINGEREZA",
-    formEyebrow: "INGIA KAMA MMILIKI", formTitle: "Karibu BeBoss",
-    formSubtitle: "Ingia kwa kutumia jina la mtumiaji, namba ya simu ya duka iliyosajiliwa na nenosiri la mmiliki. Data ya wingu itapakiwa baada ya seva kuthibitisha ruhusa zako.",
-    usernameLabel: "Jina la mtumiaji wa mmiliki", phoneLabel: "Namba ya simu iliyosajiliwa",
-    passwordLabel: "Nenosiri la mmiliki" confirmPasswordLabel: "Thibitisha nenosiri jipya"
-    usernamePlaceholder: "jina-la-duka", phonePlaceholder: "+250 7XX XXX XXX",
-    passwordPlaceholder: "Weka nenosiri la mmiliki wa duka"
-    signInBtn: "Ingia na ufungue dashibodi"
-    busy: "Tafadhali subiri…"
+    formEyebrow: "INGIA KAMA MMILIKI",
+    formTitle: "Karibu BeBoss",
+    formSubtitle: "Ingia kwa kutumia jina la mtumiaji wa mmiliki, namba ya simu ya duka iliyosajiliwa na nenosiri lake. BeBoss hukagua kuwa taarifa zote tatu zinahusu duka lilelile lililosajiliwa kabla ya kufungua mfumo.",
+    usernameLabel: "Jina la mtumiaji wa mmiliki",
+    phoneLabel: "Namba ya simu iliyosajiliwa",
+    passwordLabel: "Nenosiri la mmiliki",
+    usernamePlaceholder: "jina-la-duka",
+    phonePlaceholder: "+250 7XX XXX XXX",
+    passwordPlaceholder: "Weka nenosiri la mmiliki wa duka",
+    signInBtn: "Ingia na ufungue dashibodi",
+    busy: "Tafadhali subiri…",
     secureNote: "Nenosiri hutumwa kwa Supabase Auth kwa usalama na halihifadhiwi kwenye cache ya kompyuta.",
-    language: "Lugha", backToHome: "Rudi mwanzo"}
+    language: "Lugha",
+    backToHome: "Rudi mwanzo"
+  }
 };
 
 export function AuthScreen({
