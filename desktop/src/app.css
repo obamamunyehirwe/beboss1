@@ -2473,7 +2473,6 @@ select option { background: var(--panel-bg); color: var(--text); }
   .welcome-page .announcement-row { align-items: flex-start; }
 }
 @media (max-width:390px) {
-  .landing-header-actions .landing-admin-entry { display: none; }
   .landing-hero-actions { flex-direction: column; align-items: stretch; }
   .landing-hero-actions>* { width: 100%; }
   .landing-feature-grid,.landing-workflow-grid { grid-template-columns: minmax(0,1fr); }
