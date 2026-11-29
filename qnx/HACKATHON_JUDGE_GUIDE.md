@@ -35,7 +35,8 @@ The guest implementation uses:
 7. The IPC client performs health/echo checks and a 1,000-iteration `MsgSend` round-trip benchmark.
 8. The IPC client deliberately stops sending heartbeats for 4.5 seconds, then resumes. The edge-agent must log both watchdog timeout and recovery.
 9. The POS resource-manager test client performs POSIX `open`, `write`, `lseek` and `read` against `/dev/beboss/pos0`.
-10. BeBoss Desktop validates the complete QEMU guest log and writes `beboss-qnx-acceptance-report.json`, including the guest-log SHA-256 and measured benchmark values.
+10. From the desktop QNX workbench, enable the saved guest receipt route and send the built-in TEST ONLY diagnostic receipt through the host TCP client. The QNX bridge must log `TCP_RECEIPT_ACCEPTED` after its Neutrino agent acknowledgement.
+11. BeBoss Desktop validates the complete QEMU guest log and writes `beboss-qnx-acceptance-report.json`, including the guest-log SHA-256 and measured benchmark values.
 
 ## Reproduce the guest acceptance sequence
 
@@ -58,6 +59,7 @@ A successful acceptance report requires the actual guest log to contain all of t
 - `READY service=beboss/edge_agent`
 - `READY resource_manager=/dev/beboss/pos0`
 - `TCP_READY port=8799`
+- `TCP_RECEIPT_ACCEPTED` from the host-originated diagnostic frame
 - `QNX_BENCHMARK protocol=neutrino_msgsnd iterations=1000`
 - `WATCHDOG timeout=client-heartbeat`
 - `WATCHDOG recovered=client-heartbeat`
@@ -93,7 +95,7 @@ The watchdog test deliberately induces a 4.5-second heartbeat gap. The guest edg
 - `qnx/edge-agent/client.c` — IPC smoke test, latency benchmark and watchdog fault injection.
 - `qnx/edge-agent/pos_resmgr.c` — `/dev/beboss/pos0` resource manager.
 - `qnx/edge-agent/pos_resmgr_test.c` — POSIX resource-manager test client.
-- `qnx/edge-agent/tcp_bridge.c` — bounded private-network receipt ingress.
+- `qnx/edge-agent/tcp_bridge.c` — bounded private-network receipt ingress and explicit host-originated receipt acceptance.
 
 ## Current verification status
 
