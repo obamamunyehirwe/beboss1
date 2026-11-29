@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { getSupabaseServiceKey, supabaseServiceFetch } from "../_shared/supabase-admin.ts";
 import { shopShareSignature, verifyAndDecodeToken } from "./_shared/snapshot-integrity.ts";
 import { isCompleteSnapshotGeneration, snapshotDeviceBaseId } from "./_shared/snapshot-generations.ts";
 import {
@@ -1098,12 +1099,15 @@ Deno.serve(async (req: Request) => {
     if (raw.length > 12 * 1024 * 1024) return json(413, { ok: false, message: "iPhone device-auth or snapshot request is too large." });
     const body = JSON.parse(raw) as Row;
     const url = Deno.env.get("SUPABASE_URL") || "";
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+    const serviceKey = getSupabaseServiceKey();
     const publishableKey = Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || Deno.env.get("SUPABASE_ANON_KEY") || "";
     if (!url || !serviceKey || !publishableKey) {
       return json(503, { ok: false, message: "The BeBoss iPhone device-auth service is not configured." });
     }
-    const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    const admin = createClient(url, serviceKey, {
+      global: { fetch: supabaseServiceFetch(serviceKey) },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
     if (body.action === "enroll") {
       const result = await enrollDevice(req, body, { url, serviceKey, publishableKey }, admin);
       return json(200, result);
