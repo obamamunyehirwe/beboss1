@@ -1,3 +1,5 @@
+import { getSupabaseServiceKey, supabaseServiceFetch, supabaseServiceHeaders } from "../_shared/supabase-admin.ts";
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
@@ -6,7 +8,7 @@ const corsHeaders = {
 };
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const serviceRoleKey = getSupabaseServiceKey();
 const allowedTopics = new Set(["GENERAL", "SALES", "SUPPORT", "PAYMENT", "PARTNERSHIP"]);
 
 function json(status: number, body: Record<string, unknown>, extraHeaders: Record<string, string> = {}) {
@@ -14,9 +16,7 @@ function json(status: number, body: Record<string, unknown>, extraHeaders: Recor
 }
 
 async function rest(path: string, init: RequestInit = {}) {
-  const headers = new Headers(init.headers);
-  headers.set("apikey", serviceRoleKey);
-  headers.set("Authorization", `Bearer ${serviceRoleKey}`);
+  const headers = supabaseServiceHeaders(serviceRoleKey, init.headers);
   headers.set("Content-Type", "application/json");
   return fetch(`${supabaseUrl}/rest/v1/${path}`, { ...init, headers });
 }
