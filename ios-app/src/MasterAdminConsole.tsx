@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet } from 'react-native';
-import { BeBossText as Text, BeBossTextInput as TextInput, BeBossView as View, BeBossPressable as Pressable, BeBossScrollView as ScrollView } from './services/presentation';
+import { ActivityIndicator, StyleSheet } from 'react-native';
+import { BeBossText as Text, BeBossTextInput as TextInput, BeBossView as View, BeBossPressable as Pressable, BeBossScrollView as ScrollView, showBeBossAlert } from './services/presentation';
 import {
   AdminDashboard, AdminListKey, AdminRow, AdminTeamMember, MasterAdminCloudHealth,
   approvePendingVerifiedMasterPayments, approvePaymentAndIssueBB3, deleteMasterBranchSnapshot,
@@ -156,7 +156,7 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
   };
 
   const confirm = (title: string, message: string, action: () => Promise<unknown>, success: string) => {
-    Alert.alert(title, message, [
+    showBeBossAlert(title, message, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Continue', style: 'destructive', onPress: () => { void perform(action, success); } }
     ]);
@@ -257,7 +257,7 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
   );
 
   const runVerifiedGatewayBatch = () => {
-    Alert.alert(
+    showBeBossAlert(
       'Process gateway-verified payments',
       'Only pending claims with a complete, matching Flutterwave, Stripe or MTN MoMo webhook settlement will be approved. Manual payment proofs remain pending and still require individual merchant-portal verification.',
       [
