@@ -902,6 +902,19 @@ pub fn qnx_build_all_artifacts(
         return Err(format!("The installed qcc toolchain did not pass compile/link verification for {variant}."));
     }
 
+    let build_directory = edge_build_directory(&app)?;
+    fs::create_dir_all(&build_directory).map_err(|error| error.to_string())?;
+    let report_path = build_directory.join("beboss-qnx-build-report.json");
+    let report_sidecar = report_path.with_file_name("beboss-qnx-build-report.json.sha256");
+    // A failed new suite must not leave an older report available to authorize
+    // staging artifacts from a different source revision or architecture.
+    for previous in [&report_path, &report_sidecar] {
+        if previous.is_file() {
+            fs::remove_file(previous)
+                .map_err(|error| format!("Could not invalidate the previous QNX build report: {error}"))?;
+        }
+    }
+
     let artifacts = [
         (
             "beboss-qnx-edge-agent.c",
@@ -951,24 +964,35 @@ pub fn qnx_build_all_artifacts(
 
         let output_path = result.output_path.as_deref()
             .ok_or_else(|| format!("QNX compiler did not report the output path for {description}."))?;
-        let (sha256, size_bytes) = verify_sha256_sidecar(Path::new(output_path))
+        let (binary_sha256, binary_size_bytes) = verify_sha256_sidecar(Path::new(output_path))
             .map_err(|error| format!("QNX build suite could not verify {description}: {error}"))?;
-        if result.sha256.as_deref() != Some(sha256.as_str()) {
+        if result.sha256.as_deref() != Some(binary_sha256.as_str()) {
             return Err(format!("QNX build suite detected an inconsistent SHA-256 result for {description}."));
         }
+
+        let source_path = build_directory.join(source_file);
+        let source_metadata = fs::metadata(&source_path)
+            .map_err(|error| format!("Could not inspect source file for {description}: {error}"))?;
+        let source_sha256 = sha256_file(&source_path)?;
+        let binary_file = format!("{output_name}-{target_arch}");
 
         report_artifacts.push(serde_json::json!({
             "name": output_name,
             "description": description,
-            "source": source_file,
+            "sourceFile": source_file,
+            "sourceSha256": source_sha256,
+            "sourceSizeBytes": source_metadata.len(),
+            "binaryFile": binary_file,
             "targetArchitecture": target_arch,
             "compilerVariant": variant,
             "outputPath": output_path,
-            "sizeBytes": size_bytes,
-            "sha256": sha256,
+            "sizeBytes": binary_size_bytes,
+            "sha256": binary_sha256,
             "verified": true
         }));
-        stdout.push_str(&format!("PASS {description}: {output_path} SHA-256 {sha256} ({size_bytes} bytes)\n"));
+        stdout.push_str(&format!(
+            "PASS {description}: {output_path} SHA-256 {binary_sha256} ({binary_size_bytes} bytes); source SHA-256 {source_sha256}\n"
+        ));
         if !result.stdout.is_empty() {
             stdout.push_str(&result.stdout);
             stdout.push('\n');
@@ -994,15 +1018,26 @@ pub fn qnx_build_all_artifacts(
     let report_json = serde_json::to_string_pretty(&report)
         .map_err(|error| format!("Could not serialize the QNX build report: {error}"))?;
     let report_sha256 = sha256_hex(report_json.as_bytes());
-    let build_directory = edge_build_directory(&app)?;
+    let temporary_report = report_path.with_extension("json.tmp");
+    fs::write(&temporary_report, &report_json)
+        .map_err(|error| format!("Could not write the QNX build report: {error}"))?;
+    fs::rename(&temporary_report, &report_path)
+        .map_err(|error| format!("Could not publish the QNX build report: {error}"))?;
+    write_sha256_sidecar(&report_path, &report_sha256)?;
+
+    stdout.push_str(&format!(
+        "PASS five-artifact build report: {} SHA-256 {}\n",
+        report_path.display(),
+        report_sha256
+    ));
 
     Ok(QnxOperationResult {
         success: true,
         message: format!(
-            "qcc compiled all five QNX SDP 8.0 programs for {target_arch}; every output and SHA-256 sidecar was verified. Re-stage the binaries before preparing QEMU."
+            "qcc compiled all five QNX SDP 8.0 programs for {target_arch}; every output was matched to its source and SHA-256 sidecar. A signed-by-hash build report was saved. Re-stage the binaries before preparing QEMU."
         ),
         command: format!("qcc -V{variant} -Wall -Wextra -O2 <five QNX C sources>"),
-        output_path: Some(build_directory.display().to_string()),
+        output_path: Some(report_path.display().to_string()),
         sha256: Some(report_sha256),
         process_id: None,
         stdout,
@@ -1202,10 +1237,86 @@ fn stage_artifact(
     }))
 }
 
+fn validate_qnx_build_report(
+    build_directory: &Path,
+    architecture: &str,
+) -> Result<(String, String), String> {
+    let report_path = build_directory.join("beboss-qnx-build-report.json");
+    let (report_sha256, _) = verify_sha256_sidecar(&report_path)
+        .map_err(|error| format!("Run Build all five QNX programs before staging: {error}"))?;
+    let report_text = fs::read_to_string(&report_path)
+        .map_err(|error| format!("Could not read the QNX build report: {error}"))?;
+    if sha256_hex(report_text.as_bytes()) != report_sha256 {
+        return Err("The QNX build report digest does not match its SHA-256 sidecar.".into());
+    }
+    let report: serde_json::Value = serde_json::from_str(&report_text)
+        .map_err(|error| format!("The QNX build report is invalid JSON: {error}"))?;
+    let expected_variant = target_variant(architecture)?;
+    if report.get("schemaVersion").and_then(serde_json::Value::as_u64) != Some(1)
+        || report.get("target").and_then(serde_json::Value::as_str) != Some("QNX SDP 8.0 / Neutrino")
+        || report.get("targetArchitecture").and_then(serde_json::Value::as_str) != Some(architecture)
+        || report.get("compilerVariant").and_then(serde_json::Value::as_str) != Some(expected_variant)
+        || report.get("artifactCount").and_then(serde_json::Value::as_u64) != Some(5)
+        || report.get("allArtifactsVerified").and_then(serde_json::Value::as_bool) != Some(true)
+    {
+        return Err("The QNX build report does not describe a complete verified build for the selected target architecture.".into());
+    }
+
+    let expected_artifacts = [
+        ("beboss-qnx-edge-agent", "beboss-qnx-edge-agent.c"),
+        ("beboss-qnx-ipc-client", "beboss-qnx-ipc-client.c"),
+        ("beboss-qnx-pos-resmgr", "beboss-qnx-pos-resmgr.c"),
+        ("beboss-qnx-pos-resmgr-test", "beboss-qnx-pos-resmgr-test.c"),
+        ("beboss-qnx-tcp-pos-bridge", "beboss-qnx-tcp-pos-bridge.c"),
+    ];
+    let reported = report.get("artifacts").and_then(serde_json::Value::as_array)
+        .ok_or("The QNX build report has no artifact list.")?;
+    if reported.len() != expected_artifacts.len() {
+        return Err("The QNX build report must contain exactly five native artifacts.".into());
+    }
+
+    for (entry, (expected_name, expected_source)) in reported.iter().zip(expected_artifacts) {
+        let name = entry.get("name").and_then(serde_json::Value::as_str);
+        let source_file = entry.get("sourceFile").and_then(serde_json::Value::as_str);
+        let binary_file = entry.get("binaryFile").and_then(serde_json::Value::as_str);
+        if name != Some(expected_name)
+            || source_file != Some(expected_source)
+            || binary_file != Some(format!("{expected_name}-{architecture}").as_str())
+            || entry.get("targetArchitecture").and_then(serde_json::Value::as_str) != Some(architecture)
+            || entry.get("compilerVariant").and_then(serde_json::Value::as_str) != Some(expected_variant)
+            || entry.get("verified").and_then(serde_json::Value::as_bool) != Some(true)
+        {
+            return Err(format!("The QNX build report contains an unexpected or unverified artifact entry for {expected_name}."));
+        }
+
+        let source_path = build_directory.join(expected_source);
+        let source_metadata = fs::metadata(&source_path)
+            .map_err(|error| format!("The QNX source for {expected_name} is missing: {error}"))?;
+        let current_source_sha256 = sha256_file(&source_path)?;
+        if entry.get("sourceSha256").and_then(serde_json::Value::as_str) != Some(current_source_sha256.as_str())
+            || entry.get("sourceSizeBytes").and_then(serde_json::Value::as_u64) != Some(source_metadata.len())
+        {
+            return Err(format!("The source file for {expected_name} changed after the verified QNX build. Run the five-program build again."));
+        }
+
+        let binary_path = build_directory.join(format!("{expected_name}-{architecture}"));
+        let (current_binary_sha256, current_binary_size) = verify_sha256_sidecar(&binary_path)
+            .map_err(|error| format!("The verified QNX binary for {expected_name} is missing: {error}"))?;
+        if entry.get("sha256").and_then(serde_json::Value::as_str) != Some(current_binary_sha256.as_str())
+            || entry.get("sizeBytes").and_then(serde_json::Value::as_u64) != Some(current_binary_size)
+        {
+            return Err(format!("The QNX binary for {expected_name} changed after the verified build. Run the five-program build again."));
+        }
+    }
+
+    Ok((report_sha256, report_text))
+}
+
 fn validate_qemu_stage(directory: &Path, build_directory: &Path, architecture: &str) -> Result<(String, String), String> {
     let edge_dir = directory.join("local").join("beboss-edge");
     let manifest_path = edge_dir.join("manifest.json");
     let manifest_hash_path = edge_dir.join("manifest.sha256");
+    let (build_report_sha256, _build_report_text) = validate_qnx_build_report(build_directory, architecture)?;
     let manifest_text = fs::read_to_string(&manifest_path)
         .map_err(|error| format!("Stage the QNX binaries before building the QEMU image: {error}"))?;
     let recorded_hash = fs::read_to_string(&manifest_hash_path)
@@ -1223,6 +1334,11 @@ fn validate_qemu_stage(directory: &Path, build_directory: &Path, architecture: &
         != Some("same-filesystem-hard-link")
     {
         return Err("The QEMU stage is not a verified same-filesystem hard-link stage. Re-stage the binaries.".into());
+    }
+    if manifest.get("buildReportSha256").and_then(serde_json::Value::as_str)
+        != Some(build_report_sha256.as_str())
+    {
+        return Err("The staged QEMU manifest does not match the current source-to-binary build report. Re-stage the current verified build.".into());
     }
     let expected_names = [
         "beboss-qnx-edge-agent",
@@ -1301,6 +1417,7 @@ pub fn qnx_stage_qemu_overlay(
     }
 
     let build_directory = edge_build_directory(&app)?;
+    let (build_report_sha256, _build_report_text) = validate_qnx_build_report(&build_directory, &architecture)?;
     let image_directory = qemu_image_directory(&app, &architecture)?;
     let snippet_directory = image_directory.join("local").join("snippets");
     let stage_directory = image_directory.join("local").join("beboss-edge");
@@ -1328,6 +1445,7 @@ pub fn qnx_stage_qemu_overlay(
         "stagingMode": "same-filesystem-hard-link",
         "targetArchitecture": architecture,
         "targetOs": "QNX SDP 8.0 / Neutrino",
+        "buildReportSha256": build_report_sha256,
         "artifacts": artifacts,
         "ifsSnippet": "local/snippets/ifs_files.beboss",
         "postStartSnippet": "local/snippets/post_start.beboss",
