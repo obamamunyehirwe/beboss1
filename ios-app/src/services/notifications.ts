@@ -36,17 +36,20 @@ let registrationListener: { remove: () => void } | null = null;
 let registrationErrorListener: { remove: () => void } | null = null;
 let tokenUploadInFlight: Promise<IosPushRegistrationResult> | null = null;
 let tokenUploadValue = '';
+let lastPushRegistrationResult: IosPushRegistrationResult | null = null;
 
 async function uploadApnsToken(token: string): Promise<IosPushRegistrationResult> {
-  if (tokenUploadValue === token && !tokenUploadInFlight) {
-    const environment = await nativePush?.getAPNsEnvironment() || 'production';
-    return { registered: true, apnsConfigured: false, environment };
+  if (tokenUploadValue === token && lastPushRegistrationResult && !tokenUploadInFlight) {
+    return lastPushRegistrationResult;
   }
   if (tokenUploadInFlight) return tokenUploadInFlight;
   tokenUploadInFlight = (async () => {
     const environment = await nativePush?.getAPNsEnvironment() || (__DEV__ ? 'sandbox' : 'production');
     const result = await registerIosPushToken(token, environment);
-    if (result.registered) tokenUploadValue = token;
+    if (result.registered) {
+      tokenUploadValue = token;
+      lastPushRegistrationResult = result;
+    }
     return result;
   })();
   try {
@@ -96,6 +99,7 @@ export async function removeBeBossRemotePushRegistration(): Promise<void> {
     await nativePush.unregisterForRemoteNotifications();
   }
   tokenUploadValue = '';
+  lastPushRegistrationResult = null;
 }
 
 export function subscribeBeBossRemoteNotifications(
