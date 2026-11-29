@@ -313,9 +313,18 @@ jobs:
           npm run build:web
           cargo test --locked --manifest-path src-tauri/Cargo.toml
 
-      - name: Build native macOS DMG
+      - name: Build native macOS DMG with Developer ID
+        if: ${{ steps.apple-signing.outputs.signing_enabled == 'true' }}
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: npx tauri build --bundles dmg
+
+      - name: Build macOS testing DMG with ad-hoc signature
+        if: ${{ steps.apple-signing.outputs.signing_enabled != 'true' }}
+        env:
+          # Tauri treats an empty APPLE_SIGNING_IDENTITY as a signing request
+          # with an invalid identity. "-" explicitly requests ad-hoc signing.
+          APPLE_SIGNING_IDENTITY: "-"
         run: npx tauri build --bundles dmg
 
       - name: Verify signature and optionally notarize macOS DMG
@@ -334,21 +343,30 @@ jobs:
             exit 1
           fi
           dmg="${dmgs[0]}"
+          mount="$RUNNER_TEMP/beboss-dmg-signature-check"
+          mkdir -p "$mount"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
+          app="$(find "$mount" -maxdepth 3 -type d -name '*.app' -print -quit)"
+          if [ -z "$app" ]; then
+            hdiutil detach "$mount"
+            echo "No BeBoss app bundle was found in the DMG."
+            exit 1
+          fi
+          codesign --verify --deep --strict --verbose=2 "$app"
           if [ "$SIGNING_ENABLED" = true ]; then
-            mount="$RUNNER_TEMP/beboss-dmg-signature-check"
-            mkdir -p "$mount"
-            hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
-            app="$(find "$mount" -maxdepth 3 -type d -name '*.app' -print -quit)"
-            if [ -z "$app" ]; then
+            echo "Developer ID application signature integrity verified."
+          else
+            signature_info="$RUNNER_TEMP/beboss-adhoc-signature.txt"
+            codesign -dv --verbose=2 "$app" 2> "$signature_info"
+            if ! grep -Fq 'Signature=adhoc' "$signature_info"; then
+              cat "$signature_info"
               hdiutil detach "$mount"
-              echo "No BeBoss app bundle was found in the signed DMG."
+              echo "Testing DMG must carry a valid ad-hoc code signature."
               exit 1
             fi
-            codesign --verify --deep --strict --verbose=2 "$app"
-            hdiutil detach "$mount"
-          else
-            echo "Unsigned package: signature verification is intentionally not reported as passed."
+            echo "Testing app has a valid ad-hoc signature, not a trusted Developer ID signature."
           fi
+          hdiutil detach "$mount"
           if [ "$NOTARIZATION_ENABLED" = true ]; then
             xcrun notarytool submit "$dmg" \
               --apple-id "$APPLE_ID" \
@@ -416,7 +434,7 @@ jobs:
       - name: Upload macOS DMG
         uses: actions/upload-artifact@v4
         with:
-          name: BeBoss-macOS-${{ matrix.architecture }}-${{ steps.apple-signing.outputs.signing_enabled == 'true' && 'signed' || 'unsigned' }}
+          name: BeBoss-macOS-${{ matrix.architecture }}-${{ steps.apple-signing.outputs.signing_enabled == 'true' && 'developer-id-signed' || 'adhoc-testing' }}
           path: desktop/src-tauri/target/release/bundle/dmg/*
           if-no-files-found: error
           retention-days: 30
