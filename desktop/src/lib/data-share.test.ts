@@ -59,6 +59,13 @@ test("secure DataShare history reads legacy rows and prevents nonce replay", () 
   assert.equal(branchShareWasImported(history, "new-nonce-12345"), false);
   assert.throws(() => parseBranchShareHistory("{bad json"), /damaged/);
   assert.throws(() => parseBranchShareHistory(JSON.stringify({ nope: true })), /unsupported/);
+  assert.throws(
+    () => parseBranchShareHistory(JSON.stringify([
+      { nonce: "valid-nonce-123", importedAt: NOW },
+      { nonce: "broken" }
+    ])),
+    /incomplete record/
+  );
 });
 
 test("confirmed imports produce bounded audit-safe history without package payloads", () => {

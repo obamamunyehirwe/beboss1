@@ -64,14 +64,33 @@ export function BackupPage({ snapshot, cloud, offline, onCommit, onCreateBranchS
     let cancelled = false;
     void window.beBossDesktop.secureStore.get(BRANCH_SHARE_HISTORY_KEY)
       .then((stored) => {
-        if (!cancelled) setShareHistory(parseBranchShareHistory(stored));
+        const history = parseBranchShareHistory(stored);
+        if (!cancelled) {
+          setShareHistory(history);
+          setShareHistoryReady(true);
+          setShareError("");
+        }
       })
       .catch((e) => {
-        if (!cancelled) setShareError(errorText(e));
-      })
-      .finally(() => { if (!cancelled) setShareHistoryReady(true); });
+        if (!cancelled) {
+          setShareHistoryReady(false);
+          setShareError("Protected DataShare replay history could not be verified. Imports remain disabled until the history store is readable: " + errorText(e));
+        }
+      });
     return () => { cancelled = true; };
   }, []);
+
+  async function retryShareHistory() {
+    setShareHistoryReady(false);
+    setShareError("");
+    try {
+      const history = parseBranchShareHistory(await window.beBossDesktop.secureStore.get(BRANCH_SHARE_HISTORY_KEY));
+      setShareHistory(history);
+      setShareHistoryReady(true);
+    } catch (e) {
+      setShareError("Protected DataShare replay history could not be verified. Imports remain disabled: " + errorText(e));
+    }
+  }
 
   async function exportSnapshot() {
     setBusy(true); setError(""); setNotice("");
@@ -169,6 +188,7 @@ export function BackupPage({ snapshot, cloud, offline, onCommit, onCreateBranchS
   async function importBranchShare() {
     setShareBusy(true); setShareError(""); setShareMessage(""); setSharePreview(null);
     try {
+      if (!shareHistoryReady) throw new Error("The protected DataShare replay history is unavailable. Retry the history check before verifying an import.");
       if (!snapshot) throw new Error("Initialize the shop snapshot before importing a branch package.");
       if (shareFile && shareFile.size > 4 * 1024 * 1024) {
         throw new Error("The selected branch package exceeds the 4 MB Android DataShare limit.");
@@ -198,6 +218,7 @@ export function BackupPage({ snapshot, cloud, offline, onCommit, onCreateBranchS
     if (!sharePreview || shareBusy) return;
     setShareBusy(true); setShareError(""); setShareMessage("");
     try {
+      if (!shareHistoryReady) throw new Error("The protected DataShare replay history is unavailable. The import was not committed.");
       if (sharePreview.expiresAt <= Date.now()) {
         throw new Error("This DataShare preview expired before confirmation. Verify a newly generated package.");
       }
@@ -290,7 +311,7 @@ export function BackupPage({ snapshot, cloud, offline, onCommit, onCreateBranchS
       {shareMessage && <div className="inline-alert info"><Check size={15} />{shareMessage}</div>}
       <section className="panel">
         <div className="panel-heading"><div><span className="eyebrow muted">LOCAL SECURITY AUDIT</span><h3>Recent DataShare imports</h3><p>Replay nonces are held in this installation's operating-system protected store. No package contents or share tokens are stored in this history.</p></div><span className="management-module-count">{shareHistory.length} recorded</span></div>
-        {!shareHistoryReady ? <p className="panel-hint">Loading protected import history…</p> : shareHistory.length ? <div className="table-wrap"><table><thead><tr><th>Imported</th><th>Scope</th><th>Records</th><th>Merge decisions</th><th>Package expiry</th></tr></thead><tbody>
+        {!shareHistoryReady ? <div className="panel-hint"><p>{shareError ? "Protected import history is unavailable. Package verification and import remain disabled." : "Loading protected import history…"}</p>{shareError && <button className="btn-outline small" disabled={shareBusy} onClick={() => void retryShareHistory()}>Retry history check</button>}</div> : shareHistory.length ? <div className="table-wrap"><table><thead><tr><th>Imported</th><th>Scope</th><th>Records</th><th>Merge decisions</th><th>Package expiry</th></tr></thead><tbody>
           {[...shareHistory].reverse().slice(0, 12).map((item) => <tr key={item.nonce}><td>{new Date(item.importedAt).toLocaleString()}</td><td>{item.scope || "Historical import"}</td><td>{(item.recordCount ?? 0).toLocaleString()}</td><td>{(item.conflictsResolved ?? 0).toLocaleString()}</td><td>{item.expiresAt ? formatShareExpiry(item.expiresAt) : "Legacy import"}</td></tr>)}
         </tbody></table></div> : <div className="empty-state compact"><span><ShieldCheck size={20} /></span><strong>No DataShare imports on this installation</strong><p>Verified package imports will be recorded here after the owner confirms a merge.</p></div>}
       </section>

@@ -82,10 +82,36 @@ export function parseBranchShareHistory(value: string | null): BranchShareHistor
     throw new Error("The local DataShare replay history is damaged. Do not import packages until the desktop security store is repaired.");
   }
   if (!Array.isArray(parsed)) throw new Error("The local DataShare replay history has an unsupported format.");
-  return parsed.filter((item): item is BranchShareHistoryEntry =>
-    !!item && typeof item.nonce === "string" && item.nonce.length >= 8 &&
-    typeof item.importedAt === "number" && Number.isFinite(item.importedAt)
-  ).slice(-1000);
+  // Never silently discard a malformed record: doing so could forget a nonce
+  // that was already imported and permit a package replay on this installation.
+  const entries = parsed.map((item, index): BranchShareHistoryEntry => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new Error("The local DataShare replay history contains an invalid record at position " + index + ".");
+    }
+    const candidate = item as Record<string, unknown>;
+    if (typeof candidate.nonce !== "string" || candidate.nonce.length < 8 || candidate.nonce.length > 128 ||
+        typeof candidate.importedAt !== "number" || !Number.isFinite(candidate.importedAt) || candidate.importedAt <= 0) {
+      throw new Error("The local DataShare replay history contains an incomplete record at position " + index + ".");
+    }
+    if (candidate.scope !== undefined && typeof candidate.scope !== "string") {
+      throw new Error("The local DataShare replay history contains an invalid scope at position " + index + ".");
+    }
+    for (const key of ["expiresAt", "recordCount", "conflictsResolved"] as const) {
+      const value = candidate[key];
+      if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value) || value < 0)) {
+        throw new Error("The local DataShare replay history contains invalid " + key + " metadata at position " + index + ".");
+      }
+    }
+    return {
+      nonce: candidate.nonce,
+      importedAt: candidate.importedAt,
+      ...(typeof candidate.scope === "string" ? { scope: candidate.scope } : {}),
+      ...(typeof candidate.expiresAt === "number" ? { expiresAt: candidate.expiresAt } : {}),
+      ...(typeof candidate.recordCount === "number" ? { recordCount: candidate.recordCount } : {}),
+      ...(typeof candidate.conflictsResolved === "number" ? { conflictsResolved: candidate.conflictsResolved } : {})
+    };
+  });
+  return entries.slice(-1000);
 }
 
 export function buildBranchSharePreview(

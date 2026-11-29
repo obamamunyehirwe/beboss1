@@ -30,6 +30,9 @@ const KEYRING_DEVICE_ID_KEY: &str = "installation-device-id";
 const DATABASE_KEY_BACKUP_FILE: &str = "beboss-local.sqlite.dpapi-key";
 const DATABASE_KEY_DPAPI_ENTROPY: &[u8] = b"BeBoss Desktop SQLCipher master key v1";
 const LAN_MAX_UNCOMPRESSED_BYTES: usize = 5 * 1024 * 1024;
+/// Version of the SQLCipher-local schema. Version 1 scopes legacy outbox rows
+/// to an explicit tenant column; unassigned legacy rows remain quarantined.
+const LOCAL_DATABASE_SCHEMA_VERSION: i64 = 1;
 #[cfg(target_os = "windows")]
 #[repr(C)]
 struct DataBlob { cb_data: u32, pb_data: *mut u8 }
@@ -345,10 +348,43 @@ fn ensure_sync_outbox_tenant_column(connection: &Connection) -> Result<(), Strin
     Ok(())
 }
 
+/// Reject a database produced by a newer desktop before any bootstrap DDL can
+/// alter it. The migration runner calls this again inside its transaction.
+fn ensure_supported_local_database_schema(connection: &Connection) -> Result<i64, String> {
+    let current_version: i64 = connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(|error| format!("Could not read the local database schema version: {error}"))?;
+    if current_version > LOCAL_DATABASE_SCHEMA_VERSION {
+        return Err(format!(
+            "This BeBoss Desktop release supports local database schema version {}, but this database is version {}. Update BeBoss Desktop before opening or changing this database.",
+            LOCAL_DATABASE_SCHEMA_VERSION, current_version
+        ));
+    }
+    Ok(current_version)
+}
+
+/// Apply local database schema upgrades transactionally. user_version is the
+/// durable migration cursor, so each upgrade runs once and an interrupted DDL
+/// change rolls back with its version marker. Unknown future schemas fail closed.
+fn migrate_local_database_schema(connection: &mut Connection) -> Result<(), String> {
+    let transaction = connection.transaction().map_err(|error| error.to_string())?;
+    let current_version = ensure_supported_local_database_schema(&transaction)?;
+
+    if current_version < 1 {
+        // Tenant migration preserves old rows with tenant_id='' rather than
+        // guessing which shop owns them or replaying them into the active shop.
+        ensure_sync_outbox_tenant_column(&transaction)?;
+        transaction.execute_batch("PRAGMA user_version = 1;")
+            .map_err(|error| format!("Could not record the local database schema migration: {error}"))?;
+    }
+
+    transaction.commit().map_err(|error| format!("Could not commit the local database schema migration: {error}"))
+}
+
 fn open_database(app:&tauri::AppHandle)->Result<Connection,String>{
  let path=database_path(&app)?;let mut key_seed=database_key(&path)?;
  let exists=path.metadata().map(|m|m.len()>0).unwrap_or(false);
- let connection=if exists{
+ let mut connection=if exists{
   match open_keyed_database(&path,&key_seed){
    Ok(db)=>db,
    Err(error)=>{
@@ -369,6 +405,7 @@ fn open_database(app:&tauri::AppHandle)->Result<Connection,String>{
    }
   }
  }else{open_keyed_database(&path,&key_seed)?};
+ ensure_supported_local_database_schema(&connection)?;
  connection.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
@@ -404,7 +441,7 @@ fn open_database(app:&tauri::AppHandle)->Result<Connection,String>{
          CREATE INDEX IF NOT EXISTS sync_outbox_ready ON sync_outbox(status, created_at);"
     ).map_err(|error| error.to_string())?;
 
-    ensure_sync_outbox_tenant_column(&connection)?;
+    migrate_local_database_schema(&mut connection)?;
     if let Err(error)=save_database_key_backup(&path,&key_seed){eprintln!("[BeBoss] DPAPI key backup refresh failed: {error}");}
     Ok(connection)
 }
@@ -2243,8 +2280,16 @@ mod database_encryption_tests {
              VALUES ('legacy-1', 'SALE', '{}', 1, 'old-device', 10);"
         ).expect("legacy outbox schema should be created");
 
-        ensure_sync_outbox_tenant_column(&connection)
-            .expect("tenant column migration should succeed");
+        let mut connection = connection;
+        migrate_local_database_schema(&mut connection)
+            .expect("versioned tenant migration should succeed");
+        let schema_version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("migration version should be recorded");
+        assert_eq!(schema_version, LOCAL_DATABASE_SCHEMA_VERSION);
+
+        migrate_local_database_schema(&mut connection)
+            .expect("re-running the migration runner should be idempotent");
         let tenant: String = connection.query_row(
             "SELECT tenant_id FROM sync_outbox WHERE id = 'legacy-1'",
             [],
@@ -2261,6 +2306,29 @@ mod database_encryption_tests {
 
         let directory = env::temp_dir().join(format!("unused-tenant-test-{}", Uuid::new_v4()));
         let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn local_database_rejects_a_schema_version_from_a_newer_release() {
+        let mut connection = Connection::open_in_memory().expect("SQLite should open");
+        connection.execute_batch(
+            "CREATE TABLE sync_outbox (id TEXT PRIMARY KEY NOT NULL);
+             PRAGMA user_version = 99;"
+        ).expect("future schema fixture should be created");
+
+        let error = migrate_local_database_schema(&mut connection)
+            .expect_err("an older app must not mutate a newer database");
+        assert!(error.contains("Update BeBoss Desktop"));
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("future schema version should remain readable");
+        assert_eq!(version, 99);
+        let columns: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('sync_outbox') WHERE name='tenant_id'",
+            [],
+            |row| row.get(0)
+        ).expect("schema should remain untouched");
+        assert_eq!(columns, 0);
     }
 
     #[test]
