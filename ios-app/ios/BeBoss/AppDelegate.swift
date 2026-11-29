@@ -41,8 +41,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
       if let key = item.key as? String { result[key] = item.value }
     }
     BeBossAPNsTokenStore.shared.setPendingNotification(payload)
+    if (payload["silent"] as? Bool == true) {
+      BeBossAPNsTokenStore.shared.setBackgroundFetchCompletion(completionHandler)
+      // The JavaScript sync handler must acknowledge completion promptly. Do not
+      // hold the iOS background execution assertion beyond Apple's 30-second limit.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 25) {
+        BeBossAPNsTokenStore.shared.finishBackgroundFetch(.failed)
+      }
+    } else {
+      completionHandler(.newData)
+    }
     NotificationCenter.default.post(name: .beBossRemoteNotificationReceived, object: payload)
-    completionHandler(.newData)
   }
 
   func userNotificationCenter(
