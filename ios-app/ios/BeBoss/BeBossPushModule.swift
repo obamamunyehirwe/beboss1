@@ -105,7 +105,7 @@ class BeBossPushModule: RCTEventEmitter {
   }
 
   override func stopObserving() {
-    observers.forEach(NotificationCenter.default.removeObserver)
+    observers.forEach { NotificationCenter.default.removeObserver($0) }
     observers.removeAll()
   }
 
