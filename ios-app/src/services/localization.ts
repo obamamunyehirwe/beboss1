@@ -258,7 +258,15 @@ const extendedTranslations: Array<[string, string, string, string]> = [
   ["Staff account created","Konti y'umukozi yarakozwe","Compte du personnel créé","Akaunti ya mfanyakazi imeundwa"],
   ["BeBoss notifications are active","Ubutumwa bw'imenyesha bwa BeBoss burakora","Les notifications BeBoss sont actives","Arifa za BeBoss zinatumika"],
   ["BeBoss Wi-Fi printer test","Igerageza rya printer ya Wi-Fi ya BeBoss","Test de l’imprimante Wi-Fi BeBoss","Jaribio la printa ya Wi-Fi ya BeBoss"],
-  ["Network printing is working.","Icapiro ryo kuri neti rirakora.","L’impression réseau fonctionne.","Uchapishaji wa mtandao unafanya kazi."]
+  ["Network printing is working.","Icapiro ryo kuri neti rirakora.","L’impression réseau fonctionne.","Uchapishaji wa mtandao unafanya kazi."],
+  ["Enrolled iPhone","iPhone yanditswe","iPhone inscrit","iPhone iliyosajiliwa"],
+  ["iPhone hub is active","Hub ya iPhone irakora","Le hub iPhone est actif","Kitovu cha iPhone kinatumika"],
+  ["The four-day trial is recorded locally. Paid access and remote entitlement changes must be verified by BeBoss Cloud.","Igerageza ry'iminsi ine ribikwa kuri iki gikoresho. Kwishyura no guhindura uburenganzira biri kure bigomba kwemezwa na BeBoss Cloud.","L’essai de quatre jours est enregistré localement. L’accès payant et les changements de droits à distance doivent être vérifiés par BeBoss Cloud.","Jaribio la siku nne huhifadhiwa kwenye kifaa hiki. Ufikiaji wa kulipia na mabadiliko ya ruhusa za mbali lazima yathibitishwe na BeBoss Cloud."],
+  ["Run a non-destructive SQLCipher integrity check or safe SQLite maintenance. These actions do not erase shop records.","Kora igenzura rya SQLCipher ritangiza amakuru cyangwa utunganye SQLite mu mutekano. Ibi bikorwa ntibisiba amakuru y'iduka.","Effectuez une vérification d’intégrité SQLCipher non destructive ou une maintenance SQLite sûre. Ces opérations n’effacent pas les données du magasin.","Fanya ukaguzi wa uadilifu wa SQLCipher usioharibu data au matengenezo salama ya SQLite. Vitendo hivi havifuti rekodi za duka."],
+  ["Individual access permissions · custom selections override the role preset","Uburenganzira bwa buri muntu · ibyo wahisemo bisimbura uburenganzira busanzwe bw'umwanya","Autorisations individuelles · les choix personnalisés remplacent les droits du rôle","Ruhusa za mtu binafsi · chaguo maalum hubadilisha ruhusa za jukumu"],
+  ["Opening encrypted business database…","Gufungura ububiko bw'ubucuruzi burinzwe…","Ouverture de la base de données chiffrée de l’entreprise…","Inafungua hifadhidata ya biashara iliyosimbwa…"],
+  ["Encrypted on this iPhone · Offline-ready workflows · Secure role-based access","Birabitswe mu ibanga kuri iyi iPhone · Bikora nta murongo · Uburenganzira burinzwe hakurikijwe inshingano","Chiffré sur cet iPhone · Fonctionnement hors ligne · Accès sécurisé selon les rôles","Imesimbwa kwenye iPhone hii · Hufanya kazi nje ya mtandao · Ufikiaji salama kulingana na majukumu"],
+  ["BeBoss","BeBoss","BeBoss","BeBoss"]
 ];
 
 for (const [key, rw, fr, sw] of extendedTranslations) {
