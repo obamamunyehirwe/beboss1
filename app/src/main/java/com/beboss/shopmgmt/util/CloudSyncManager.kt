@@ -1183,7 +1183,7 @@ class CloudSyncManager(private val database: AppDatabase) {
         payloadSizeKb = payloadKb
     )
 
-    CloudSyncReport(
+    return CloudSyncReport(
         state = CloudSyncState.SYNCED,
         itemsPushed = totalPushedCount,
         itemsPulled = itemsPulledCount,
