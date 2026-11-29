@@ -52,13 +52,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Compile shared tests for the iPhone device target (compile only; no simulator)
-        run: ./gradlew -p shared :compileTestKotlinIosArm64
+        run: bash ./gradlew -p shared :compileTestKotlinIosArm64
 
       - name: Compile Kotlin framework for the real iPhone device target
-        run: ./gradlew -p shared :linkReleaseFrameworkIosArm64
+        run: bash ./gradlew -p shared :linkReleaseFrameworkIosArm64
 
       - name: Build Android app against the exact same shared Kotlin module
-        run: ./gradlew :app:compileSecureDebugKotlin :app:compileTransitionDebugKotlin
+        run: bash ./gradlew :app:compileDebugKotlin
 
       - name: Upload the iPhone-device Kotlin framework
         uses: actions/upload-artifact@v4
