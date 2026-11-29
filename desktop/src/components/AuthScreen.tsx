@@ -246,6 +246,7 @@ export function AuthScreen({
     try {
       const owner = credentials();
       await verifyOwnerOtp(owner.phone, code);
+      setCode("");
       setMode("set-password");
       setNotice(t.phoneVerifiedNotice);
     } catch (e) { setError(errorText(e)); }
