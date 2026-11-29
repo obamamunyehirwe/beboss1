@@ -29,7 +29,7 @@ export function showBeBossAlert(...args: Parameters<typeof Alert.alert>): void {
     text: button.text ? translateBeBoss(button.text, language) : button.text
   }));
   Alert.alert(
-    translateBeBoss(title, language),
+    translateBeBoss(title ?? '', language),
     message ? translateBeBoss(message, language) : message,
     localizedButtons,
     options
