@@ -2,17 +2,17 @@
 
 BeBoss keeps its application and identity data in Supabase, but external SMS delivery runs in a separate Cloudflare Worker. Africa's Talking credentials are **Cloudflare Worker secrets only**. Never store the Africa's Talking API key in Supabase, GitHub source, browser code, Android BuildConfig, or the desktop renderer.
 
-## Owner phone OTP: Supabase Auth + external Africa's Talking API
+## Desktop password authentication and one-time owner phone OTP: Supabase Auth + external Africa's Talking API
 
 Normal desktop owner sign-in uses Supabase Auth `signInWithPassword({ phone, password })` with the registered owner phone and a desktop password. The password is stored and verified only by Supabase Auth; it is never copied from the Android SQLCipher database or stored in the desktop identity cache. Existing shops without a Supabase Auth password use a one-time setup/reset flow: the desktop requests an OTP, verifies it with `verifyOtp({ phone, token, type: "sms" })`, then sets the Auth password with `updateUser({ password })`. Subsequent desktop sign-ins do not use OTP. Android "Join Existing Shop" and web owner verification retain their existing OTP flow. Supabase generates and verifies those OTPs. Its Send SMS Auth Hook hands signed OTP events to an external Cloudflare Worker, which delivers them through the Africa's Talking SMS API. The Worker does not generate, store or verify BeBoss OTP codes.
 
 ### Message path
 
-1. BeBoss checks the supplied username and registered owner phone through the private server-side shop lookup, and applies the per-phone OTP request throttle.
-2. Supabase Auth generates the OTP and calls the configured HTTP Send SMS Hook.
-3. The dedicated `beboss-sms-gateway` Cloudflare Worker validates the Supabase Standard Webhooks signature and timestamp before reading the event.
-4. The Worker calls Africa's Talking over HTTPS. Its API key, username, environment and optional approved sender ID are encrypted Cloudflare Worker secrets.
-5. Supabase Auth remains responsible for verifying the code entered by the user.
+1. Normal desktop sign-in authenticates the registered phone and password through Supabase Auth, then the BeBoss desktop function checks the supplied username, phone, active owner membership and enrolled device. It does not request SMS.
+2. Only first-time desktop password setup/reset and the existing Android/web owner-verification flows request an OTP. The setup function checks the username and registered phone through the private server-side shop lookup and applies the per-phone request throttle.
+3. Supabase Auth generates the OTP and calls the configured HTTP Send SMS Hook.
+4. The dedicated `beboss-sms-gateway` Cloudflare Worker validates the Supabase Standard Webhooks signature and timestamp before reading the event.
+5. The Worker calls Africa's Talking over HTTPS. Its API key, username, environment and optional approved sender ID are encrypted Cloudflare Worker secrets. Supabase Auth remains responsible for verifying the code.
 
 The Worker rejects unsigned, altered or expired webhook requests, validates the E.164 phone and OTP format, limits request-body size, never logs the OTP or phone number, and does not expose provider credentials. It returns success only when Africa's Talking accepts the SMS for processing.
 
