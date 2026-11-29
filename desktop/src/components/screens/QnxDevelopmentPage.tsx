@@ -160,7 +160,7 @@ export function QnxDevelopmentPage() {
     setBusy(name);
     setError("");
     setResult(null);
-    if (["agent", "client", "resmgr", "resmgr-test", "tcp-bridge", "qemu-stage"].includes(name)) {
+    if (["build-suite", "agent", "client", "resmgr", "resmgr-test", "tcp-bridge", "qemu-stage"].includes(name)) {
       setStagedArchitecture("");
       setBuiltArchitecture("");
     }
@@ -294,8 +294,11 @@ export function QnxDevelopmentPage() {
           </select>
         </label>
         <div className="form-footer">
-          <span className="muted small-text">qcc · compiler output · SHA-256</span>
-          <button className="btn-primary" disabled={!sdkReady || !selectedTargetVerified || Boolean(busy)} onClick={() => void runOperation("agent", () => invoke<QnxResult>("qnx_build_agent", { installRoot: installRoot.trim() || null, targetArch: effectiveTargetArch }))}>
+          <span className="muted small-text">One-click reproducible five-program build · qcc · SHA-256 sidecars</span>
+          <button className="btn-primary" disabled={!sdkReady || !selectedTargetVerified || Boolean(busy)} onClick={() => void runOperation("build-suite", () => invoke<QnxResult>("qnx_build_all_artifacts", { installRoot: installRoot.trim() || null, targetArch: effectiveTargetArch }))}>
+            {busy === "build-suite" ? <LoaderCircle size={15} className="spin" /> : <CheckCircle2 size={15} />} Build all five QNX programs
+          </button>
+          <button className="btn-outline" disabled={!sdkReady || !selectedTargetVerified || Boolean(busy)} onClick={() => void runOperation("agent", () => invoke<QnxResult>("qnx_build_agent", { installRoot: installRoot.trim() || null, targetArch: effectiveTargetArch }))}>
             {busy === "agent" ? <LoaderCircle size={15} className="spin" /> : <Wrench size={15} />} Build edge agent
           </button>
           <button className="btn-outline" disabled={!sdkReady || !selectedTargetVerified || Boolean(busy)} onClick={() => void runOperation("client", () => invoke<QnxResult>("qnx_build_ipc_client", { installRoot: installRoot.trim() || null, targetArch: effectiveTargetArch }))}>
