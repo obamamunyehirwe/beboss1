@@ -14,4 +14,6 @@ RCT_EXTERN_METHOD(getPendingNotification:(RCTPromiseResolveBlock)resolve
 RCT_EXTERN_METHOD(unregisterForRemoteNotifications:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 
+RCT_EXTERN_METHOD(finishBackgroundRemoteNotification:(nonnull NSNumber *)succeeded)
+
 @end
