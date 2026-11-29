@@ -1,6 +1,6 @@
 # BeBoss iPhone production sign-off
 
-**Verification date:** 28 November 2026  
+**Verification date:** 29 November 2026  
 **Repository:** `obamamunyehirwe/beboss1`, branch `main`  
 **Supabase project:** `ahlpvlhmpfiyeoercxol`
 
@@ -14,6 +14,7 @@ This document separates repository/backend checks from acceptance work that can 
 - The iPhone supports Android-compatible v3 `.beboss` import/export, server-signed shop-scoped BBSHARE2 packages, owner/manager scope checks, and stock-transfer send/receive/cancel flows. Cancellation requires a reason and restores source stock.
 - Production Supabase was `ACTIVE_HEALTHY`; iOS enrollment and snapshot-sync migrations are present in its migration ledger.
 - Production Edge Function `ios-device-auth` was active at version 3. Its deployed `index.ts` matched the repository source byte-for-byte.
+- The shared Kotlin iOS arm64 test compilation and Release framework link both completed successfully in workflow run `46229795038`; the combined workflow then failed during the additional Android secure-flavor KSP check, which is being addressed separately.
 - GitHub Actions run `46171058350` on commit `8a3b7a0bdb15175b63cc351d1a7722bc0809d3e6` passed TypeScript type-checking, Jest tests, CocoaPods installation, asset preparation and Release compile/link for `iphoneos arm64`.
 
 ## Required before customer production rollout
