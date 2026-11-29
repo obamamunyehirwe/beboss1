@@ -46,7 +46,7 @@ import { customerStatementPdf } from './src/core/customer-statement';
 import {
   BeBossText as Text, BeBossTextInput as TextInput, BeBossView as View,
   BeBossPressable as Pressable, BeBossScrollView as ScrollView,
-  setBeBossPresentation, isBeBossDarkTheme, showBeBossAlert
+  setBeBossPresentation, isBeBossDarkTheme, showBeBossAlert, translateBeBossCurrent
 } from './src/services/presentation';
 import { LANGUAGE_OPTIONS, type BeBossTheme } from './src/services/localization';
 import {
@@ -597,7 +597,7 @@ function AppRoot(): React.JSX.Element {
       setSplitMomo('');
       setPaymentMethod('CASH');
       setModal(null);
-      showBeBossAlert('Sale completed', sale.receiptNumber + '\nTotal: ' + money(sale.totalAmount, currency) + '\nPaid: ' + money(sale.amountPaid, currency) + '\nBalance: ' + money(sale.totalAmount - sale.amountPaid, currency));
+      showBeBossAlert('Sale completed', sale.receiptNumber + '\n' + translateBeBossCurrent('Total: ') + money(sale.totalAmount, currency) + '\n' + translateBeBossCurrent('Paid: ') + money(sale.amountPaid, currency) + '\n' + translateBeBossCurrent('Balance: ') + money(sale.totalAmount - sale.amountPaid, currency));
     }, 'Sale committed locally and added to the secure sync outbox.');
     if (!ok) return;
   };
@@ -620,7 +620,7 @@ function AppRoot(): React.JSX.Element {
       }
       setReceiptNumber(sale.receiptNumber);
       setModal(null);
-      showBeBossAlert('Quick sale completed', sale.receiptNumber + '\nTotal: ' + money(sale.totalAmount, currency) + '\nProfit: ' + money(sale.totalProfit, currency));
+      showBeBossAlert('Quick sale completed', sale.receiptNumber + '\n' + translateBeBossCurrent('Total: ') + money(sale.totalAmount, currency) + '\n' + translateBeBossCurrent('Profit: ') + money(sale.totalProfit, currency));
     }, 'Quick custom sale recorded.');
     if (ok) setForm({});
   };
@@ -1570,7 +1570,7 @@ function AppRoot(): React.JSX.Element {
             <Text style={styles.price}>{money(product.sellingPrice, currency)}</Text>
             <ActionLink label="Edit" onPress={() => openNewProduct(product)} />
             <ActionLink label="Adjust" onPress={() => openStockAdjustment(product)} />
-            {actor.canDeleteRecords ? <ActionLink label="Archive" danger onPress={() => showBeBossAlert('Archive product?', product.name + ' will no longer appear at checkout. Sales history is preserved.', [
+            {actor.canDeleteRecords ? <ActionLink label="Archive" danger onPress={() => showBeBossAlert('Archive product?', product.name + translateBeBossCurrent(' will no longer appear at checkout. Sales history is preserved.'), [
               { text: 'Cancel', style: 'cancel' },
               { text: 'Archive', style: 'destructive', onPress: () => run(async () => deleteProduct(product.id, actor), 'Product archived.') }
             ])} /> : null}
@@ -1757,7 +1757,7 @@ function AppRoot(): React.JSX.Element {
           ])} /> : null}
           <ActionLink label="Print receipt" onPress={() => {
             setReceiptNumber(sale.receiptNumber);
-            showBeBossAlert('Receipt selected', sale.receiptNumber + '. Choose an available configured printer.', [
+            showBeBossAlert('Receipt selected', sale.receiptNumber + '. ' + translateBeBossCurrent('Choose an available configured printer.'), [
               { text: 'Cancel', style: 'cancel' },
               { text: 'Print receipt', onPress: () => { void printReceipt(); } }
             ]);
