@@ -25,7 +25,7 @@ try {
 } catch {
     $detail = $_.Exception.Message
     if ($detail -match '403|permission|scope|plan|Pro') {
-        throw "Supabase rejected the Auth configuration update. Confirm the project is on the Pro plan or above and the token has auth_config_write and project_admin_write scopes. Details: $detail"
+        throw "Supabase rejected the Auth configuration update. Confirm the project is on the Pro plan or above and the token has auth_config_write and project_admin_write permissions for PATCH plus auth_config_read permission for GET verification. Details: $detail"
     }
     throw "Could not update or verify Supabase Auth configuration: $detail"
 }
