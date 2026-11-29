@@ -92,7 +92,7 @@ Select a verified target architecture and use **Build all five QNX programs** fo
 4. **Build POS test client**
 5. **Build TCP POS bridge**
 
-The suite stops at the first qcc failure. After each successful compile it verifies the non-empty binary and its SHA-256 sidecar, then emits a machine-readable build manifest with architecture, qcc variant, output path, size and digest. A failed or partial suite is not reported as a successful five-artifact build.
+The suite stops at the first qcc failure. After each successful compile it verifies the non-empty binary and its SHA-256 sidecar, hashes the exact source file written for that compile, and emits a persistent `beboss-qnx-build-report.json` plus SHA-256 sidecar. The report binds all five source hashes, binary hashes, sizes, filenames, qcc variant and target architecture. QEMU staging validates this report against the current source and binary files and records the report digest in its staging manifest; QEMU image creation/launch re-checks that binding. A changed source, rebuilt binary, wrong architecture, missing sidecar or incomplete report blocks staging or launch. The report is invalidated before each new suite, so a failed/partial run cannot inherit an older successful build attestation.
 
 The backend compiles the checked-in C source with the actual QNX `qcc` command. The shared protocol header is copied beside the source so the C programs use the same message layout and operation codes.
 
