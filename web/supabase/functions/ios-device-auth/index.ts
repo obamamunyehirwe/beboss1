@@ -1341,23 +1341,38 @@ async function sendIosSyncWakeup(
 ): Promise<void> {
   if (!apnsSettings().configured) return;
   const device = await authorizeIosDevice(req, url, publishableKey);
+  const now = Date.now();
+  const cutoff = now - 20 * 60 * 1000;
   let query = admin.from("ios_push_tokens")
-    .select("id,device_id,branch_id,apns_token,environment")
+    .select("id,device_id,branch_id,apns_token,environment,last_sync_wakeup_at")
     .eq("shop_id", device.shopId).eq("is_active", true)
-    .neq("device_id", device.deviceId).limit(100);
+    .neq("device_id", device.deviceId)
+    .lt("last_sync_wakeup_at", cutoff).limit(100);
   if (device.role !== "OWNER" && device.branchId) query = query.eq("branch_id", device.branchId);
   const { data, error } = await query;
   if (error) throw new Error("The iOS sync wake-up targets could not be loaded: " + error.message);
   const targets = (Array.isArray(data) ? data : []) as ApnsTarget[];
+  if (!targets.length) return;
   const providerToken = await getApnsProviderToken();
-  await Promise.all(targets.map(target => deliverApns(admin, target, {
-    category: "sync",
-    eventId: "sync-" + crypto.randomUUID(),
-    silent: true
-  }, providerToken).catch(error => {
-    console.warn("[BeBoss APNs sync wake-up]", error instanceof Error ? error.message : "delivery failed");
-    return { delivered: false, status: 0, reason: "delivery failed" };
-  })));
+  await Promise.all(targets.map(async target => {
+    // Atomically claim this device's 20-minute wake-up window so concurrent
+    // terminal uploads do not flood APNs with silent pushes.
+    const claim = await admin.from("ios_push_tokens")
+      .update({ last_sync_wakeup_at: now })
+      .eq("id", target.id)
+      .lt("last_sync_wakeup_at", cutoff)
+      .select("id")
+      .maybeSingle();
+    if (claim.error || !claim.data) return;
+    await deliverApns(admin, target, {
+      category: "sync",
+      eventId: "sync-" + crypto.randomUUID(),
+      silent: true
+    }, providerToken).catch(error => {
+      console.warn("[BeBoss APNs sync wake-up]", error instanceof Error ? error.message : "delivery failed");
+      return { delivered: false, status: 0, reason: "delivery failed" };
+    });
+  }));
 }
 
 Deno.serve(async (req: Request) => {
