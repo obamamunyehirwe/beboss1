@@ -8,7 +8,7 @@ import {
   rejectMasterAdminPayment, resetMasterShopTrial, revokeMasterAdminRole, revokeMasterUnlockCode,
   runMasterAdminCloudDiagnostics, saveMasterPaymentConfiguration, setMasterDeviceActive,
   setMasterShopStatus, signInMasterAdmin, signOutMasterAdmin, updateMasterShopLimits,
-  updateMasterShopUser, masterAdminCsv, masterAdminExecutivePdf
+  updateMasterShopUser, masterAdminCsv
 } from './services/master-admin';
 import { ADMIN_TEAM_ROLES, type AdminTeamRole } from './core/admin';
 import { masterAdminExecutivePdf } from './core/admin-report';
