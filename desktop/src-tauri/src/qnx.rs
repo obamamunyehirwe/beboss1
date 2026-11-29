@@ -1279,9 +1279,10 @@ fn validate_qnx_build_report(
         let name = entry.get("name").and_then(serde_json::Value::as_str);
         let source_file = entry.get("sourceFile").and_then(serde_json::Value::as_str);
         let binary_file = entry.get("binaryFile").and_then(serde_json::Value::as_str);
+        let expected_binary_file = format!("{expected_name}-{architecture}");
         if name != Some(expected_name)
             || source_file != Some(expected_source)
-            || binary_file != Some(format!("{expected_name}-{architecture}").as_str())
+            || binary_file != Some(expected_binary_file.as_str())
             || entry.get("targetArchitecture").and_then(serde_json::Value::as_str) != Some(architecture)
             || entry.get("compilerVariant").and_then(serde_json::Value::as_str) != Some(expected_variant)
             || entry.get("verified").and_then(serde_json::Value::as_bool) != Some(true)
@@ -2073,6 +2074,9 @@ mod tests {
         let edge = image.join("local/beboss-edge");
         fs::create_dir_all(&build).expect("build directory should be created");
         fs::create_dir_all(&edge).expect("staging directory should be created");
+        create_qnx_build_report_fixture(&build, "x86_64");
+        let (build_report_sha256, _) = validate_qnx_build_report(&build, "x86_64")
+            .expect("source-to-binary build report should validate");
         let names = [
             "beboss-qnx-edge-agent",
             "beboss-qnx-ipc-client",
@@ -2082,11 +2086,7 @@ mod tests {
         ];
         let mut artifacts = Vec::new();
         for name in names {
-            let source_name = format!("{name}-x86_64");
-            let source = build.join(&source_name);
-            fs::write(&source, format!("fixture-{name}")).expect("source fixture should be written");
-            let source_hash = sha256_file(&source).expect("source hash should be calculated");
-            write_sha256_sidecar(&source, &source_hash).expect("source sidecar should be written");
+            let source = build.join(format!("{name}-x86_64"));
             let artifact = stage_artifact(&build, &edge, name, "x86_64")
                 .expect("staging should create a verified hard link");
             assert_eq!(artifact["linkMode"], "same-filesystem-hard-link");
@@ -2097,6 +2097,7 @@ mod tests {
             "schemaVersion": 1,
             "stagingMode": "same-filesystem-hard-link",
             "targetArchitecture": "x86_64",
+            "buildReportSha256": build_report_sha256,
             "artifacts": artifacts
         });
         let manifest_text = serde_json::to_string_pretty(&manifest).expect("manifest should serialize");
