@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { showBeBossAlert } from './presentation';
 import { Camera, useCameraPermission } from 'react-native-vision-camera';
 import { CodeScanner } from 'react-native-vision-camera-barcode-scanner';
 import { BleManager, Device } from 'react-native-ble-plx';
@@ -34,7 +35,7 @@ export function BarcodeScannerModal({ visible, onClose, onDetected }: ScanProps)
               const value = codes?.[0]?.rawValue || codes?.[0]?.displayValue || codes?.[0]?.value;
               if (typeof value === 'string' && value.trim()) { onDetected(value.trim()); onClose(); }
             }}
-            onError={(error: any) => Alert.alert('Scanner error', error?.message || 'The barcode scanner could not start.')}
+            onError={(error: any) => showBeBossAlert('Scanner error', error?.message || 'The barcode scanner could not start.')}
           />
         )}
       </View>
@@ -76,7 +77,7 @@ export function useBluetoothPrinters(): {
     bleManager.startDeviceScan(null, { allowDuplicates: false }, (error, device) => {
       if (error) {
         setScanning(false);
-        Alert.alert('Bluetooth scan failed', error.message);
+        showBeBossAlert('Bluetooth scan failed', error.message);
         return;
       }
       if (device) {
