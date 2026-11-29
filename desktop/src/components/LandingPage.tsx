@@ -19,7 +19,7 @@ const COPY: Record<DesktopLanguage, Copy> = {
     accent: "into clear view.",
     subtitle: "A connected operations workspace for sales, inventory, customers, teams, branches and stock movement — with live cloud sync, executive visibility and protected offline work.",
     signIn: "Sign in to your shop", explore: "Explore the workspace",
-    trust: "Owner access protected by registered-phone verification",
+    trust: "Owner access protected by your registered username, phone and password",
     platform: "BE BOSS · RETAIL OPERATIONS",
     sectionEyebrow: "ONE CONNECTED WORKSPACE",
     sectionTitle: "The tools your operation actually uses.",
@@ -43,7 +43,7 @@ const COPY: Record<DesktopLanguage, Copy> = {
     accent: "mu buryo busobanutse.",
     subtitle: "Ahantu hamwe ho gucungira kugurisha, ububiko, abakiriya, abakozi, amashami no kwimura ibicuruzwa — hahujwe na internet kandi hakomeza gukora mu buryo burinzwe igihe internet yabuze.",
     signIn: "Injira mu iduka ryawe", explore: "Reba ibikoresho bihari",
-    trust: "Kwinjira k'umuyobozi birindwa no kugenzura telefone yanditse",
+    trust: "Kwinjira k'umuyobozi birindwa n'izina ry'ukoresha, telefone n'ijambo ry'ibanga byanditse",
     platform: "BE BOSS · IMICUNGIRE Y'UBUCURUZI",
     sectionEyebrow: "AHANTU HAMWE HO GUKORERA",
     sectionTitle: "Ibikoresho ubucuruzi bukenera.",
@@ -67,7 +67,7 @@ const COPY: Record<DesktopLanguage, Copy> = {
     accent: "clairement en vue.",
     subtitle: "Un espace de gestion connecté pour les ventes, les stocks, les clients, les équipes, les succursales et les transferts — avec synchronisation cloud, visibilité de direction et travail hors ligne protégé.",
     signIn: "Se connecter à votre boutique", explore: "Découvrir l'espace de travail",
-    trust: "Accès propriétaire protégé par vérification du téléphone enregistré",
+    trust: "Accès propriétaire protégé par le nom d’utilisateur, le téléphone et le mot de passe enregistrés",
     platform: "BE BOSS · GESTION COMMERCIALE",
     sectionEyebrow: "UN ESPACE DE TRAVAIL CONNECTÉ",
     sectionTitle: "Les outils utiles à vos opérations.",
@@ -91,7 +91,7 @@ const COPY: Record<DesktopLanguage, Copy> = {
     accent: "kwa uwazi zaidi.",
     subtitle: "Sehemu iliyounganishwa ya mauzo, bidhaa, wateja, timu, matawi na uhamishaji wa bidhaa — yenye usawazishaji wa wingu, ripoti za uongozi na kazi salama bila intaneti.",
     signIn: "Ingia kwenye duka lako", explore: "Chunguza sehemu ya kazi",
-    trust: "Ufikiaji wa mmiliki unalindwa kwa uthibitisho wa simu iliyosajiliwa",
+    trust: "Ufikiaji wa mmiliki unalindwa kwa jina la mtumiaji, simu na nenosiri vilivyosajiliwa",
     platform: "BE BOSS · UENDESHAJI WA BIASHARA",
     sectionEyebrow: "SEHEMU MOJA ILIYOUNGANISHWA",
     sectionTitle: "Zana za shughuli zako za kila siku.",
@@ -179,7 +179,7 @@ export function LandingPage({
               <span><Cloud size={14} />Owner-authorized cloud sync</span>
             </div>
           </div>
-          <div className="landing-float-card landing-float-card-a"><span><ShieldCheck size={15} /></span><div><strong>Protected workspace</strong><small>Verified owner access</small></div></div>
+          <div className="landing-float-card landing-float-card-a"><span><ShieldCheck size={15} /></span><div><strong>Protected workspace</strong><small>Registered owner credentials</small></div></div>
           <div className="landing-float-card landing-float-card-b"><span><Smartphone size={15} /></span><div><strong>Connected operations</strong><small>Mobile + desktop</small></div></div>
         </div>
       </section>
