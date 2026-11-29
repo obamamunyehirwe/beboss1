@@ -1400,6 +1400,45 @@ pub fn qnx_get_qemu_ip(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+
+fn archive_previous_qemu_evidence(directory: &Path) -> Result<(), String> {
+    let output_directory = directory.join("output");
+    if !output_directory.is_dir() {
+        return Err("Build the staged QEMU image before archiving guest evidence.".into());
+    }
+
+    let files = [
+        ("qemu.out", "guest-console", "out"),
+        ("beboss-qnx-acceptance-report.json", "acceptance-report", "json"),
+    ];
+    if !files.iter().any(|(name, _, _)| output_directory.join(name).is_file()) {
+        return Ok(());
+    }
+
+    let history_directory = output_directory.join("history");
+    fs::create_dir_all(&history_directory)
+        .map_err(|error| format!("Could not create QNX evidence history: {error}"))?;
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| format!("System clock is before UNIX epoch: {error}"))?
+        .as_millis();
+
+    for (file_name, label, extension) in files {
+        let source = output_directory.join(file_name);
+        if !source.is_file() {
+            continue;
+        }
+        let archive = history_directory.join(format!(
+            "{label}-{timestamp}-{}.{}",
+            Uuid::new_v4().simple(),
+            extension
+        ));
+        fs::rename(&source, &archive)
+            .map_err(|error| format!("Could not archive previous QNX evidence {}: {error}", source.display()))?;
+    }
+    Ok(())
+}
+
 pub fn qnx_run_qemu(
     app: tauri::AppHandle,
     install_root: Option<String>,
@@ -1415,13 +1454,18 @@ pub fn qnx_run_qemu(
         return Err("Build the staged QEMU image before launching it.".into());
     }
 
+    // Each QEMU launch gets a fresh guest log. Previous logs and acceptance
+    // reports are retained under output/history so stale PASS markers cannot
+    // be reused as evidence for the newly launched image.
+    archive_previous_qemu_evidence(&directory)?;
+
     let args = vec!["--run=-h".into()];
     let (stdout, stderr) = run_checked(&mkqnximage, &host, &target, &args, Some(&directory))?;
     let log_path = directory.join("output").join("qemu.out");
 
     Ok(QnxOperationResult {
         success: true,
-        message: "mkqnximage --run=-h returned successfully. Guest boot is not assumed; watch output/qemu.out for the READY and PASS smoke-test lines.".into(),
+        message: "mkqnximage --run=-h returned successfully with a fresh guest console log. Guest boot is not assumed; watch output/qemu.out for the benchmark, watchdog, POS and host-receipt acceptance lines.".into(),
         command: "mkqnximage --run=-h".into(),
         output_path: Some(log_path.display().to_string()),
         sha256: None,
@@ -1611,6 +1655,32 @@ mod tests {
         assert_eq!(checks.len(), 9);
         assert_eq!(benchmark["iterations"], 1000);
         assert!(validate_qnx_guest_log(&log.replace("WATCHDOG recovered=client-heartbeat", "WATCHDOG recovery absent")).is_err());
+    }
+
+
+    #[test]
+    fn qemu_launch_archives_previous_guest_log_and_acceptance_report() {
+        let root = env::temp_dir().join(format!("beboss-qnx-evidence-history-{}", Uuid::new_v4().simple()));
+        let output = root.join("output");
+        fs::create_dir_all(&output).expect("output directory should be created");
+        let old_log = output.join("qemu.out");
+        let old_report = output.join("beboss-qnx-acceptance-report.json");
+        fs::write(&old_log, "old guest PASS log").expect("old log should be written");
+        fs::write(&old_report, "{\\"validated\\":true}").expect("old report should be written");
+
+        archive_previous_qemu_evidence(&root).expect("previous evidence should be archived");
+
+        assert!(!old_log.exists());
+        assert!(!old_report.exists());
+        let history = output.join("history");
+        let entries = fs::read_dir(&history)
+            .expect("history directory should exist")
+            .map(|entry| entry.expect("history entry should be readable").path())
+            .collect::<Vec<_>>();
+        assert_eq!(entries.len(), 2);
+        assert!(entries.iter().any(|path| path.file_name().unwrap().to_string_lossy().starts_with("guest-console-")));
+        assert!(entries.iter().any(|path| path.file_name().unwrap().to_string_lossy().starts_with("acceptance-report-")));
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
