@@ -84,13 +84,15 @@ A detected executable is not treated as a verified compiler. A missing license, 
 
 ### 3. Build all five native QNX programs
 
-Select a verified target architecture and build each artifact:
+Select a verified target architecture and use **Build all five QNX programs** for a single sequential build, or run the individual actions when diagnosing one component:
 
 1. **Build edge agent**
-2. **Build IPC client**
+2. **Build IPC benchmark and watchdog client**
 3. **Build POS resource manager**
 4. **Build POS test client**
 5. **Build TCP POS bridge**
+
+The suite stops at the first qcc failure. After each successful compile it verifies the non-empty binary and its SHA-256 sidecar, then emits a machine-readable build manifest with architecture, qcc variant, output path, size and digest. A failed or partial suite is not reported as a successful five-artifact build.
 
 The backend compiles the checked-in C source with the actual QNX `qcc` command. The shared protocol header is copied beside the source so the C programs use the same message layout and operation codes.
 
@@ -108,7 +110,9 @@ qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -I qnx/edge-agent qnx/edge-agent/tcp_bridg
 
 Use `gcc_ntoaarch64le` and `-aarch64le` output suffixes for AArch64.
 
-### 4. Stage the binaries into the QEMU image
+#The one-click build action is a convenience around the same native qcc calls; it does not replace or simulate the licensed QNX toolchain. Individual build actions remain available for debugging a specific source file.
+
+## 4. Stage the binaries into the QEMU image
 
 Select **Link verified binaries (no copy)**.
 
