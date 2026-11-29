@@ -134,10 +134,10 @@ async function reserveInvite(email: string): Promise<
     });
   }
 
-  if (response.status === 409) return { cooldownSeconds: 30 };
+  if (response.status === 409) return { cooldownSeconds: 30, reason: "pending" };
   if (!response.ok) throw new Error("Could not reserve the first-admin invitation.");
   const changed = await response.json().catch(() => []);
-  if (!Array.isArray(changed) || changed.length !== 1) return { cooldownSeconds: 30 };
+  if (!Array.isArray(changed) || changed.length !== 1) return { cooldownSeconds: 30, reason: "pending" };
   return { reservation: { token, previousValue } };
 }
 
