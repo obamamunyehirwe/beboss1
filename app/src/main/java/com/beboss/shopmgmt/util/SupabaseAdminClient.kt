@@ -612,7 +612,7 @@ object SupabaseAdminClient {
 
     /**
      * Verifies the SMS OTP sent to the registered shop-owner phone through the
-     * real provider chain (Supabase Auth -> send-auth-sms hook -> Africa's Talking).
+     * native Supabase Auth OTP flow using the project's configured Phone SMS provider.
      * Used by the "Join Existing Shop" wizard so a new terminal only pairs after
      * the owner proves control of the registered phone.
      */
