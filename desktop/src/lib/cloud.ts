@@ -156,6 +156,11 @@ export type DesktopAction =
 export async function signInOwnerWithPassword(credentials: OwnerCredentials, password: string) {
   const normalized = normalizeDesktopOwnerCredentials(credentials.username, credentials.phone);
   const secret = normalizeDesktopOwnerPassword(password);
+
+  // An explicit sign-in must never reuse another shop owner's previous session,
+  // including when the new password is wrong.
+  await authClient.auth.signOut({ scope: "local" }).catch(() => undefined);
+
   const { data, error } = await authClient.auth.signInWithPassword({
     phone: normalized.phone,
     password: secret
@@ -168,7 +173,12 @@ export async function signInOwnerWithPassword(credentials: OwnerCredentials, pas
     throw new Error(error?.message || "Supabase Auth did not return an owner session.");
   }
 
-  const signedInPhone = data.user.phone ? normalizeOwnerPhoneE164(data.user.phone) : "";
+  let signedInPhone = "";
+  try {
+    signedInPhone = data.user.phone ? normalizeOwnerPhoneE164(data.user.phone) : "";
+  } catch {
+    // Treat a malformed/non-Rwanda Auth phone as an identity mismatch and sign out.
+  }
   if (!data.user.phone_confirmed_at || signedInPhone !== normalized.phone) {
     await authClient.auth.signOut({ scope: "local" }).catch(() => undefined);
     throw new Error("This owner account's registered phone is not confirmed. Contact BeBoss support to review the shop-owner account before signing in.");
