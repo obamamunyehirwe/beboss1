@@ -858,6 +858,10 @@ function NativeDesktopApp() {
       ? mergeSnapshots(cloudBase, queuedBase).snapshot as Snapshot
       : cloudBase ?? queuedBase ?? createEmptySnapshot();
     const merged = mergeSnapshots(base, remoteSnapshot).snapshot as Snapshot;
+    if (JSON.stringify(merged) === JSON.stringify(base)) {
+      setNotice("Your Android phone and BeBoss Cloud are already synchronized. No duplicate snapshot upload was needed.");
+      return;
+    }
     merged.metadata = {
       ...merged.metadata,
       schemaVersion: 3,
