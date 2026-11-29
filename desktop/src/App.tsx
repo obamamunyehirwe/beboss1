@@ -7,11 +7,10 @@ import {
   Package, RefreshCw, Search, Settings, ShieldCheck, ShoppingCart, Smartphone, Truck, UserRound,
   Users, Warehouse, Wallet, X, Zap, Languages, ShieldAlert
 } from "lucide-react";
-import { callDesktopApi, signOut, subscribeToShopChanges, OwnerAuthorizationError, DeviceFeeConfirmationRequired, type OwnerCredentials } from "./lib/cloud";
+import { callDesktopApi, ensureDesktopDeviceCredential, signOut, subscribeToShopChanges, OwnerAuthorizationError, DeviceFeeConfirmationRequired, type OwnerCredentials } from "./lib/cloud";
 import { BrowserRuntimeNotice } from "./components/BrowserRuntimeNotice";
 import { ensureSnapshot, errorText, isToday, n, rows, s } from "./lib/format";
 import { mergeSnapshots } from "./lib/snapshot-merge";
-import { ensureDesktopDeviceCredential } from "./lib/cloud";
 import { parseDesktopUpdateOffer, type DesktopUpdateOffer } from "./lib/desktop-update";
 import { resolveDesktopNavigationShortcut } from "./lib/desktop-keyboard-shortcuts";
 import { INSTALLATION_SETUP_SCHEMA_VERSION, isInstallationSetupCurrent, resolveDesktopTheme, type ResolvedDesktopTheme } from "./lib/desktop-preferences";
