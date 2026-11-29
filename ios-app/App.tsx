@@ -1058,7 +1058,7 @@ function AppRoot(): React.JSX.Element {
     try {
       await requestOwnerPhoneVerification(ownerOtpUsername, ownerOtpPhone);
       setOtpRequested(true);
-      setNotice('If the username and phone match an active BeBoss shop and the SMS limit allows, a code can be sent to that number.');
+      setNotice('If the username and phone match an registered BeBoss shop and the SMS limit allows, a code can be sent to that number.');
     } catch (caught: any) { setError(caught?.message || 'SMS verification could not be requested.'); }
     finally { setBusy(false); }
   };
