@@ -2031,6 +2031,7 @@ fn main() {
             qnx::qnx_get_qemu_ip,
             qnx::qnx_run_qemu,
             qnx::qnx_read_qemu_log,
+            qnx::qnx_validate_qemu_evidence,
             qnx::qnx_stop_qemu,
             qnx::qnx_get_escpos_route,
             qnx::qnx_set_escpos_route
