@@ -1,42 +1,77 @@
 # BeBoss production provider configuration
 
-Keep Edge Function credentials in Supabase Edge Function secrets. Configure phone OTP vendor credentials only in the protected Supabase Auth Phone provider settings. Never commit populated secrets or expose them through VITE_ variables, Android BuildConfig, or desktop renderer code.
+BeBoss keeps its application and identity data in Supabase, but external SMS delivery runs in a separate Cloudflare Worker. Africa's Talking credentials are **Cloudflare Worker secrets only**. Never store the Africa's Talking API key in Supabase, GitHub source, browser code, Android BuildConfig, or the desktop renderer.
 
-## Owner phone OTP through Supabase Auth
+## Owner phone OTP: Supabase Auth + external Africa's Talking API
 
-BeBoss uses Supabase Auth for OTP generation, rate limiting and verification. The desktop owner sign-in and Android "Join Existing Shop" flow both call Supabase Auth `signInWithOtp({ phone })` and verify with `verifyOtp({ phone, token, type: "sms" })`. The application does not generate local SMS codes and does not send SMS through a BeBoss-owned vendor adapter.
+The desktop owner sign-in, Android "Join Existing Shop" and web owner verification use Supabase Auth `signInWithOtp({ phone })` and `verifyOtp({ phone, token, type: "sms" })`. Supabase generates and verifies the OTP. The Send SMS Auth Hook hands the signed OTP event to an external Cloudflare Worker, which delivers the message using the Africa's Talking SMS API. This keeps the existing Supabase-authenticated session and owner-membership model intact; the Worker does not generate, store, or verify BeBoss OTP codes.
 
-Supabase Auth requires a supported SMS gateway for phone OTP delivery. In the Supabase Dashboard for project `ahlpvlhmpfiyeoercxol`:
+### Message path
 
-1. Open **Authentication → Providers → Phone** and enable phone authentication.
-2. Choose a supported SMS provider in the Supabase Phone provider settings (for example, Twilio, MessageBird, Vonage or TextLocal) and enter credentials issued by that provider. Supabase Auth owns OTP generation and verification; the configured gateway transports the SMS.
-3. Set the sender/origin and message template as required by the provider and your Rwanda route. Keep the provider credentials in Supabase Auth's protected configuration, never in the desktop renderer, Android app, GitHub source, or `VITE_*` variables.
-4. Open **Authentication → Hooks** and disable/delete the legacy **Send SMS** HTTP hook that targets `/functions/v1/send-auth-sms`. That endpoint has been retired and intentionally returns HTTP 410; it must not remain enabled.
-5. Test an OTP on an authorized shop-owner number after saving the provider. Check Supabase Auth logs and the SMS gateway delivery report to confirm both Auth acceptance and final handset delivery.
+1. BeBoss checks the supplied username and registered owner phone through the private server-side shop lookup, and applies the per-phone OTP request throttle.
+2. Supabase Auth generates the OTP and calls the configured HTTP Send SMS Hook.
+3. The dedicated `beboss-sms-gateway` Cloudflare Worker validates the Supabase Standard Webhooks signature and timestamp before reading the event.
+4. The Worker calls Africa's Talking over HTTPS. Its API key, username, environment and optional approved sender ID are encrypted Cloudflare Worker secrets.
+5. Supabase Auth remains responsible for verifying the code entered by the user.
 
-The app's `request-desktop-owner-otp` Edge Function validates the registered shop username/phone pair, enforces the per-phone request limit and asks Supabase Auth to send the OTP. The client then verifies the code with Supabase Auth. A successful function response means the request was accepted by Auth, not that the SMS has reached the handset. Configure the provider before enabling owner OTP in production.
+The Worker rejects unsigned, altered or expired webhook requests, validates the E.164 phone and OTP format, limits request-body size, never logs the OTP or phone number, and does not expose provider credentials. It returns success only when Africa's Talking accepts the SMS for processing.
 
-### Retire the legacy SMS hook and remove its Edge Function secrets
+### Deploy the external SMS Worker
 
-The repository includes `scripts/retire-africastalking-otp.ps1`. It uses the Supabase Management API to disable and detach only the legacy Send SMS Auth Hook, then delete only the five legacy Edge Function secret names used by the old adapter. It reads back the hosted Auth configuration and secret-name inventory before reporting success. It never prints or stores secret values and leaves unrelated BeBoss secrets untouched. It also disables Supabase anonymous Auth sign-ins (the BeBoss codebase has no anonymous sign-in flow) and independently attempts to enable leaked-password protection; that feature requires Supabase Pro or above, and a plan restriction is reported as a warning without blocking the SMS retirement.
+The repository contains:
 
-Create a scoped Supabase Personal Access Token for this project with:
-- Auth configuration read/write and project admin write permissions
-- Edge Function secrets read/write permissions
+- `services/sms-gateway/src/index.mjs` — the external SMS gateway.
+- `services/sms-gateway/wrangler.toml` — its dedicated Cloudflare Worker configuration.
+- `services/sms-gateway/test/index.test.mjs` — signature, replay, payload and provider-response tests.
+- `.github/workflows/deploy-sms-gateway.yml` — deploys this Worker independently from the BeBoss web Worker.
 
-Do not paste the token into ChatGPT, commit it, or store it in a file. Run these commands in PowerShell from the BeBoss repository root:
+The workflow requires the existing GitHub Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The Cloudflare token needs Workers Scripts Write permission. Deploy by pushing changes to `services/sms-gateway/**` on `main`, or run **Deploy BeBoss external SMS gateway** manually in GitHub Actions. After deployment, use the exact `workers.dev` address displayed by the deployment, with the path `/v1/send-sms`.
+
+### Generate a fresh Africa's Talking API key
+
+The Africa's Talking API key previously shared in chat must not be reused. Generate a fresh key in the Africa's Talking production application dashboard: **Settings → API Key → enter your account password → Generate**. Copy it once into a secure prompt only. Africa's Talking says a new key may take several minutes to become usable. Use the application username, not the application display name. Sandbox and production use different usernames and API keys.
+
+Rwanda SMS is supported by Africa's Talking. A sender ID or shortcode must be provisioned for the relevant route; only provide `AT_FROM` when the sender ID is approved for your Rwanda account. If you use a sandbox account, messages are delivered to the Africa's Talking simulator rather than a real handset.
+
+### Configure Cloudflare secrets and the Supabase hook
+
+The PowerShell setup script creates a fresh Standard Webhooks signing secret, stores the Africa's Talking and hook-verification secrets in Cloudflare, configures Supabase Auth to call the external Worker, verifies the hosted hook URL, then removes the old Africa's Talking Edge Function secrets from Supabase. The Africa's Talking API key is never sent to Supabase.
+
+Required access:
+- Supabase Personal Access Token with Auth configuration read/write, project admin write, and Edge Function secrets read/write permissions.
+- Cloudflare API token with Workers Scripts Write permission and the Cloudflare account ID.
+- A fresh Africa's Talking production API key and its application username.
+
+Run from the BeBoss repository root in PowerShell. Enter tokens and API keys through secure prompts; do not paste them into ChatGPT, commit them, or store them in a file:
 
 ```powershell
-$secureToken = Read-Host "Supabase Management API token" -AsSecureString
-$env:SUPABASE_ACCESS_TOKEN = [System.Net.NetworkCredential]::new("", $secureToken).Password
-.\scripts\retire-africastalking-otp.ps1 -DryRun
-.\scripts\retire-africastalking-otp.ps1
-Remove-Item Env:SUPABASE_ACCESS_TOKEN
+$sbToken = Read-Host "Supabase Management API token" -AsSecureString
+$env:SUPABASE_ACCESS_TOKEN = [System.Net.NetworkCredential]::new("", $sbToken).Password
+
+$cfToken = Read-Host "Cloudflare API token" -AsSecureString
+$env:CLOUDFLARE_API_TOKEN = [System.Net.NetworkCredential]::new("", $cfToken).Password
+$env:CLOUDFLARE_ACCOUNT_ID = Read-Host "Cloudflare account ID"
+
+$atKey = Read-Host "New Africa's Talking production API key" -AsSecureString
+$env:AT_API_KEY = [System.Net.NetworkCredential]::new("", $atKey).Password
+$env:AT_USERNAME = Read-Host "Africa's Talking application username"
+$env:AT_ENV = "production"
+$env:AT_FROM = Read-Host "Approved Rwanda sender ID (leave blank if not applicable)"
+
+$workerUrl = "https://YOUR-DEPLOYED-WORKER.workers.dev/v1/send-sms"
+.scriptsconfigure-africastalking-cloudflare-sms.ps1 -WorkerUrl $workerUrl -DryRun
+.scriptsconfigure-africastalking-cloudflare-sms.ps1 -WorkerUrl $workerUrl
+
+Remove-Item Env:SUPABASE_ACCESS_TOKEN, Env:CLOUDFLARE_API_TOKEN, Env:CLOUDFLARE_ACCOUNT_ID, Env:AT_API_KEY, Env:AT_USERNAME, Env:AT_ENV, Env:AT_FROM -ErrorAction SilentlyContinue
 ```
 
-The dry run lists the exact secret names that would be deleted and changes nothing. The execution disables `hook_send_sms_enabled`, clears the hook URI and signing secret, deletes only `AFRICASTALKING_ENV`, `AFRICASTALKING_USERNAME`, `AFRICASTALKING_API_KEY`, `AFRICASTALKING_FROM`, and `SEND_SMS_HOOK_SECRET`, then verifies both changes. It then disables anonymous Auth sign-ins and reads the setting back. Leaked-password protection is enabled and verified when the project plan supports it. The secret deletion is permanent; do not run it if you still use those values for another integration.
+Replace the sample Worker URL with the exact deployed address. The script does not print secret values. It creates the same random hook-signing secret in Supabase Auth and Cloudflare so that the Worker can authenticate requests from Supabase. That signing secret is separate from the Africa's Talking API key.
 
-The script does not configure an SMS vendor account. A real SMS provider must be configured separately under Supabase Dashboard → Authentication → Providers → Phone. The provider and Phone sign-in status are displayed by the script so a missing gateway is not mistaken for successful SMS readiness.
+The compatibility command `scripts/retire-africastalking-otp.ps1` now delegates to the external-gateway setup. It no longer disables the Send SMS hook. Once the script confirms the hook is routed to the Worker, the five old Edge Function secrets (`AFRICASTALKING_ENV`, `AFRICASTALKING_USERNAME`, `AFRICASTALKING_API_KEY`, `AFRICASTALKING_FROM`, and `SEND_SMS_HOOK_SECRET`) are removed from Supabase.
+
+### Delivery verification
+
+A successful Supabase Auth request means Auth accepted the hook response. An Africa's Talking API status of **100 (Processed)**, **101 (Sent)** or **102 (Queued)** means the provider accepted or queued the message; it does not prove that the handset received it. Complete a real OTP test on an authorized Rwanda shop-owner number and check the Africa's Talking delivery report for the final **Success/Delivered** result. Resolve sender-ID approvals, account balance and Rwanda operator routing before production use.
 
 ## MTN MoMo Collection (direct Rwanda wallet prompt)
 
