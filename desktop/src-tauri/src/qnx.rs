@@ -1745,6 +1745,8 @@ fn archive_previous_qemu_evidence(directory: &Path) -> Result<(), String> {
     let files = [
         ("qemu.out", "guest-console", "out"),
         ("beboss-qnx-acceptance-report.json", "acceptance-report", "json"),
+        ("host-receipt-ack.json", "host-receipt-ack", "json"),
+        ("host-receipt-ack.json.sha256", "host-receipt-ack-sha256", "sha256"),
     ];
     if !files.iter().any(|(name, _, _)| output_directory.join(name).is_file()) {
         return Ok(());
@@ -1940,12 +1942,69 @@ fn build_evidence_tar_gz(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, Strin
         .map_err(|error| format!("Could not finish the QNX evidence archive: {error}"))
 }
 
+fn validate_host_receipt_evidence(
+    record: &serde_json::Value,
+    architecture: &str,
+    guest_log: &str,
+) -> Result<(), String> {
+    let expected_hex = QNX_TEST_RECEIPT_BYTES.iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let expected_sha256 = sha256_hex(QNX_TEST_RECEIPT_BYTES);
+    let expected_agent_checksum = fnv1a32_hex(QNX_TEST_RECEIPT_BYTES);
+
+    if record.get("schemaVersion").and_then(serde_json::Value::as_u64) != Some(1)
+        || record.get("verified").and_then(serde_json::Value::as_bool) != Some(true)
+        || record.get("targetArchitecture").and_then(serde_json::Value::as_str) != Some(architecture)
+        || record.get("payloadBytes").and_then(serde_json::Value::as_u64)
+            != Some(QNX_TEST_RECEIPT_BYTES.len() as u64)
+        || record.get("payloadHex").and_then(serde_json::Value::as_str)
+            != Some(expected_hex.as_str())
+        || record.get("payloadSha256").and_then(serde_json::Value::as_str)
+            != Some(expected_sha256.as_str())
+        || record.get("agentChecksum").and_then(serde_json::Value::as_str)
+            != Some(expected_agent_checksum.as_str())
+    {
+        return Err("The host receipt verification record does not match the expected diagnostic ESC/POS payload.".into());
+    }
+
+    let sequence = record.get("sequence").and_then(serde_json::Value::as_u64)
+        .filter(|value| *value > 0)
+        .ok_or("The host receipt verification record has no valid Neutrino sequence.")?;
+    let expected_marker = format!(
+        "TCP_RECEIPT_ACCEPTED sequence={sequence} bytes={}",
+        QNX_TEST_RECEIPT_BYTES.len()
+    );
+    if record.get("guestMarker").and_then(serde_json::Value::as_str)
+        != Some(expected_marker.as_str())
+        || !guest_log.contains(&expected_marker)
+    {
+        return Err("The host receipt record is not tied to the matching guest TCP_RECEIPT_ACCEPTED log marker.".into());
+    }
+
+    let acknowledgement = record.get("acknowledgement")
+        .ok_or("The host receipt record is missing its Neutrino acknowledgement.")?;
+    let acknowledgement_text = serde_json::to_string(acknowledgement)
+        .map_err(|error| format!("Could not serialize the stored Neutrino acknowledgement: {error}"))?;
+    validate_escpos_acknowledgement(&acknowledgement_text, QNX_TEST_RECEIPT_BYTES)?;
+
+    if acknowledgement.get("sequence").and_then(serde_json::Value::as_u64) != Some(sequence) {
+        return Err("The stored Neutrino acknowledgement sequence does not match its host receipt record.".into());
+    }
+    let target = record.get("target").and_then(serde_json::Value::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .ok_or("The host receipt record has no QNX target address.")?;
+    let _ = target;
+    Ok(())
+}
+
 fn validate_qnx_evidence_binding(
     report: &serde_json::Value,
     architecture: &str,
     guest_log_sha256: &str,
     build_report_sha256: &str,
     staging_manifest_sha256: &str,
+    host_receipt_evidence_sha256: &str,
 ) -> Result<(), String> {
     if report.get("validated").and_then(serde_json::Value::as_bool) != Some(true)
         || report.get("targetArchitecture").and_then(serde_json::Value::as_str) != Some(architecture)
@@ -1968,6 +2027,11 @@ fn validate_qnx_evidence_binding(
     {
         return Err("The QNX staged binaries changed after guest validation. Rebuild, reboot and validate before exporting.".into());
     }
+    if report.get("hostReceiptEvidenceSha256").and_then(serde_json::Value::as_str)
+        != Some(host_receipt_evidence_sha256)
+    {
+        return Err("The desktop-verified QNX receipt record changed after acceptance validation. Send the diagnostic receipt again and revalidate.".into());
+    }
     Ok(())
 }
 
@@ -1987,6 +2051,14 @@ pub fn qnx_validate_qemu_evidence(
     let (build_report_sha256, _) = validate_qnx_build_report(&build_directory, &architecture)?;
     let (staging_manifest_sha256, _) =
         validate_qemu_stage(&directory, &build_directory, &architecture)?;
+    let receipt_path = directory.join("output").join("host-receipt-ack.json");
+    let (host_receipt_evidence_sha256, _) = verify_sha256_sidecar(&receipt_path)
+        .map_err(|error| format!("Send the checksum-verified TEST ONLY receipt from the BeBoss desktop before acceptance: {error}"))?;
+    let receipt_bytes = fs::read(&receipt_path)
+        .map_err(|error| format!("Could not read the host-verified QNX receipt record: {error}"))?;
+    let receipt_record: serde_json::Value = serde_json::from_slice(&receipt_bytes)
+        .map_err(|error| format!("The host-verified QNX receipt record is invalid JSON: {error}"))?;
+    validate_host_receipt_evidence(&receipt_record, &architecture, &log)?;
     let verified_at_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|error| format!("System clock is before UNIX epoch: {error}"))?
@@ -2006,6 +2078,7 @@ pub fn qnx_validate_qemu_evidence(
         },
         "buildReportSha256": build_report_sha256,
         "stagingManifestSha256": staging_manifest_sha256,
+        "hostReceiptEvidenceSha256": host_receipt_evidence_sha256,
         "checks": checks,
         "benchmark": benchmark,
         "interpretation": {
@@ -2068,12 +2141,22 @@ pub fn qnx_export_evidence_bundle(
     let (build_report_sha256, _) = validate_qnx_build_report(&build_directory, &architecture)?;
     let (stage_manifest_sha256, _stage_manifest_text) =
         validate_qemu_stage(&qemu_directory, &build_directory, &architecture)?;
+    let receipt_path = output_directory.join("host-receipt-ack.json");
+    let (host_receipt_evidence_sha256, _) = verify_sha256_sidecar(&receipt_path)
+        .map_err(|error| format!("The host-verified receipt record is missing or changed: {error}"))?;
+    let receipt_bytes = fs::read(&receipt_path)
+        .map_err(|error| format!("Could not read the host-verified QNX receipt record: {error}"))?;
+    let receipt_record: serde_json::Value = serde_json::from_slice(&receipt_bytes)
+        .map_err(|error| format!("The host-verified QNX receipt record is invalid JSON: {error}"))?;
+    let guest_log_text = String::from_utf8_lossy(&guest_log);
+    validate_host_receipt_evidence(&receipt_record, &architecture, &guest_log_text)?;
     validate_qnx_evidence_binding(
         &acceptance,
         &architecture,
         &guest_log_sha256,
         &build_report_sha256,
         &stage_manifest_sha256,
+        &host_receipt_evidence_sha256,
     )?;
 
     let stage_directory = qemu_directory.join("local").join("beboss-edge");
@@ -2082,6 +2165,8 @@ pub fn qnx_export_evidence_bundle(
 
     add_evidence_file(&mut entries, "runtime/qemu.out", &guest_log_path)?;
     add_evidence_file(&mut entries, "runtime/acceptance-report.json", &acceptance_path)?;
+    add_evidence_file(&mut entries, "runtime/host-receipt-ack.json", &receipt_path)?;
+    add_evidence_file(&mut entries, "runtime/host-receipt-ack.json.sha256", &receipt_path.with_file_name("host-receipt-ack.json.sha256"))?;
     add_evidence_file(&mut entries, "build/build-report.json", &build_directory.join("beboss-qnx-build-report.json"))?;
     add_evidence_file(&mut entries, "build/build-report.json.sha256", &build_directory.join("beboss-qnx-build-report.json.sha256"))?;
     add_evidence_file(&mut entries, "build/qnx-edge-agent", &build_directory.join(format!("beboss-qnx-edge-agent-{architecture}")))?;
@@ -2122,6 +2207,7 @@ pub fn qnx_export_evidence_bundle(
         "guestConsoleSha256": guest_log_sha256,
         "buildReportSha256": build_report_sha256,
         "stagingManifestSha256": stage_manifest_sha256,
+        "hostReceiptEvidenceSha256": host_receipt_evidence_sha256,
         "files": file_index,
         "limits": [
             "QEMU measurements are not target-hardware timing guarantees.",
@@ -2385,19 +2471,63 @@ mod tests {
     }
 
     #[test]
+    fn host_receipt_evidence_requires_matching_guest_marker_and_neutrino_checksum() {
+        let sequence = 1001u64;
+        let marker = format!("TCP_RECEIPT_ACCEPTED sequence={sequence} bytes={}", QNX_TEST_RECEIPT_BYTES.len());
+        let payload_hex = QNX_TEST_RECEIPT_BYTES.iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        let payload_sha = sha256_hex(QNX_TEST_RECEIPT_BYTES);
+        let agent_checksum = fnv1a32_hex(QNX_TEST_RECEIPT_BYTES);
+        let record = serde_json::json!({
+            "schemaVersion": 1,
+            "verified": true,
+            "targetArchitecture": "x86_64",
+            "target": "10.0.2.15:8799",
+            "guestMarker": marker,
+            "sequence": sequence,
+            "payloadBytes": QNX_TEST_RECEIPT_BYTES.len(),
+            "payloadHex": payload_hex,
+            "payloadSha256": payload_sha,
+            "agentChecksum": agent_checksum,
+            "acknowledgement": {
+                "accepted": true,
+                "sequence": sequence,
+                "agentReply": {
+                    "accepted": true,
+                    "kind": "escpos",
+                    "bytes": QNX_TEST_RECEIPT_BYTES.len(),
+                    "fnv1a32": agent_checksum
+                }
+            },
+            "verifiedAtUnixMilliseconds": 1
+        });
+        let log = format!("READY service=beboss/edge_agent\n{marker}\n");
+        assert!(validate_host_receipt_evidence(&record, "x86_64", &log).is_ok());
+        assert!(validate_host_receipt_evidence(&record, "aarch64le", &log).is_err());
+        assert!(validate_host_receipt_evidence(&record, "x86_64", "marker missing").is_err());
+
+        let mut tampered = record.clone();
+        tampered["agentChecksum"] = serde_json::Value::String("00000000".into());
+        assert!(validate_host_receipt_evidence(&tampered, "x86_64", &log).is_err());
+    }
+
+    #[test]
     fn qnx_acceptance_report_is_bound_to_current_log_build_and_staging_manifest() {
         let report = serde_json::json!({
             "validated": true,
             "targetArchitecture": "x86_64",
             "guestConsole": { "sha256": "log-hash" },
             "buildReportSha256": "build-hash",
-            "stagingManifestSha256": "stage-hash"
+            "stagingManifestSha256": "stage-hash",
+            "hostReceiptEvidenceSha256": "receipt-hash"
         });
-        assert!(validate_qnx_evidence_binding(&report, "x86_64", "log-hash", "build-hash", "stage-hash").is_ok());
-        assert!(validate_qnx_evidence_binding(&report, "x86_64", "changed-log", "build-hash", "stage-hash").is_err());
-        assert!(validate_qnx_evidence_binding(&report, "x86_64", "log-hash", "changed-build", "stage-hash").is_err());
-        assert!(validate_qnx_evidence_binding(&report, "x86_64", "log-hash", "build-hash", "changed-stage").is_err());
-        assert!(validate_qnx_evidence_binding(&report, "aarch64le", "log-hash", "build-hash", "stage-hash").is_err());
+        assert!(validate_qnx_evidence_binding(&report, "x86_64", "log-hash", "build-hash", "stage-hash", "receipt-hash").is_ok());
+        assert!(validate_qnx_evidence_binding(&report, "x86_64", "changed-log", "build-hash", "stage-hash", "receipt-hash").is_err());
+        assert!(validate_qnx_evidence_binding(&report, "x86_64", "log-hash", "changed-build", "stage-hash", "receipt-hash").is_err());
+        assert!(validate_qnx_evidence_binding(&report, "x86_64", "log-hash", "build-hash", "changed-stage", "receipt-hash").is_err());
+        assert!(validate_qnx_evidence_binding(&report, "x86_64", "log-hash", "build-hash", "stage-hash", "changed-receipt").is_err());
+        assert!(validate_qnx_evidence_binding(&report, "aarch64le", "log-hash", "build-hash", "stage-hash", "receipt-hash").is_err());
     }
 
     #[test]
