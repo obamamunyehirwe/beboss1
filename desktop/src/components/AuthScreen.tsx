@@ -20,7 +20,7 @@ const AUTH_COPY: Record<AuthLang, {
   showcaseTitle: string; showcaseFoot: string[];
   pillEncrypted: string; pillSync: string; pillPlatforms: string; foot: string;
   formEyebrow: string; formTitle: string; formSubtitle: string;
-  usernameLabel: string; phoneLabel: string; passwordLabel: string;
+  usernameLabel: string; phoneLabel: string; passwordLabel: string; newPasswordLabel: string;
   confirmPasswordLabel: string; codeLabel: string;
   usernamePlaceholder: string; phonePlaceholder: string; passwordPlaceholder: string;
   confirmPasswordPlaceholder: string; codePlaceholder: string;
@@ -40,7 +40,7 @@ const AUTH_COPY: Record<AuthLang, {
     formEyebrow: "OWNER SIGN IN", formTitle: "Welcome to BeBoss",
     formSubtitle: "Sign in with the username, registered shop phone and owner password. Your cloud records are loaded after the server confirms your shop access.",
     usernameLabel: "Shop owner username", phoneLabel: "Registered mobile number",
-    passwordLabel: "Shop owner password", confirmPasswordLabel: "Confirm new password",
+    passwordLabel: "Shop owner password", newPasswordLabel: "New desktop password", confirmPasswordLabel: "Confirm new password",
     codeLabel: "One-time SMS code",
     usernamePlaceholder: "your-shop-username", phonePlaceholder: "+250 7XX XXX XXX",
     passwordPlaceholder: "Enter your shop owner password",
@@ -72,7 +72,7 @@ const AUTH_COPY: Record<AuthLang, {
     formEyebrow: "KWINJIRA KW'UMUKURU", formTitle: "Murakaza neza kuri BeBoss",
     formSubtitle: "Injira ukoresheje izina ry'ukoresha, telefone yanditse ku iduka n'ijambo ry'ibanga ry'umukuru. Amakuru yo kuri cloud afungurwa nyuma yo kwemezwa n'uburyo bw'umutekano.",
     usernameLabel: "Izina ry'umukuru w'iduka", phoneLabel: "Numero ya telefone yanditse",
-    passwordLabel: "Ijambo ry'ibanga ry'umukuru", confirmPasswordLabel: "Ongera ijambo ry'ibanga",
+    passwordLabel: "Ijambo ry'ibanga ry'umukuru", newPasswordLabel: "Ijambo rishya ry'ibanga rya mudasobwa", confirmPasswordLabel: "Ongera ijambo ry'ibanga",
     codeLabel: "Kode imwe yo kuri SMS",
     usernamePlaceholder: "izina-ry-iduka", phonePlaceholder: "+250 7XX XXX XXX",
     passwordPlaceholder: "Andika ijambo ry'ibanga ry'iduka",
@@ -103,7 +103,7 @@ const AUTH_COPY: Record<AuthLang, {
     formEyebrow: "CONNEXION PROPRIÉTAIRE", formTitle: "Bienvenue sur BeBoss",
     formSubtitle: "Connectez-vous avec le nom d'utilisateur, le téléphone enregistré de la boutique et le mot de passe du propriétaire. Les données cloud sont chargées après validation de vos droits.",
     usernameLabel: "Nom d'utilisateur du propriétaire", phoneLabel: "Numéro mobile enregistré",
-    passwordLabel: "Mot de passe du propriétaire", confirmPasswordLabel: "Confirmer le nouveau mot de passe",
+    passwordLabel: "Mot de passe du propriétaire", newPasswordLabel: "Nouveau mot de passe du bureau", confirmPasswordLabel: "Confirmer le nouveau mot de passe",
     codeLabel: "Code SMS à usage unique",
     usernamePlaceholder: "nom-de-votre-boutique", phonePlaceholder: "+250 7XX XXX XXX",
     passwordPlaceholder: "Saisissez le mot de passe du propriétaire",
@@ -134,7 +134,7 @@ const AUTH_COPY: Record<AuthLang, {
     formEyebrow: "INGIA KAMA MMILIKI", formTitle: "Karibu BeBoss",
     formSubtitle: "Ingia kwa kutumia jina la mtumiaji, namba ya simu ya duka iliyosajiliwa na nenosiri la mmiliki. Data ya wingu itapakiwa baada ya seva kuthibitisha ruhusa zako.",
     usernameLabel: "Jina la mtumiaji wa mmiliki", phoneLabel: "Namba ya simu iliyosajiliwa",
-    passwordLabel: "Nenosiri la mmiliki", confirmPasswordLabel: "Thibitisha nenosiri jipya",
+    passwordLabel: "Nenosiri la mmiliki", newPasswordLabel: "Nenosiri jipya la kompyuta", confirmPasswordLabel: "Thibitisha nenosiri jipya",
     codeLabel: "Namba ya SMS ya mara moja",
     usernamePlaceholder: "jina-la-duka", phonePlaceholder: "+250 7XX XXX XXX",
     passwordPlaceholder: "Weka nenosiri la mmiliki wa duka",
@@ -263,7 +263,7 @@ export function AuthScreen({
       if (password.trim() !== confirmPassword.trim()) {
         throw new Error("The password confirmation does not match.");
       }
-      await setOwnerPassword(password);
+      await setOwnerPassword(password, owner.phone);
       await finishAuthentication(owner);
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
@@ -351,11 +351,11 @@ export function AuthScreen({
             <input value={username} onChange={(e) => setUsername(e.target.value)} minLength={2} maxLength={80} autoComplete="username" required disabled={mode === "verify" || mode === "set-password"} placeholder={t.usernamePlaceholder} />
           </label>
           <label>{t.phoneLabel}
-            <input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" autoComplete="tel" required disabled={mode === "verify"} placeholder={t.phonePlaceholder} />
+            <input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" autoComplete="tel" required disabled={mode === "verify" || mode === "set-password"} placeholder={t.phonePlaceholder} />
           </label>
 
-          {(mode === "login" || mode === "set-password") && <label>{t.passwordLabel}
-            <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" autoComplete="current-password" minLength={6} maxLength={128} required placeholder={t.passwordPlaceholder} />
+          {(mode === "login" || mode === "set-password") && <label>{mode === "set-password" ? t.newPasswordLabel : t.passwordLabel}
+            <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={6} maxLength={128} required placeholder={t.passwordPlaceholder} />
           </label>}
 
           {mode === "verify" && <label>{t.codeLabel}
