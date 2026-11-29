@@ -167,7 +167,7 @@ jobs:
         run: |
           set -euo pipefail
           export GNUPGHOME="$RUNNER_TEMP/beboss-linux-release-gnupg"
-          mkdir -m 700 -p "$GNUPGHOME"
+          install -d -m 700 "$GNUPGHOME"
           key_file="$RUNNER_TEMP/beboss-linux-release-signing.asc"
           printf '%s' "$LINUX_RELEASE_GPG_PRIVATE_KEY_BASE64" | base64 --decode > "$key_file"
           gpg --batch --import "$key_file"
