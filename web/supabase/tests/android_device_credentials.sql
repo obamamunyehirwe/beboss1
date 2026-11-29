@@ -335,9 +335,12 @@ where shop_id = '__beboss_device_test_shop_a__'
 do $function$
 declare
   v_rotated boolean;
+  v_test_suffix text := txid_current()::text || clock_timestamp()::text;
   v_old_refresh_hash text := encode(extensions.digest(convert_to(repeat('b', 64), 'UTF8'), 'sha256'), 'hex');
-  v_new_access_hash text := encode(extensions.digest(convert_to(repeat('c', 64), 'UTF8'), 'sha256'), 'hex');
-  v_new_refresh_hash text := encode(extensions.digest(convert_to(repeat('d', 64), 'UTF8'), 'sha256'), 'hex');
+  v_new_access_hash text := encode(extensions.digest(convert_to('rotation-access-' || v_test_suffix, 'UTF8'), 'sha256'), 'hex');
+  v_new_refresh_hash text := encode(extensions.digest(convert_to('rotation-refresh-' || v_test_suffix, 'UTF8'), 'sha256'), 'hex');
+  v_replay_access_hash text := encode(extensions.digest(convert_to('rotation-replay-access-' || v_test_suffix, 'UTF8'), 'sha256'), 'hex');
+  v_replay_refresh_hash text := encode(extensions.digest(convert_to('rotation-replay-refresh-' || v_test_suffix, 'UTF8'), 'sha256'), 'hex');
 begin
   v_rotated := public.rotate_android_device_credential(
     '__beboss_device_test_shop_a__',
@@ -366,8 +369,8 @@ begin
     '__beboss_device_test_shop_a__',
     'DEV-TEST-ANDROID-001',
     v_old_refresh_hash,
-    encode(extensions.digest(convert_to(repeat('e', 64), 'UTF8'), 'sha256'), 'hex'),
-    encode(extensions.digest(convert_to(repeat('f', 64), 'UTF8'), 'sha256'), 'hex'),
+    v_replay_access_hash,
+    v_replay_refresh_hash,
     public.now_ms() + 3600000,
     public.now_ms() + 86400000
   );
