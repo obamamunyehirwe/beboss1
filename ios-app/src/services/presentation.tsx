@@ -1,6 +1,6 @@
 import React, { type ReactNode } from 'react';
 import {
-  Text as NativeText, TextInput as NativeTextInput, View as NativeView, Pressable as NativePressable, ScrollView as NativeScrollView, StyleSheet,
+  Alert, Text as NativeText, TextInput as NativeTextInput, View as NativeView, Pressable as NativePressable, ScrollView as NativeScrollView, StyleSheet,
   type TextProps, type TextInputProps, type ViewProps, type PressableProps, type ScrollViewProps, type StyleProp, type TextStyle, type ViewStyle
 } from 'react-native';
 import { translateBeBoss, type BeBossLanguage, type BeBossTheme } from './localization';
@@ -16,6 +16,24 @@ export function setBeBossPresentation(nextLanguage: BeBossLanguage, nextTheme: B
 }
 export function isBeBossDarkTheme(): boolean {
   return theme === 'DARK' || (theme === 'SYSTEM' && systemScheme === 'dark');
+}
+
+export function translateBeBossCurrent(value: string): string {
+  return translateBeBoss(value, language);
+}
+
+export function showBeBossAlert(...args: Parameters<typeof Alert.alert>): void {
+  const [title, message, buttons, options] = args;
+  const localizedButtons = buttons?.map(button => ({
+    ...button,
+    text: button.text ? translateBeBoss(button.text, language) : button.text
+  }));
+  Alert.alert(
+    translateBeBoss(title, language),
+    message ? translateBeBoss(message, language) : message,
+    localizedButtons,
+    options
+  );
 }
 function translateNode(node: ReactNode): ReactNode {
   if (typeof node === 'string') return translateBeBoss(node, language);
