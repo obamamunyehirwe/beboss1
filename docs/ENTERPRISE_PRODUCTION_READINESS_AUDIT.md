@@ -89,7 +89,7 @@ Existing controls observed:
 
 Required completion before production sign-off:
 
-1. Convert sensitive Android and desktop release actions (publish, set-current, visibility changes and deletion) to atomic database RPCs/transactions that write the audit event with the state change. Do not simply throw from an audit call after a mutation has already committed.
+1. Atomic release metadata auditing is implemented in migration `20261129080000_atomic_admin_release_audit.sql`: row-level triggers add audit entries in the same PostgreSQL transaction as Android/desktop release inserts, material updates, set-current changes, visibility updates and deletions. Master-admin-only delete RPCs write the audit record before returning the private storage path. A SQL regression test covers insert/update/delete events and ignores download-counter-only updates. The migration still must be applied to the production Supabase project and verified there.
 2. Add audit repair/reconciliation for release rows whose storage file exists without metadata, or whose metadata exists without the file.
 3. Run the full RBAC matrix against the live production-equivalent Supabase project using master admin, delegated admin, support, shop owner, staff, ordinary authenticated and anonymous identities. Verify allowed and denied reads and writes.
 4. Verify every production migration is applied in order and run tenant-isolation tests against the intended release schema before rollout.

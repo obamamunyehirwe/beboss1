@@ -1188,7 +1188,6 @@ export const publishRelease = createServerFn({ method: "POST" })
         throw new Error(currentError.message);
       }
     }
-    await audit(ctx, admin.email, "PUBLISH_RELEASE", data.version_name, `${data.file_name} (${data.size_bytes} bytes)${data.make_current ? " — now current" : ""}`);
     return { id: row.id as string };
   });
 
@@ -1197,16 +1196,12 @@ export const setCurrentRelease = createServerFn({ method: "POST" })
   .validator((d: { id: string; public_download_url: string }) => z.object({ id: z.string().uuid(), public_download_url: z.string().url().max(500) }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requirePermission(ctx, "releases.manage");
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: rel, error: readError } = await supabaseAdmin.from("app_releases").select("version_name").eq("id", data.id).maybeSingle();
-    if (readError || !rel) throw new Error(readError?.message ?? "Release not found.");
+    await requirePermission(ctx, "releases.manage");
     const { error } = await ctx.supabase.rpc("admin_set_current_app_release", {
       p_release_id: data.id,
       p_download_url: data.public_download_url,
     });
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, "SET_CURRENT_RELEASE", rel.version_name, "Marked as current download");
     return { ok: true };
   });
 
@@ -1215,15 +1210,18 @@ export const deleteRelease = createServerFn({ method: "POST" })
   .validator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: rel } = await supabaseAdmin.from("app_releases").select("*").eq("id", data.id).maybeSingle();
-    if (!rel) throw new Error("Release not found.");
-    if (rel.is_current) throw new Error("Make another release current before deleting this one.");
-    await supabaseAdmin.storage.from("releases").remove([rel.file_path]);
-    const { error } = await supabaseAdmin.from("app_releases").delete().eq("id", data.id);
+    await requireAdmin(ctx);
+    const { data: filePath, error } = await ctx.supabase.rpc("admin_delete_app_release", {
+      p_release_id: data.id,
+    });
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, "DELETE_RELEASE", rel.version_name, rel.file_name);
+    if (!filePath) throw new Error("The Android release was deleted, but no storage path was returned for cleanup.");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error: storageError } = await supabaseAdmin.storage.from("releases").remove([filePath]);
+    if (storageError) {
+      console.error("[BeBoss release cleanup] Android metadata and audit were committed; storage cleanup needs retry.", storageError);
+      throw new Error("Android release metadata and its audit event were deleted, but the private APK file still needs storage cleanup.");
+    }
     return { ok: true };
   });
 
@@ -1255,7 +1253,7 @@ export const updateRelease = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requirePermission(ctx, "releases.manage");
+    await requirePermission(ctx, "releases.manage");
     const { error } = await ctx.supabase.rpc("admin_update_app_release", {
       p_release_id: data.id,
       p_version_name: data.version_name,
@@ -1264,10 +1262,6 @@ export const updateRelease = createServerFn({ method: "POST" })
       p_release_notes: data.release_notes,
     });
     if (error) throw new Error(error.message);
-    // Auditing is best-effort: a logging outage must never turn a successful
-    // release update into a reported failure.
-    await audit(ctx, admin.email, "UPDATE_APP_RELEASE", data.id, `v${data.version_name} (code ${data.version_code})`)
-      .catch(() => console.warn("[BeBoss audit] Release metadata changed, but the audit event could not be recorded."));
     return { ok: true };
   });
 
@@ -1276,18 +1270,11 @@ export const setArchivedReleaseVisibility = createServerFn({ method: "POST" })
   .validator((d: { isPublic: boolean }) => z.object({ isPublic: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requirePermission(ctx, "releases.manage");
+    await requirePermission(ctx, "releases.manage");
     const { data: updatedCount, error } = await ctx.supabase.rpc("admin_set_archived_release_visibility", {
       p_is_public: data.isPublic,
     });
     if (error) throw new Error(error.message);
-    await audit(
-      ctx,
-      admin.email,
-      data.isPublic ? "SHOW_ALL_ARCHIVED_RELEASES" : "HIDE_ALL_ARCHIVED_RELEASES",
-      "app_releases",
-      `Updated public visibility for ${Number(updatedCount ?? 0)} archived release(s).`,
-    ).catch(() => console.warn("[BeBoss audit] Archived release visibility changed, but the audit event could not be recorded."));
     return { ok: true, updatedCount: Number(updatedCount ?? 0) };
   });
 
@@ -1296,19 +1283,12 @@ export const setReleaseVisibility = createServerFn({ method: "POST" })
   .validator((d: { id: string; isPublic: boolean }) => z.object({ id: z.string().uuid(), isPublic: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requirePermission(ctx, "releases.manage");
+    await requirePermission(ctx, "releases.manage");
     const { error } = await ctx.supabase.rpc("admin_set_app_release_visibility", {
       p_release_id: data.id,
       p_is_public: data.isPublic,
     });
     if (error) throw new Error(error.message);
-    await audit(
-      ctx,
-      admin.email,
-      data.isPublic ? "SHOW_RELEASE_PUBLICLY" : "HIDE_RELEASE_PUBLICLY",
-      data.id,
-      "Updated archived APK public visibility.",
-    ).catch(() => console.warn("[BeBoss audit] Release visibility changed, but the audit event could not be recorded."));
     return { ok: true };
   });
 
@@ -1579,13 +1559,6 @@ export const publishDesktopRelease = createServerFn({ method: "POST" })
       }
     }
 
-    await audit(
-      ctx,
-      admin.email,
-      "PUBLISH_DESKTOP_RELEASE",
-      `${data.platform} v${data.version_name}`,
-      `${data.file_name} (${data.size_bytes} bytes, SHA-256 ${data.sha256.toLowerCase()})${data.make_current ? " — now current and public" : " — saved as an unpublished archive"}`,
-    ).catch(() => console.warn("[BeBoss audit] Desktop installer published, but its audit event could not be recorded."));
     return { id: row.id as string };
   });
 
@@ -1616,18 +1589,9 @@ export const setCurrentDesktopRelease = createServerFn({ method: "POST" })
   .validator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requirePermission(ctx, "releases.manage");
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: release, error: readError } = await supabaseAdmin
-      .from("desktop_app_releases")
-      .select("platform,version_name")
-      .eq("id", data.id)
-      .maybeSingle();
-    if (readError || !release) throw new Error(readError?.message ?? "Desktop release not found.");
+    await requirePermission(ctx, "releases.manage");
     const { error } = await ctx.supabase.rpc("admin_set_current_desktop_release", { p_release_id: data.id });
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, "SET_CURRENT_DESKTOP_RELEASE", `${release.platform} v${release.version_name}`, "Made this installer the current public download.")
-      .catch(() => console.warn("[BeBoss audit] Current desktop release changed, but its audit event could not be recorded."));
     return { ok: true };
   });
 
@@ -1637,15 +1601,12 @@ export const setDesktopReleaseVisibility = createServerFn({ method: "POST" })
     z.object({ id: z.string().uuid(), isPublic: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requirePermission(ctx, "releases.manage");
+    await requirePermission(ctx, "releases.manage");
     const { error } = await ctx.supabase.rpc("admin_set_desktop_release_visibility", {
       p_release_id: data.id,
       p_is_public: data.isPublic,
     });
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, data.isPublic ? "SHOW_DESKTOP_RELEASE" : "HIDE_DESKTOP_RELEASE", data.id,
-      "Updated desktop installer public visibility.")
-      .catch(() => console.warn("[BeBoss audit] Desktop release visibility changed, but its audit event could not be recorded."));
     return { ok: true };
   });
 
@@ -1673,24 +1634,17 @@ export const deleteDesktopRelease = createServerFn({ method: "POST" })
   .validator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
+    await requireAdmin(ctx);
+    const { data: filePath, error } = await ctx.supabase.rpc("admin_delete_desktop_release", {
+      p_release_id: data.id,
+    });
+    if (error) throw new Error(error.message);
+    if (!filePath) throw new Error("The desktop release was deleted, but no storage path was returned for cleanup.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: release, error: readError } = await supabaseAdmin
-      .from("desktop_app_releases")
-      .select("platform,version_name,file_path,file_name,is_current")
-      .eq("id", data.id)
-      .maybeSingle();
-    if (readError || !release) throw new Error(readError?.message ?? "Desktop release not found.");
-    if (release.is_current) throw new Error("Publish another installer for this platform before deleting the current one.");
-    const { error: deleteError } = await supabaseAdmin.from("desktop_app_releases").delete().eq("id", data.id);
-    if (deleteError) throw new Error("Could not delete desktop release metadata: " + deleteError.message);
-    const { error: storageError } = await supabaseAdmin.storage.from("releases").remove([release.file_path]);
+    const { error: storageError } = await supabaseAdmin.storage.from("releases").remove([filePath]);
     if (storageError) {
-      console.error("[BeBoss release cleanup] Metadata deleted but stored installer cleanup failed.", storageError);
-      throw new Error("Release metadata was removed, but the stored installer could not be cleaned up. Contact an administrator.");
+      console.error("[BeBoss release cleanup] Desktop metadata and audit were committed; storage cleanup needs retry.", storageError);
+      throw new Error("Desktop release metadata and its audit event were deleted, but the private installer still needs storage cleanup.");
     }
-    await audit(ctx, admin.email, "DELETE_DESKTOP_RELEASE", `${release.platform} v${release.version_name}`, release.file_name)
-      .catch(() => console.warn("[BeBoss audit] Desktop release deleted, but its audit event could not be recorded."));
     return { ok: true };
   });
-

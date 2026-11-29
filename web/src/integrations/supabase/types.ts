@@ -1388,6 +1388,14 @@ export type Database = {
         Args: { p_release_id: string }
         Returns: undefined
       }
+      admin_delete_app_release: {
+        Args: { p_release_id: string }
+        Returns: string
+      }
+      admin_delete_desktop_release: {
+        Args: { p_release_id: string }
+        Returns: string
+      }
       current_shop_sync_key: { Args: never; Returns: string }
       has_role: {
         Args: {
