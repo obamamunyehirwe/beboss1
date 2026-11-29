@@ -2150,13 +2150,15 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "device_enroll") {
-      const passwordAuthTime = validatedJwtPasswordAuthTimeSeconds(req);
-      const nowSeconds = Math.floor(Date.now() / 1000);
-      if (!passwordAuthTime || nowSeconds - passwordAuthTime > 15 * 60 || passwordAuthTime > nowSeconds + 60) {
-        throw new Error("A recent owner password sign-in is required to enroll this desktop. Sign in again before securing this terminal.");
-      }
       const deviceId = text(body.deviceId).trim();
       const isDesktopDevice = deviceId.startsWith("DESKTOP:");
+      if (isDesktopDevice) {
+        const passwordAuthTime = validatedJwtPasswordAuthTimeSeconds(req);
+        const nowSeconds = Math.floor(Date.now() / 1000);
+        if (!passwordAuthTime || nowSeconds - passwordAuthTime > 15 * 60 || passwordAuthTime > nowSeconds + 60) {
+          throw new Error("A recent owner password sign-in is required to enroll this desktop. Sign in again before securing this terminal.");
+        }
+      }
       if (isDesktopDevice && !/^DESKTOP:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deviceId)) {
         throw new Error("This desktop installation identifier is invalid.");
       }
