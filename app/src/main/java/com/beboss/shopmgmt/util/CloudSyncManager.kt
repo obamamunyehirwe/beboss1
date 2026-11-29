@@ -328,6 +328,7 @@ class CloudSyncManager(private val database: AppDatabase) {
                 ownerUser = ownerUser,
                 registeredOwner = registeredOwner,
                 activeBranch = activeBranch,
+                activeBranchId = activeBranchId,
                 cloudOwnerUsername = cloudOwnerUsername,
                 cloudOwnerPhone = cloudOwnerPhone,
                 deviceId = deviceId,
@@ -393,8 +394,6 @@ class CloudSyncManager(private val database: AppDatabase) {
 
             val hasCustomEndpoint = syncOptionalCustomRelay(sync, serverEndpoint)
             completeCloudSync(sync, hasCustomEndpoint)
-            val hasCustomEndpoint = syncOptionalCustomRelay(sync, serverEndpoint)
-            completeCloudSync(sync, hasCustomEndpoint)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -417,9 +416,11 @@ class CloudSyncManager(private val database: AppDatabase) {
     }
 
     private suspend fun syncSupabaseShopAndDevices(sync: CloudSyncExecution) {
-        val ownerUsername = sync.cloudOwnerUsername
-        val ownerPhone = sync.cloudOwnerPhone
-        val shopSyncKey = sync.tokenShopSyncKey
+        val cloudOwnerUsername = sync.cloudOwnerUsername
+        val cloudOwnerPhone = sync.cloudOwnerPhone
+        val tokenShopSyncKey = sync.tokenShopSyncKey
+        val deviceId = sync.deviceId
+        val now = sync.now
         val branches = sync.branches
         val products = sync.products
         val sales = sync.sales
@@ -429,7 +430,6 @@ class CloudSyncManager(private val database: AppDatabase) {
         val userDao = database.userDao()
         var profile = sync.profile
         var itemsPulledCount = sync.itemsPulledCount
-        var allDevicesUploaded: Boolean
         val ownerUsername = cloudOwnerUsername
         val ownerPhone = cloudOwnerPhone
         val shopSyncKey = tokenShopSyncKey
@@ -589,10 +589,12 @@ class CloudSyncManager(private val database: AppDatabase) {
     }
 
     private suspend fun uploadSupabaseSnapshotAndAccounts(sync: CloudSyncExecution) {
-        val latestUsers = database.userDao().getAllUsersDirect()
+        val userDao = database.userDao()
+        val shopProfileDao = database.shopProfileDao()
         val chunkedTokens = sync.chunkedTokens
         val shopSyncKey = sync.tokenShopSyncKey
         val deviceId = sync.deviceId
+        val activeBranchId = sync.activeBranchId
         val activeBranch = sync.activeBranch
         val profile = sync.profile
         val branches = sync.branches
@@ -602,8 +604,7 @@ class CloudSyncManager(private val database: AppDatabase) {
         val now = sync.now
         val recordsSummary = sync.recordsSummary
         val syncGeneration = sync.syncGeneration
-        var allChunksUploaded = chunkedTokens.isNotEmpty()
-        val latestUsers = userDao.getAllUsersDirect()
+
         var allChunksUploaded = chunkedTokens.isNotEmpty()
         // Upload independent immutable chunks in small parallel batches.
         // Four concurrent requests reduce large-shop sync latency without
@@ -872,13 +873,17 @@ class CloudSyncManager(private val database: AppDatabase) {
     private suspend fun publishSupabaseBranchAndAuditState(sync: CloudSyncExecution) {
         val shopSyncKey = sync.tokenShopSyncKey
         val profile = sync.profile
+        val deviceId = sync.deviceId
         val tombstones = sync.tombstones
         val context = sync.context
+        val branchDao = database.branchDao()
+        val stockTransferDao = database.stockTransferDao()
         var allChunksUploaded = sync.allChunksUploaded
         val accountUploaded = sync.accountUploaded
         val usersUploaded = sync.usersUploaded
         val allDevicesUploaded = sync.allDevicesUploaded
         val peerSnapshotExchangeSucceeded = sync.peerSnapshotExchangeSucceeded
+        var supabaseSyncOk = sync.supabaseSyncOk
         // Re-read merged state and push back to the normalized cloud tables.
         // HLC timestamps are preserved through the merge, so this is idempotent
         // and converges with the web (no overwrite of web edits).
@@ -1470,6 +1475,7 @@ private data class CloudSyncExecution(
     val ownerUser: User?,
     val registeredOwner: User?,
     val activeBranch: com.beboss.shopmgmt.data.model.Branch?,
+    val activeBranchId: String,
     val cloudOwnerUsername: String,
     val cloudOwnerPhone: String,
     val deviceId: String,
