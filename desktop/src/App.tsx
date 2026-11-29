@@ -11,6 +11,7 @@ import { callDesktopApi, signOut, subscribeToShopChanges, OwnerAuthorizationErro
 import { BrowserRuntimeNotice } from "./components/BrowserRuntimeNotice";
 import { ensureSnapshot, errorText, isToday, n, rows, s } from "./lib/format";
 import { mergeSnapshots } from "./lib/snapshot-merge";
+import { ensureDesktopDeviceCredential } from "./lib/cloud";
 import { parseDesktopUpdateOffer, type DesktopUpdateOffer } from "./lib/desktop-update";
 import { resolveDesktopNavigationShortcut } from "./lib/desktop-keyboard-shortcuts";
 import { INSTALLATION_SETUP_SCHEMA_VERSION, isInstallationSetupCurrent, resolveDesktopTheme, type ResolvedDesktopTheme } from "./lib/desktop-preferences";
@@ -251,6 +252,7 @@ function NativeDesktopApp() {
       if (installationId !== deviceId) setDeviceId(installationId);
       const userAgent = navigator.userAgent;
       const platform = /Windows/i.test(userAgent) ? "Windows" : /Mac OS X|Macintosh/i.test(userAgent) ? "macOS" : /Linux/i.test(userAgent) ? "Linux" : "Desktop";
+      await ensureDesktopDeviceCredential(credentials, installationId, "BeBoss Desktop · " + platform);
       const response = await callDesktopApi<CloudState & { ok: true; desktopDevice: Row }>(
         "bootstrap",
         credentials,
@@ -681,6 +683,7 @@ function NativeDesktopApp() {
     }
 
     try {
+      await ensureDesktopDeviceCredential(credentials, installationId, deviceName);
       await continueAfterDeviceRegistration(credentials, installationId, platform);
     } catch (e) {
       if (e instanceof OwnerAuthorizationError) await invalidateOwnerAuthorization();
@@ -701,6 +704,11 @@ function NativeDesktopApp() {
       });
       setDeviceFeePrompt(null);
       setDeviceFeeError("");
+      await ensureDesktopDeviceCredential(
+        prompt.credentials,
+        prompt.installationId,
+        "BeBoss Desktop · " + prompt.platform
+      );
       await continueAfterDeviceRegistration(prompt.credentials, prompt.installationId, prompt.platform);
     } catch (e) {
       if (e instanceof OwnerAuthorizationError) {
