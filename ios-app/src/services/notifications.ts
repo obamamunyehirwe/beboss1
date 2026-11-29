@@ -39,6 +39,24 @@ let tokenUploadInFlight: Promise<IosPushRegistrationResult> | null = null;
 let tokenUploadValue = '';
 let lastPushRegistrationResult: IosPushRegistrationResult | null = null;
 
+function waitForApnsToken(timeoutMs = 20000): { promise: Promise<string | null>; cancel: () => void } {
+  let subscription: { remove: () => void } | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let settled = false;
+  let resolveToken!: (token: string | null) => void;
+  const promise = new Promise<string | null>(resolve => { resolveToken = resolve; });
+  const finish = (token: string | null) => {
+    if (settled) return;
+    settled = true;
+    subscription?.remove();
+    if (timer) clearTimeout(timer);
+    resolveToken(token);
+  };
+  subscription = pushEmitter?.addListener('register', (token: string) => finish(token)) || null;
+  timer = setTimeout(() => finish(null), timeoutMs);
+  return { promise, cancel: () => finish(null) };
+}
+
 async function uploadApnsToken(token: string): Promise<IosPushRegistrationResult> {
   if (tokenUploadValue === token && lastPushRegistrationResult && !tokenUploadInFlight) {
     return lastPushRegistrationResult;
@@ -84,14 +102,23 @@ export async function registerBeBossRemotePush(): Promise<IosPushRegistrationRes
   if (!granted) return null;
 
   ensureApnsTokenListener();
-  const registration = await nativePush.registerForRemoteNotifications();
-  if (!registration.permissionGranted) return null;
-  const [token, environment] = await Promise.all([
-    nativePush.getLatestDeviceToken(),
-    nativePush.getAPNsEnvironment()
-  ]);
-  if (!token) return { registered: false, apnsConfigured: false, environment };
-  return uploadApnsToken(token);
+  const tokenWait = waitForApnsToken();
+  try {
+    const registration = await nativePush.registerForRemoteNotifications();
+    if (!registration.permissionGranted) return null;
+    const [latestToken, environment] = await Promise.all([
+      nativePush.getLatestDeviceToken(),
+      nativePush.getAPNsEnvironment()
+    ]);
+    // registerForRemoteNotifications returns before Apple's device-token
+    // delegate callback. Wait for that callback instead of silently reporting
+    // an unregistered token when the callback is asynchronous.
+    const token = latestToken || await tokenWait.promise;
+    if (!token) return { registered: false, apnsConfigured: false, environment };
+    return await uploadApnsToken(token);
+  } finally {
+    tokenWait.cancel();
+  }
 }
 
 export async function removeBeBossRemotePushRegistration(): Promise<void> {
@@ -128,13 +155,10 @@ export async function requestBeBossNotificationPermission():Promise<boolean>{
  const settings=await notifee.requestPermission({alert:true,badge:true,sound:true,provisional:false});
  permissionGranted=[AuthorizationStatus.AUTHORIZED,AuthorizationStatus.PROVISIONAL].includes(settings.authorizationStatus);
  permissionChecked=true;
- if (permissionGranted && Platform.OS === 'ios') {
-   try { await registerBeBossRemotePush(); } catch { /* Local alerts remain usable if APNs setup is incomplete. */ }
- }
  return permissionGranted;
 }
 
-export async function sendBeBossLocalNotification(category:BeBossNotificationCategory,title:string,body:string,id?:string):Promise<boolean>{
+export async function sendBeBossLocalNotification(category:BeBossNotificationCategory,title:string,body:string,id?:string,relayToPeers=true):Promise<boolean>{
  if(!permissionChecked) await getBeBossNotificationPermission();
  if(!permissionGranted) return false;
  const channel=CHANNELS[category];
@@ -149,13 +173,13 @@ export async function sendBeBossLocalNotification(category:BeBossNotificationCat
  await notifee.displayNotification(notice);
  // Local business events are also relayed to other enrolled iPhones. The
  // server enforces same-shop and branch scope and never sends back to origin.
- if (Platform.OS === 'ios') {
+ if (Platform.OS === 'ios' && relayToPeers) {
    void broadcastIosPushNotification(category,title,body,notificationId).catch(() => undefined);
  }
  return true;
 }
 export async function sendBeBossNotificationTest():Promise<boolean>{
  return sendBeBossLocalNotification('security','BeBoss notifications are active',
-  'This iPhone can show local sales, inventory, debt, sync, target, transfer and security alerts.','beboss-notification-test');
+  'This iPhone can show local sales, inventory, debt, sync, target, transfer and security alerts.','beboss-notification-test',false);
 }
 export async function cancelBeBossNotifications():Promise<void>{await notifee.cancelAllNotifications();}
