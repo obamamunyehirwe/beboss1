@@ -1,20 +1,15 @@
 import type React from "react";
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowLeft, KeyRound, LoaderCircle, ShieldCheck, Smartphone, Sparkles, Zap } from "lucide-react";
+import { AlertTriangle, ArrowLeft, LoaderCircle, ShieldCheck, Sparkles, Zap } from "lucide-react";
 import {
   type OwnerCredentials,
-  requestOwnerOtp,
-  setOwnerPassword,
   signInOwnerWithPassword,
-  toOwnerPhoneE164,
-  verifyOwnerOtp
+  toOwnerPhoneE164
 } from "../lib/cloud";
 import type { DesktopPreferences } from "../lib/types";
 import { errorText } from "../lib/format";
 
 type AuthLang = "EN" | "RW" | "FR" | "SW";
-type AuthMode = "login" | "setup" | "verify" | "set-password";
-
 const AUTH_COPY: Record<AuthLang, {
   marketing: string; headline: string; headlineEm: string; headlineSub: string;
   showcaseTitle: string; showcaseFoot: string[];
@@ -164,12 +159,9 @@ export function AuthScreen({
   theme: DesktopPreferences["theme"];
 }) {
   const [lang, setLang] = useState<AuthLang>("EN");
-  const [mode, setMode] = useState<AuthMode>("login");
   const [username, setUsername] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -208,11 +200,9 @@ export function AuthScreen({
 
   async function finishAuthentication(owner: OwnerCredentials) {
     // Only the non-secret identity is retained for convenient prefill.
-    // The password and SMS code are never persisted by the desktop renderer.
+    // The password is never persisted by the desktop renderer.
     await window.beBossDesktop.secureStore.set("owner-identity", JSON.stringify(owner));
     setPassword("");
-    setConfirmPassword("");
-    setCode("");
     await onAuthenticated(owner);
   }
 
@@ -225,67 +215,6 @@ export function AuthScreen({
       await finishAuthentication(owner);
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
-  }
-
-  async function sendSetupCode(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const owner = credentials();
-      await requestOwnerOtp(owner);
-      setPhone(owner.phone);
-      setMode("verify");
-      setNotice(t.sentNotice);
-    } catch (e) { setError(errorText(e)); }
-    finally { setBusy(false); }
-  }
-
-  async function verifySetupCode(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const owner = credentials();
-      await verifyOwnerOtp(owner.phone, code);
-      setCode("");
-      setMode("set-password");
-      setNotice(t.phoneVerifiedNotice);
-    } catch (e) { setError(errorText(e)); }
-    finally { setBusy(false); }
-  }
-
-  async function saveNewPassword(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const owner = credentials();
-      if (password.trim().length < 6 || password.trim().length > 128) {
-        throw new Error("Use a password with 6–128 characters.");
-      }
-      if (password.trim() !== confirmPassword.trim()) {
-        throw new Error("The password confirmation does not match.");
-      }
-      await setOwnerPassword(password, owner.phone);
-      await finishAuthentication(owner);
-    } catch (e) { setError(errorText(e)); }
-    finally { setBusy(false); }
-  }
-
-  function startPasswordSetup() {
-    setMode("setup");
-    setPassword("");
-    setConfirmPassword("");
-    setCode("");
-    setError("");
-    setNotice("");
-  }
-
-  function returnToSignIn() {
-    setMode("login");
-    setPassword("");
-    setConfirmPassword("");
-    setCode("");
-    setError("");
-    setNotice("");
   }
 
   return <div className="auth-shell" data-theme={theme}>
@@ -339,73 +268,29 @@ export function AuthScreen({
           <img src="/beboss-wordmark-light.png" alt="BeBoss" className="auth-wordmark" />
         </div>
         <button type="button" className="auth-back-home" onClick={onBack}><ArrowLeft size={14} />{t.backToHome}</button>
-        <div className="auth-form-icon">{mode === "login" ? <ShieldCheck size={23} /> : <KeyRound size={23} />}</div>
-        <span className="eyebrow muted">{mode === "login" ? t.formEyebrow : t.setupTitle}</span>
-        <h2>{mode === "login" ? t.formTitle : mode === "setup" ? t.setupTitle : t.setupTitle}</h2>
-        <p className="muted">{mode === "login" ? t.formSubtitle : t.setupSubtitle}</p>
+        <div className="auth-form-icon"><ShieldCheck size={23} /></div>
+        <span className="eyebrow muted">{t.formEyebrow}</span>
+        <h2>{t.formTitle}</h2>
+        <p className="muted">{t.formSubtitle}</p>
 
-        <form
-          onSubmit={mode === "login" ? handleSignIn : mode === "setup" ? sendSetupCode : mode === "verify" ? verifySetupCode : saveNewPassword}
-          className="auth-form"
-        >
+        <form onSubmit={handleSignIn} className="auth-form">
           <label>{t.usernameLabel}
-            <input value={username} onChange={(e) => setUsername(e.target.value)} minLength={2} maxLength={80} autoComplete="username" required disabled={mode === "verify" || mode === "set-password"} placeholder={t.usernamePlaceholder} />
+            <input value={username} onChange={(e) => setUsername(e.target.value)} minLength={2} maxLength={80} autoComplete="username" required placeholder={t.usernamePlaceholder} />
           </label>
           <label>{t.phoneLabel}
-            <input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" autoComplete="tel" required disabled={mode === "verify" || mode === "set-password"} placeholder={t.phonePlaceholder} />
+            <input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" autoComplete="tel" required placeholder={t.phonePlaceholder} />
           </label>
-
-          {(mode === "login" || mode === "set-password") && <label>{mode === "set-password" ? t.newPasswordLabel : t.passwordLabel}
-            <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={6} maxLength={128} required placeholder={t.passwordPlaceholder} />
-          </label>}
-
-          {mode === "verify" && <label>{t.codeLabel}
-            <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 8))} inputMode="numeric" autoComplete="one-time-code" minLength={4} maxLength={8} required placeholder={t.codePlaceholder} />
-          </label>}
-          {mode === "set-password" && <label>{t.confirmPasswordLabel}
-            <input value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} type="password" autoComplete="new-password" minLength={6} maxLength={128} required placeholder={t.confirmPasswordPlaceholder} />
-          </label>}
+          <label>{t.passwordLabel}
+            <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" autoComplete="current-password" minLength={6} maxLength={128} required placeholder={t.passwordPlaceholder} />
+          </label>
 
           {error && <div className="inline-alert error"><AlertTriangle size={16} />{error}</div>}
           {notice && <div className="inline-alert info"><ShieldCheck size={16} />{notice}</div>}
-          {mode === "verify" && <div style={{ fontSize: "0.8rem", color: "var(--muted-foreground, #666)", background: "rgba(0,0,0,0.03)", padding: "8px 12px", borderRadius: "6px", display: "flex", gap: "8px", alignItems: "flex-start", marginTop: "4px" }}>
-            <Smartphone size={16} style={{ flexShrink: 0, marginTop: "2px" }} />
-            <span>{t.smsTip}</span>
-          </div>}
 
           <button className="btn-primary full" disabled={busy}>
-            {busy ? <LoaderCircle className="spin" size={18} /> : mode === "login" ? <ShieldCheck size={18} /> : mode === "setup" ? <Smartphone size={18} /> : <KeyRound size={18} />}
-            {busy ? t.busy : mode === "login" ? t.signInBtn : mode === "setup" ? t.sendCodeBtn : mode === "verify" ? t.verifyCodeBtn : t.savePasswordBtn}
+            {busy ? <LoaderCircle className="spin" size={18} /> : <ShieldCheck size={18} />}
+            {busy ? t.busy : t.signInBtn}
           </button>
-
-          {mode === "login" && <button
-            type="button"
-            className="btn-quiet full"
-            onClick={startPasswordSetup}
-            disabled={busy}
-            style={{ marginTop: "10px" }}
-          >{t.startSetupBtn}</button>}
-
-          {mode !== "login" && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginTop: "10px" }}>
-            {mode === "verify" && <button
-              type="button"
-              className="btn-secondary full"
-              onClick={() => { setMode("setup"); setCode(""); setError(""); setNotice(""); }}
-              disabled={busy}
-            >{t.changeOwner}</button>}
-            {mode === "setup" && <button
-              type="button"
-              className="btn-secondary full"
-              onClick={returnToSignIn}
-              disabled={busy}
-            >{t.backToSignIn}</button>}
-            {(mode === "verify" || mode === "set-password") && <button
-              type="button"
-              className="btn-quiet full"
-              onClick={returnToSignIn}
-              disabled={busy}
-            >{t.backToSignIn}</button>}
-          </div>}
         </form>
         <div className="auth-secure"><ShieldCheck size={15} /> {t.secureNote}</div>
       </div>
