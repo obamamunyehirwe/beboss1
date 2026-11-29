@@ -76,6 +76,19 @@ begin
   if v_permissions <> array['releases.manage']::text[] then
     raise exception 'A Release Manager received an unexpected permission set: %', v_permissions;
   end if;
+  if v_permissions <> array['releases.manage']::text[] then
+    raise exception 'A Release Manager received an unexpected permission set: %', v_permissions;
+  end if;
+end
+$test$;
+
+-- Inspect protected tables as the database test owner, not as the authenticated
+-- client whose RLS policy intentionally hides delegated permission records.
+reset role;
+do $test$
+declare
+  v_audit_count integer;
+begin
   if not exists (
     select 1 from public.user_roles
     where user_id = '91000000-0000-4000-8000-000000000003'
@@ -101,6 +114,8 @@ begin
 end
 $test$;
 
+set local role authenticated;
+
 -- Promote the delegated member, ensuring old support/grant state is removed.
 do $test$
 declare
@@ -115,6 +130,14 @@ begin
   if v_permissions <> array['*']::text[] then
     raise exception 'Master Admin promotion returned an unexpected permission marker.';
   end if;
+end
+$test$;
+
+reset role;
+do $test$
+declare
+  v_audit_count integer;
+begin
   if not exists (
     select 1 from public.user_roles
     where user_id = '91000000-0000-4000-8000-000000000003'
@@ -132,8 +155,16 @@ begin
   ) then
     raise exception 'Master Admin promotion left delegated role state behind.';
   end if;
+  select count(*) into v_audit_count from public.admin_audit_logs
+  where target_id = '91000000-0000-4000-8000-000000000003'
+    and action = 'GRANT_SUPER_ADMIN';
+  if v_audit_count <> 1 then
+    raise exception 'Master Admin promotion must commit its audit event with its role change.';
+  end if;
 end
 $test$;
+
+set local role authenticated;
 
 -- User A may revoke B while there are three Masters. Then A is revoked by
 -- target C; C becomes the sole Master and cannot be downgraded or removed.
