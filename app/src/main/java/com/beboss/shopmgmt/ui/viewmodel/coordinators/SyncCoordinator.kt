@@ -581,7 +581,7 @@ class SyncCoordinator(
                 } ?: throw SecurityException("The registered shop owner profile is missing on this terminal.")
                 val phone = owner.phone.ifBlank { shopProfile.value.phone }
                 SupabaseAdminClient.requestOwnerDeviceCredentialOtp(owner.username, phone).getOrThrow()
-                val message = "A verification code was sent to the registered shop-owner phone. Enter it here to verify the legacy token online."
+                val message = "If the shop-owner username and phone match and the SMS limit allows, a code can be sent. This screen does not confirm account details; enter the code here only if you receive it."
                 emitSnackbar(message)
                 onDone(true, message)
             } catch (error: Exception) {

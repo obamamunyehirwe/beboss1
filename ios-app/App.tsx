@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, KeyboardAvoidingView, Linking, Modal, Platform,
+  ActivityIndicator, Alert, AppState, KeyboardAvoidingView, Linking, Modal, Platform,
   StatusBar, StyleSheet, useColorScheme
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -1056,9 +1056,9 @@ function AppRoot(): React.JSX.Element {
     }
     setBusy(true); setError('');
     try {
-      await requestOwnerPhoneVerification(ownerOtpPhone);
+      await requestOwnerPhoneVerification(ownerOtpUsername, ownerOtpPhone);
       setOtpRequested(true);
-      setNotice('Verification SMS requested. Enter the code sent to the registered owner number.');
+      setNotice('If the username and phone match an active BeBoss shop and the SMS limit allows, a code can be sent to that number.');
     } catch (caught: any) { setError(caught?.message || 'SMS verification could not be requested.'); }
     finally { setBusy(false); }
   };

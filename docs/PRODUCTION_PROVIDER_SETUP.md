@@ -4,11 +4,11 @@ BeBoss keeps its application and identity data in Supabase, but external SMS del
 
 ## Owner phone OTP: Supabase Auth + external Africa's Talking API
 
-The desktop owner sign-in, Android "Join Existing Shop" and web owner verification use Supabase Auth `signInWithOtp({ phone })` and `verifyOtp({ phone, token, type: "sms" })`. Supabase generates and verifies the OTP. The Send SMS Auth Hook hands the signed OTP event to an external Cloudflare Worker, which delivers the message using the Africa's Talking SMS API. This keeps the existing Supabase-authenticated session and owner-membership model intact; the Worker does not generate, store, or verify BeBoss OTP codes.
+Desktop owner sign-in, Android "Join Existing Shop" and iOS owner verification first call the shared `request-desktop-owner-otp` Edge Function with both the shop-owner username and Rwanda phone number. The server checks the exact active owner membership; only a matching pair can consume the per-phone OTP request quota. Unknown owner pairs and rate-limited requests receive the same generic acceptance response, and neither causes an SMS to be sent. For a valid, non-throttled pair, the Edge Function calls Supabase Auth `signInWithOtp({ phone, options: { shouldCreateUser: false, channel: "sms" } })`. Web owner verification continues to use its existing Supabase Auth flow. Supabase generates and verifies the OTP. The Send SMS Auth Hook hands the signed OTP event to an external Cloudflare Worker, which delivers the message using the Africa's Talking SMS API. This keeps the existing Supabase-authenticated session and owner-membership model intact; the Worker does not generate, store, or verify BeBoss OTP codes.
 
 ### Message path
 
-1. BeBoss checks the supplied username and registered owner phone through the private server-side shop lookup, and applies the per-phone OTP request throttle.
+1. The shared owner OTP Edge Function checks the exact registered username/phone pair. Only a valid pair consumes the phone's rolling OTP quota; invalid pairs do not burn the owner's quota, and invalid/throttled requests share the same public acceptance response.
 2. Supabase Auth generates the OTP and calls the configured HTTP Send SMS Hook.
 3. The dedicated `beboss-sms-gateway` Cloudflare Worker validates the Supabase Standard Webhooks signature and timestamp before reading the event.
 4. The Worker calls Africa's Talking over HTTPS. Its API key, username, environment and optional approved sender ID are encrypted Cloudflare Worker secrets.

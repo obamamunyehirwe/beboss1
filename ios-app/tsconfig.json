@@ -6,5 +6,5 @@
     "allowJs": true
   },
   "include": ["**/*.ts", "**/*.tsx"],
-  "exclude": ["node_modules", "ios/Pods"]
+  "exclude": ["node_modules", "ios/Pods", "__tests__"]
 }

@@ -54,7 +54,6 @@ Deno.serve(async (req: Request) => {
     if (!/^[a-z0-9._-]{2,80}$/.test(username)) {
       return json(400, {
         accepted: false,
-        registered: false,
         message: "Please enter a valid shop owner username (2-80 characters, alphanumeric)."
       });
     }
@@ -73,6 +72,9 @@ Deno.serve(async (req: Request) => {
       auth: { persistSession: false, autoRefreshToken: false }
     });
 
+    // First verify the exact active registered owner username/phone pair.
+    // Invalid pairs receive a generic acceptance response and do not consume
+    // the real owner's SMS quota, preventing unauthenticated OTP-denial abuse.
     const { data: registeredOwner, error: ownerLookupError } = await admin.rpc("is_registered_shop_owner", {
       p_username: username,
       p_phone: phone
@@ -80,15 +82,13 @@ Deno.serve(async (req: Request) => {
     if (ownerLookupError) throw new Error("Owner verification is temporarily unavailable.");
 
     if (registeredOwner !== true) {
-      return json(400, {
-        accepted: false,
-        registered: false,
-        message: "This shop username and owner phone number are not registered in BeBoss. Please check your credentials or register your shop first."
-      });
+      // No SMS is sent and no destination quota is consumed. The response
+      // intentionally matches a successful request to prevent account discovery.
+      return json(200, { accepted: true });
     }
 
-    // Limit this phone destination across all usernames. The stored bucket is
-    // a SHA-256 digest, not a raw phone number or username-derived shop key.
+    // Only a verified owner pair can consume the phone-destination quota.
+    // The stored bucket is a SHA-256 digest, not a raw phone number or username.
     const phoneBucket = await ownerOtpPhoneBucketKey(phone);
     const { data: attemptId, error: throttleError } = await admin.rpc("take_shop_owner_otp_slot", {
       p_shop_id: phoneBucket,
@@ -98,11 +98,9 @@ Deno.serve(async (req: Request) => {
     });
     if (throttleError) throw new Error("Owner verification is temporarily unavailable.");
     if (!attemptId) {
-      return json(429, {
-        accepted: false,
-        registered: true,
-        message: "Too many OTP requests sent to this number. Please wait 10 minutes before requesting a new SMS code."
-      });
+      // Match the unknown-pair response; a throttled request must not reveal
+      // that the submitted owner pair exists.
+      return json(200, { accepted: true });
     }
 
     const { data: existingUserId, error: lookupError } = await admin.rpc("find_auth_user_by_phone", {

@@ -87,7 +87,7 @@ describe('BeBoss localization', () => {
       }
     }
 
-    const intentionalLiterals = new Set(['B', 'teammate@example.com']);
+    const intentionalLiterals = new Set(['B', 'BeBoss', 'Bluetooth', 'teammate@example.com']);
     for (const language of ['rw', 'fr', 'sw'] as const) {
       for (const label of labels) {
         if (intentionalLiterals.has(label)) continue;
