@@ -383,6 +383,12 @@ export function QnxDevelopmentPage() {
         </div>
         {routeNotice && <div className="global-alert success"><CheckCircle2 size={16} /><span>{routeNotice}</span></div>}
         <DetailRow label="Receipt route" value={escposRoute.enabled ? "QNX edge agent · enabled" : "Host printer queue · default"} ok={escposRoute.enabled} />
+        <div className="form-footer">
+          <span className="muted small-text">Sends a TEST ONLY — NO SALE diagnostic frame over TCP 8799 and requires a Neutrino acceptance acknowledgement. No sale is created and no physical print is claimed.</span>
+          <button className="btn-outline" disabled={!escposRoute.enabled || !qemuLogActive || Boolean(busy)} onClick={() => void runOperation("route-test", () => invoke<QnxResult>("qnx_send_diagnostic_receipt", {}))}>
+            {busy === "route-test" ? <LoaderCircle size={15} className="spin" /> : <Activity size={15} />} Send diagnostic receipt to QNX
+          </button>
+        </div>
         <div className="panel-heading">
           <div><span className="eyebrow muted">LIVE GUEST OUTPUT</span><h3>QNX serial console</h3></div>
           <div className="heading-actions">
