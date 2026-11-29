@@ -945,7 +945,6 @@ class CloudSyncManager(private val database: AppDatabase) {
                 Log.w(TAG, "Device telemetry failed; pending message audit records will retry on the next sync.")
             }
         }
-    }
         sync.allChunksUploaded = allChunksUploaded
         sync.supabaseSyncOk = supabaseSyncOk
     }
