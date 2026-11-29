@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { getSupabaseServiceKey, supabaseServiceFetch } from "../_shared/supabase-admin.ts";
 import { isCompleteSnapshotGeneration, snapshotDeviceBaseId } from "../_shared/snapshot-generations.ts";
 import {
   createDeviceToken,
@@ -412,7 +413,7 @@ function mergeParts(parts: Row[]): Snapshot {
 
 function getServerConfig() {
   const url = Deno.env.get("SUPABASE_URL") ?? "";
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  const serviceKey = getSupabaseServiceKey();
   const publishableKey = Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "";
   const hmacSecret = (Deno.env.get("BEBOSS_DATASHARE_HMAC_SECRET") ?? "").trim();
   if (!url || !serviceKey || !publishableKey) throw new Error("The BeBoss desktop backend is not configured.");
@@ -836,7 +837,7 @@ async function issueDeviceInvitationV2(
   const now = Date.now();
   const tenantAdmin = createClient(config.url, config.serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
-    global: { headers: { "X-Shop-Sync-Key": shopId } }
+    global: { fetch: supabaseServiceFetch(config.serviceKey), headers: { "X-Shop-Sync-Key": shopId } }
   });
   const { error } = await tenantAdmin.rpc("issue_shop_device_invite", {
     p_shop_sync_key: shopId, p_device_record_id: deviceRecordId, p_code_hash: codeHash,
@@ -856,6 +857,7 @@ Deno.serve(async (req: Request) => {
     const body = await req.json() as Row;
     const action = text(body.action);
     const admin = createClient(config.url, config.serviceKey, {
+      global: { fetch: supabaseServiceFetch(config.serviceKey) },
       auth: { persistSession: false, autoRefreshToken: false }
     });
     const deviceCredentialAction = action === "device_enroll" || action === "device_retire_legacy";
@@ -3402,7 +3404,7 @@ if (action === "submit_payment_proof") {
       const actor = await ownerManagementActorV2(admin, owner.shopId, text(body.actorDeviceId), owner.username);
       const tenantAdmin = createClient(config.url, config.serviceKey, {
         auth: { persistSession: false, autoRefreshToken: false },
-        global: { headers: { "X-Shop-Sync-Key": owner.shopId } }
+        global: { fetch: supabaseServiceFetch(config.serviceKey), headers: { "X-Shop-Sync-Key": owner.shopId } }
       });
       const { data: device, error: readError } = await admin.from("shop_devices")
         .select("id,device_id,is_owner_primary,is_active,assigned_user_id,branch_id").eq("id", deviceRecordId).eq("shop_sync_key", owner.shopId).maybeSingle();
@@ -3437,7 +3439,7 @@ if (action === "submit_payment_proof") {
       }
       const tenantAdmin = createClient(config.url, config.serviceKey, {
         auth: { persistSession: false, autoRefreshToken: false },
-        global: { headers: { "X-Shop-Sync-Key": owner.shopId } }
+        global: { fetch: supabaseServiceFetch(config.serviceKey), headers: { "X-Shop-Sync-Key": owner.shopId } }
       });
       const { data: removed, error } = await tenantAdmin.rpc("delete_shop_device", {
         p_shop_sync_key: owner.shopId, p_device_record_id: deviceRecordId,
@@ -3459,7 +3461,7 @@ if (action === "submit_payment_proof") {
       }
       const tenantAdmin = createClient(config.url, config.serviceKey, {
         auth: { persistSession: false, autoRefreshToken: false },
-        global: { headers: { "X-Shop-Sync-Key": owner.shopId } }
+        global: { fetch: supabaseServiceFetch(config.serviceKey), headers: { "X-Shop-Sync-Key": owner.shopId } }
       });
       const { error: revokeError } = await tenantAdmin.rpc("revoke_shop_device_invites", {
         p_shop_sync_key: owner.shopId, p_device_record_id: deviceRecordId,

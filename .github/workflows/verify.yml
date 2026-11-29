@@ -81,6 +81,14 @@ jobs:
           deno check --no-lock supabase/functions/public-apk-download/index.ts
           deno check --no-lock supabase/functions/admin-team/index.ts
           deno check --no-lock supabase/functions/manage-app-secrets/index.ts
+          deno check --no-lock supabase/functions/submit-public-contact/index.ts
+          deno check --no-lock supabase/functions/verify-legacy-bb2/index.ts
+          deno check --no-lock supabase/functions/issue-bb3-unlock/index.ts
+          deno check --no-lock supabase/functions/bootstrap-first-admin/index.ts
+          deno check --no-lock supabase/functions/ios-device-auth/index.ts
+
+      - name: Test Supabase API key compatibility
+        run: deno test --no-lock supabase/functions/_shared/supabase-admin.test.ts
 
       - name: Test payment gateway primitives
         run: deno test --allow-env supabase/functions/_shared/payment-gateway.test.ts

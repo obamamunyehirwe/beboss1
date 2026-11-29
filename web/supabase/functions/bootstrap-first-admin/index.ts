@@ -1,3 +1,4 @@
+import { getSupabaseServiceKey, supabaseServiceHeaders } from "../_shared/supabase-admin.ts";
 // First-admin bootstrap is deliberately limited to the one email in
 // public.admin_bootstrap_emails. CORS is transport policy, not authorization:
 // no caller can supply an email, role, or password.
@@ -12,7 +13,7 @@ const CORS_HEADERS = {
 };
 
 const supabaseUrl = (Deno.env.get("SUPABASE_URL") ?? "").replace(/[/]+$/, "");
-const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const serviceRoleKey = getSupabaseServiceKey();
 const INVITE_MARKER = "BEBOSS_INITIAL_ADMIN_INVITE_SENT";
 // Supabase's built-in SMTP quota is shared project-wide (2 emails/hour).
 // Keep a 65-minute safety window between successful sends to avoid hammering Auth.
@@ -24,9 +25,7 @@ function json(status: number, body: Record<string, unknown>) {
 }
 
 async function rest(path: string, init: RequestInit = {}) {
-  const headers = new Headers(init.headers);
-  headers.set("apikey", serviceRoleKey);
-  headers.set("Authorization", `Bearer ${serviceRoleKey}`);
+  const headers = supabaseServiceHeaders(serviceRoleKey, init.headers);
   headers.set("Content-Type", "application/json");
   return fetch(`${supabaseUrl}/rest/v1/${path}`, { ...init, headers });
 }
@@ -135,10 +134,10 @@ async function reserveInvite(email: string): Promise<
     });
   }
 
-  if (response.status === 409) return { cooldownSeconds: 30 };
+  if (response.status === 409) return { cooldownSeconds: 30, reason: "pending" };
   if (!response.ok) throw new Error("Could not reserve the first-admin invitation.");
   const changed = await response.json().catch(() => []);
-  if (!Array.isArray(changed) || changed.length !== 1) return { cooldownSeconds: 30 };
+  if (!Array.isArray(changed) || changed.length !== 1) return { cooldownSeconds: 30, reason: "pending" };
   return { reservation: { token, previousValue } };
 }
 
@@ -210,7 +209,7 @@ Deno.serve(async (request: Request) => {
     let existingUser: Record<string, unknown> | null = null;
     for (let page = 1; page <= 20; page++) {
       const userResponse = await fetch(`${supabaseUrl}/auth/v1/admin/users?page=${page}&per_page=200`, {
-        headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+        headers: supabaseServiceHeaders(serviceRoleKey),
       });
       if (!userResponse.ok) throw new Error("Could not check the approved administrator account.");
       const userBody = await userResponse.json();
@@ -266,11 +265,7 @@ Deno.serve(async (request: Request) => {
       if (existingUser) {
         invite = await fetch(`${supabaseUrl}/auth/v1/resend`, {
           method: "POST",
-          headers: {
-            apikey: serviceRoleKey,
-            Authorization: `Bearer ${serviceRoleKey}`,
-            "Content-Type": "application/json",
-          },
+          headers: supabaseServiceHeaders(serviceRoleKey, { "Content-Type": "application/json" }),
           body: JSON.stringify({
             type: "signup",
             email,
@@ -282,11 +277,7 @@ Deno.serve(async (request: Request) => {
           `${supabaseUrl}/auth/v1/invite?redirect_to=${encodeURIComponent(redirectTo)}`,
           {
             method: "POST",
-            headers: {
-              apikey: serviceRoleKey,
-              Authorization: `Bearer ${serviceRoleKey}`,
-              "Content-Type": "application/json",
-            },
+            headers: supabaseServiceHeaders(serviceRoleKey, { "Content-Type": "application/json" }),
             body: JSON.stringify({ email, data: { full_name: "BeBoss Master Admin" } }),
           },
         );

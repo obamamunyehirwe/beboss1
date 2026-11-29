@@ -1,3 +1,4 @@
+import { getSupabaseServiceKey, supabaseServiceHeaders } from "../_shared/supabase-admin.ts";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
@@ -11,7 +12,7 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEnH8Qg10M7lur8WocoKgklEJ98F6
 UF9J9ektcbwahKU79+sHZdQAejA76NlwNldXfWaZGFNYu+ziDItMapV7dA==
 -----END PUBLIC KEY-----`;
 const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const serviceRoleKey = getSupabaseServiceKey();
 
 function json(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders });
@@ -19,9 +20,7 @@ function json(status: number, body: Record<string, unknown>) {
 
 async function adminRest(path: string, init: RequestInit = {}) {
   if (!supabaseUrl || !serviceRoleKey) throw new Error("Server-side Supabase credentials are not configured.");
-  const headers = new Headers(init.headers);
-  headers.set("apikey", serviceRoleKey);
-  headers.set("Authorization", `Bearer ${serviceRoleKey}`);
+  const headers = supabaseServiceHeaders(serviceRoleKey, init.headers);
   headers.set("Content-Type", "application/json");
   return fetch(`${supabaseUrl}/rest/v1/${path}`, { ...init, headers });
 }
@@ -46,6 +45,12 @@ function rawEcdsaToDer(raw: Uint8Array): Uint8Array {
   const s = integer(raw.slice(32, 64));
   const body = new Uint8Array([...r, ...s]);
   return new Uint8Array([0x30, body.length, ...body]);
+}
+
+function toOwnedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -81,7 +86,7 @@ async function loadPrivateKey(): Promise<CryptoKey> {
   }
   const privateKey = await crypto.subtle.importKey(
     "pkcs8",
-    decodePem(pem),
+    toOwnedArrayBuffer(decodePem(pem)),
     { name: "ECDSA", namedCurve: "P-256" },
     true,
     ["sign"],
@@ -89,7 +94,7 @@ async function loadPrivateKey(): Promise<CryptoKey> {
   const privateJwk = await crypto.subtle.exportKey("jwk", privateKey);
   const expectedPublicKey = await crypto.subtle.importKey(
     "spki",
-    decodePem(BB3_ANDROID_PUBLIC_KEY_PEM),
+    toOwnedArrayBuffer(decodePem(BB3_ANDROID_PUBLIC_KEY_PEM)),
     { name: "ECDSA", namedCurve: "P-256" },
     true,
     ["verify"],
