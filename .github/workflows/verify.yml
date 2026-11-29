@@ -81,6 +81,9 @@ jobs:
           deno check --no-lock supabase/functions/admin-team/index.ts
           deno check --no-lock supabase/functions/manage-app-secrets/index.ts
 
+      - name: Test external Africa's Talking SMS gateway
+        run: node --test ../services/sms-gateway/test/index.test.mjs
+
       - name: Test payment gateway primitives
         run: deno test --allow-env supabase/functions/_shared/payment-gateway.test.ts
 
