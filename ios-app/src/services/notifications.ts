@@ -61,7 +61,10 @@ function waitForApnsToken(timeoutMs = 20000): { promise: Promise<string | null>;
     if (timer) clearTimeout(timer);
     resolveToken(token);
   };
-  subscription = pushEmitter?.addListener('register', (token: string) => finish(token)) || null;
+  subscription = pushEmitter?.addListener('register', (...args: readonly Object[]) => {
+    const token = args[0];
+    finish(typeof token === 'string' && token.length > 0 ? token : null);
+  }) || null;
   timer = setTimeout(() => finish(null), timeoutMs);
   return { promise, cancel: () => finish(null) };
 }
@@ -89,7 +92,8 @@ async function uploadApnsToken(token: string): Promise<IosPushRegistrationResult
 
 function ensureApnsTokenListener(): void {
   if (!pushEmitter || registrationListener) return;
-  registrationListener = pushEmitter.addListener('register', (token: string) => {
+  registrationListener = pushEmitter.addListener('register', (...args: readonly Object[]) => {
+    const token = args[0];
     if (typeof token !== 'string' || !token) return;
     void isRemotePushOptedOut().then(disabled => {
       if (!disabled) return uploadApnsToken(token);
@@ -153,8 +157,18 @@ export function subscribeBeBossRemoteNotifications(
   onOpened: (notification: BeBossRemoteNotification) => void
 ): () => void {
   if (!pushEmitter) return () => undefined;
-  const received = pushEmitter.addListener('remoteNotification', onReceived);
-  const opened = pushEmitter.addListener('remoteNotificationOpened', onOpened);
+  const received = pushEmitter.addListener('remoteNotification', (...args: readonly Object[]) => {
+    const value = args[0];
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      onReceived(value as unknown as BeBossRemoteNotification);
+    }
+  });
+  const opened = pushEmitter.addListener('remoteNotificationOpened', (...args: readonly Object[]) => {
+    const value = args[0];
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      onOpened(value as unknown as BeBossRemoteNotification);
+    }
+  });
   return () => { received.remove(); opened.remove(); };
 }
 
