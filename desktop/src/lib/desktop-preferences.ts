@@ -28,5 +28,6 @@ export function isInstallationSetupCurrent(input: {
   // Previous releases stored values such as "1.4.2" in this field. Treat
   // those completed installations as schema v1 so updating the app does not
   // force the owner through the first-run wizard on every release.
-  return /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(completedVersion ?? "");
+  return INSTALLATION_SETUP_SCHEMA_VERSION === "1" &&
+    /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(completedVersion ?? "");
 }
