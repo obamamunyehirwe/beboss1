@@ -13,7 +13,7 @@ import type { DesktopPreferences } from "../lib/types";
 import { errorText } from "../lib/format";
 
 type AuthLang = "EN" | "RW" | "FR" | "SW";
-type AuthMode = "login" | "setup" | "verify";
+type AuthMode = "login" | "setup" | "verify" | "set-password";
 
 const AUTH_COPY: Record<AuthLang, {
   marketing: string; headline: string; headlineEm: string; headlineSub: string;
@@ -24,8 +24,8 @@ const AUTH_COPY: Record<AuthLang, {
   confirmPasswordLabel: string; codeLabel: string;
   usernamePlaceholder: string; phonePlaceholder: string; passwordPlaceholder: string;
   confirmPasswordPlaceholder: string; codePlaceholder: string;
-  signInBtn: string; startSetupBtn: string; sendCodeBtn: string; savePasswordBtn: string;
-  setupTitle: string; setupSubtitle: string; busy: string; changeOwner: string;
+  signInBtn: string; startSetupBtn: string; sendCodeBtn: string; verifyCodeBtn: string; savePasswordBtn: string;
+  setupTitle: string; setupSubtitle: string; phoneVerifiedNotice: string; busy: string; changeOwner: string;
   sentNotice: string; smsTip: string; secureNote: string;
   language: string; backToHome: string; backToSignIn: string;
 }> = {
@@ -49,8 +49,10 @@ const AUTH_COPY: Record<AuthLang, {
     signInBtn: "Sign in and open my dashboard",
     startSetupBtn: "First time? Set up or reset desktop password",
     sendCodeBtn: "Send one-time setup code",
-    savePasswordBtn: "Verify code and save password",
+    verifyCodeBtn: "Verify phone and continue",
+    savePasswordBtn: "Save desktop password",
     setupTitle: "Set up your desktop password",
+    phoneVerifiedNotice: "Phone verified. Choose and save your desktop password.",
     setupSubtitle: "This one-time step verifies your registered phone and creates a Supabase owner password for desktop sign-in. The Android password remains local: it is not copied from or checked against the phone. Type the same password here if you want the same password on both devices.",
     busy: "Please wait…",
     changeOwner: "Change owner details",
@@ -79,8 +81,10 @@ const AUTH_COPY: Record<AuthLang, {
     signInBtn: "Injira ufungure dashboard yanjye",
     startSetupBtn: "Ni ubwa mbere? Tegura cyangwa uhindure ijambo ry'ibanga",
     sendCodeBtn: "Ohereza kode yo gutegura",
-    savePasswordBtn: "Emeza kode ubike ijambo ry'ibanga",
+    verifyCodeBtn: "Emeza telefone ukomeze",
+    savePasswordBtn: "Bika ijambo ry'ibanga rya mudasobwa",
     setupTitle: "Tegura ijambo ry'ibanga rya mudasobwa",
+    phoneVerifiedNotice: "Telefone yemejwe. Hitamo ijambo ry'ibanga rya mudasobwa uribike.",
     setupSubtitle: "Iyi ntambwe ikorwa rimwe kugira ngo hemezwe telefone yawe hanyuma hashyirweho ijambo ry'ibanga rya Supabase ryo kwinjira kuri mudasobwa. Ijambo ry'ibanga rya Android riguma kuri telefone; ntirikopororwa cyangwa ngo rigenzurwe na cloud. Andika iryo ryo kuri telefone hano niba ushaka ko bihura.",
     busy: "Tegereza…", changeOwner: "Hindura amakuru y'umukuru",
     sentNotice: "Kode yo gutegura ijambo ry'ibanga yasabwe kuri telefone y'umukuru yanditse.",
@@ -108,8 +112,10 @@ const AUTH_COPY: Record<AuthLang, {
     signInBtn: "Se connecter et ouvrir le tableau de bord",
     startSetupBtn: "Première connexion ? Créer ou réinitialiser le mot de passe",
     sendCodeBtn: "Envoyer le code de configuration",
-    savePasswordBtn: "Vérifier le code et enregistrer le mot de passe",
+    verifyCodeBtn: "Vérifier le téléphone et continuer",
+    savePasswordBtn: "Enregistrer le mot de passe du bureau",
     setupTitle: "Configurer le mot de passe du bureau",
+    phoneVerifiedNotice: "Téléphone vérifié. Choisissez et enregistrez le mot de passe du bureau.",
     setupSubtitle: "Cette étape unique vérifie le téléphone enregistré et crée un mot de passe Supabase pour la connexion au bureau. Le mot de passe Android reste local : il n'est ni copié ni comparé par le cloud. Saisissez la même valeur ici pour utiliser le même mot de passe sur les deux appareils.",
     busy: "Veuillez patienter…", changeOwner: "Modifier les coordonnées",
     sentNotice: "Un code de configuration a été demandé pour votre téléphone de propriétaire enregistré.",
@@ -137,8 +143,10 @@ const AUTH_COPY: Record<AuthLang, {
     signInBtn: "Ingia na ufungue dashibodi",
     startSetupBtn: "Mara ya kwanza? Tengeneza au weka upya nenosiri",
     sendCodeBtn: "Tuma namba ya usanidi",
-    savePasswordBtn: "Thibitisha namba na uhifadhi nenosiri",
+    verifyCodeBtn: "Thibitisha simu na uendelee",
+    savePasswordBtn: "Hifadhi nenosiri la kompyuta",
     setupTitle: "Sanidi nenosiri la kompyuta",
+    phoneVerifiedNotice: "Simu imethibitishwa. Chagua na uhifadhi nenosiri la kompyuta.",
     setupSubtitle: "Hatua hii ya mara moja inathibitisha simu iliyosajiliwa na kuunda nenosiri la Supabase kwa kuingia kwenye kompyuta. Nenosiri la Android hubaki kwenye simu; halinakiliwi wala kulinganishwa na wingu. Andika nenosiri hilo hilo hapa ikiwa unataka kutumia nenosiri moja kwenye vifaa vyote viwili.",
     busy: "Tafadhali subiri…", changeOwner: "Badilisha maelezo ya mmiliki",
     sentNotice: "Ombi la namba ya usanidi limetumwa kwa simu ya mmiliki iliyosajiliwa.",
@@ -232,7 +240,19 @@ export function AuthScreen({
     finally { setBusy(false); }
   }
 
-  async function verifyAndSavePassword(event: React.FormEvent) {
+  async function verifySetupCode(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const owner = credentials();
+      await verifyOwnerOtp(owner.phone, code);
+      setMode("set-password");
+      setNotice(t.phoneVerifiedNotice);
+    } catch (e) { setError(errorText(e)); }
+    finally { setBusy(false); }
+  }
+
+  async function saveNewPassword(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true); setError(""); setNotice("");
     try {
@@ -243,7 +263,6 @@ export function AuthScreen({
       if (password.trim() !== confirmPassword.trim()) {
         throw new Error("The password confirmation does not match.");
       }
-      await verifyOwnerOtp(owner.phone, code);
       await setOwnerPassword(password);
       await finishAuthentication(owner);
     } catch (e) { setError(errorText(e)); }
@@ -325,31 +344,26 @@ export function AuthScreen({
         <p className="muted">{mode === "login" ? t.formSubtitle : t.setupSubtitle}</p>
 
         <form
-          onSubmit={mode === "login" ? handleSignIn : mode === "setup" ? sendSetupCode : verifyAndSavePassword}
+          onSubmit={mode === "login" ? handleSignIn : mode === "setup" ? sendSetupCode : mode === "verify" ? verifySetupCode : saveNewPassword}
           className="auth-form"
         >
           <label>{t.usernameLabel}
-            <input value={username} onChange={(e) => setUsername(e.target.value)} minLength={2} maxLength={80} autoComplete="username" required disabled={mode === "verify"} placeholder={t.usernamePlaceholder} />
+            <input value={username} onChange={(e) => setUsername(e.target.value)} minLength={2} maxLength={80} autoComplete="username" required disabled={mode === "verify" || mode === "set-password"} placeholder={t.usernamePlaceholder} />
           </label>
           <label>{t.phoneLabel}
             <input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" autoComplete="tel" required disabled={mode === "verify"} placeholder={t.phonePlaceholder} />
           </label>
 
-          {mode === "login" && <label>{t.passwordLabel}
+          {(mode === "login" || mode === "set-password") && <label>{t.passwordLabel}
             <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" autoComplete="current-password" minLength={6} maxLength={128} required placeholder={t.passwordPlaceholder} />
           </label>}
 
-          {mode === "verify" && <>
-            <label>{t.codeLabel}
-              <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 8))} inputMode="numeric" autoComplete="one-time-code" minLength={4} maxLength={8} required placeholder={t.codePlaceholder} />
-            </label>
-            <label>{t.passwordLabel}
-              <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" autoComplete="new-password" minLength={6} maxLength={128} required placeholder={t.passwordPlaceholder} />
-            </label>
-            <label>{t.confirmPasswordLabel}
-              <input value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} type="password" autoComplete="new-password" minLength={6} maxLength={128} required placeholder={t.confirmPasswordPlaceholder} />
-            </label>
-          </>}
+          {mode === "verify" && <label>{t.codeLabel}
+            <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 8))} inputMode="numeric" autoComplete="one-time-code" minLength={4} maxLength={8} required placeholder={t.codePlaceholder} />
+          </label>}
+          {mode === "set-password" && <label>{t.confirmPasswordLabel}
+            <input value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} type="password" autoComplete="new-password" minLength={6} maxLength={128} required placeholder={t.confirmPasswordPlaceholder} />
+          </label>}
 
           {error && <div className="inline-alert error"><AlertTriangle size={16} />{error}</div>}
           {notice && <div className="inline-alert info"><ShieldCheck size={16} />{notice}</div>}
@@ -360,7 +374,7 @@ export function AuthScreen({
 
           <button className="btn-primary full" disabled={busy}>
             {busy ? <LoaderCircle className="spin" size={18} /> : mode === "login" ? <ShieldCheck size={18} /> : mode === "setup" ? <Smartphone size={18} /> : <KeyRound size={18} />}
-            {busy ? t.busy : mode === "login" ? t.signInBtn : mode === "setup" ? t.sendCodeBtn : t.savePasswordBtn}
+            {busy ? t.busy : mode === "login" ? t.signInBtn : mode === "setup" ? t.sendCodeBtn : mode === "verify" ? t.verifyCodeBtn : t.savePasswordBtn}
           </button>
 
           {mode === "login" && <button
@@ -384,7 +398,7 @@ export function AuthScreen({
               onClick={returnToSignIn}
               disabled={busy}
             >{t.backToSignIn}</button>}
-            {mode === "verify" && <button
+            {(mode === "verify" || mode === "set-password") && <button
               type="button"
               className="btn-quiet full"
               onClick={returnToSignIn}
