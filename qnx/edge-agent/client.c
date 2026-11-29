@@ -75,7 +75,7 @@ static int send_request(int connection, uint16_t opcode, uint32_t sequence,
     }
 
     result = MsgSend(connection, &request,
-                     offsetof(beboss_edge_request_t, payload) + payload_length,
+                     (int)(offsetof(beboss_edge_request_t, payload) + payload_length),
                      &reply, sizeof(reply));
     if (result == -1) {
         perror("BeBoss QNX IPC smoke test: MsgSend");
@@ -123,7 +123,7 @@ static int benchmark_msgsend(int connection)
         started = monotonic_nanoseconds();
         if (started == 0u ||
             MsgSend(connection, &request,
-                     offsetof(beboss_edge_request_t, payload) + request.payload_length,
+                     (int)(offsetof(beboss_edge_request_t, payload) + request.payload_length),
                      &reply, sizeof(reply)) == -1) {
             perror("BeBoss QNX IPC benchmark: MsgSend");
             return EXIT_FAILURE;
