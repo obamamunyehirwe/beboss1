@@ -31,7 +31,7 @@ The source also uses transactional admin-team grant/revoke RPCs for role/profile
 The post-migration security advisor returned:
 
 - **12 informational RLS-without-policy findings.** These are private or server-only tables, including credential, rate-limit, payment ledger, secret and admin-grant tables. They are intentionally not made publicly readable; do not add permissive policies merely to silence this informational warning.
-- **11 authenticated-callable SECURITY DEFINER warnings.** The functions include intentional admin RPCs used by the application, plus the newly installed guarded delete/revocation RPCs. Their internal role/permission checks and anonymous denial tests must remain in place. This warning is not proof of a bypass, but it is a reason to keep the permission tests and review each exposed function.
+- **13 authenticated-callable SECURITY DEFINER warnings.** The functions include intentional admin RPCs used by the application, plus the newly installed guarded delete/revocation RPCs. Their internal role/permission checks and anonymous denial tests must remain in place. This warning is not proof of a bypass, but it is a reason to keep the permission tests and review each exposed function.
 - **Leaked-password protection remains disabled.** This is an Auth dashboard setting and was not changed by the SQL migrations. Enable it in Supabase Dashboard → Authentication → Security and Protection, then rerun the security advisor.
 
 The advisor reported no health lints. The informational unused-index findings are not removed automatically; index removal needs query-plan and workload evidence.
