@@ -400,12 +400,9 @@ tasks.configureEach {
     dependsOn(validateReleaseSigningConfiguration)
     dependsOn(validateSentryDsnConfiguration)
     dependsOn(validateAndroidCloudConfiguration)
-    if (name.contains("Secure", ignoreCase = true)) {
-      dependsOn(validateSecureMigrationApproval)
-    }
-    if (name.contains("Transition", ignoreCase = true)) {
-      dependsOn(validateCredentialPepperConfiguration)
-    }
+    // The app now has one production release build type. Every release package
+    // must pass the explicit first-release / migration / secure-update approval gate.
+    dependsOn(validateSecureMigrationApproval)
   }
 }
 
