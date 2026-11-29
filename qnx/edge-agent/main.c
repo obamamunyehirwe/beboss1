@@ -6,6 +6,7 @@
  */
 #include <errno.h>
 #include <stdint.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -247,7 +248,8 @@ int main(void)
         }
 
         make_reply(&received.request, &reply);
-        if (MsgReply(receive_id, EOK, &reply, sizeof(reply)) == -1) {
+        if (MsgReply(receive_id, EOK, &reply,
+                     offsetof(beboss_edge_reply_t, payload) + reply.payload_length) == -1) {
             perror("BeBoss QNX edge agent: MsgReply");
         }
     }
