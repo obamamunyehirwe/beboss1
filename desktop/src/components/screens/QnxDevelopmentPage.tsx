@@ -68,6 +68,7 @@ export function QnxDevelopmentPage() {
   const [stagedArchitecture, setStagedArchitecture] = useState("");
   const [builtArchitecture, setBuiltArchitecture] = useState("");
   const [qemuLogActive, setQemuLogActive] = useState(false);
+  const [acceptanceValidated, setAcceptanceValidated] = useState(false);
   const [qemuLog, setQemuLog] = useState("");
   const [qemuLogOffset, setQemuLogOffset] = useState(0);
   const qemuLogOffsetRef = useRef(0);
@@ -160,6 +161,9 @@ export function QnxDevelopmentPage() {
     setBusy(name);
     setError("");
     setResult(null);
+    if (["build-suite", "agent", "client", "resmgr", "resmgr-test", "tcp-bridge", "qemu-stage", "qemu-build", "qemu-run"].includes(name)) {
+      setAcceptanceValidated(false);
+    }
     if (["build-suite", "agent", "client", "resmgr", "resmgr-test", "tcp-bridge", "qemu-stage"].includes(name)) {
       setStagedArchitecture("");
       setBuiltArchitecture("");
@@ -168,6 +172,7 @@ export function QnxDevelopmentPage() {
     try {
       const next = await operation();
       setResult(next);
+      if (name === "evidence") setAcceptanceValidated(true);
       if (name === "qemu-stage") {
         setStagedArchitecture(effectiveTargetArch);
         setBuiltArchitecture("");
@@ -224,7 +229,10 @@ export function QnxDevelopmentPage() {
         }
         qemuLogOffsetRef.current = chunk.nextOffset;
         setQemuLogOffset(chunk.nextOffset);
-        if (chunk.text) setQemuLog((current) => (current + chunk.text).slice(-200000));
+        if (chunk.text) {
+          setAcceptanceValidated(false);
+          setQemuLog((current) => (current + chunk.text).slice(-200000));
+        }
       } catch (cause) {
         if (!disposed) setError(cause instanceof Error ? cause.message : String(cause));
       } finally {
@@ -398,9 +406,12 @@ export function QnxDevelopmentPage() {
             <button className="btn-primary" disabled={!qemuLog || Boolean(busy)} onClick={() => void runOperation("evidence", () => invoke<QnxResult>("qnx_validate_qemu_evidence", { architecture: effectiveTargetArch }))}>
               {busy === "evidence" ? <LoaderCircle size={15} className="spin" /> : <CheckCircle2 size={15} />} Validate QNX acceptance
             </button>
+            <button className="btn-outline" disabled={!acceptanceValidated || Boolean(busy)} onClick={() => void runOperation("evidence-export", () => invoke<QnxResult>("qnx_export_evidence_bundle", { architecture: effectiveTargetArch }))}>
+              {busy === "evidence-export" ? <LoaderCircle size={15} className="spin" /> : <HardDrive size={15} />} Export judge evidence bundle
+            </button>
           </div>
         </div>
-        <p className="settings-section-description">Validation reads the complete QEMU guest log—not the browser preview—and requires the edge-agent, POS resource-manager and TCP bridge startup markers, IPC and POS smoke tests, watchdog timeout plus recovery, and a valid 1,000-iteration benchmark. A passing report is saved beside the guest log with its SHA-256 digest.</p>
+        <p className="settings-section-description">Validation reads the complete QEMU guest log—not the browser preview—and requires the edge-agent, POS resource-manager and TCP bridge startup markers, a checksum-verified host receipt, IPC and POS smoke tests, watchdog timeout plus recovery, and a valid 1,000-iteration benchmark. A passing report is saved beside the guest log with its SHA-256 digest. The export action is enabled only while that validated report still matches the current guest log and source-bound build/staging manifests.</p>
         <pre className="qnx-output" aria-label="QNX QEMU console output">{qemuLog || "Waiting for output/qemu.out. Launch the headless QEMU image to stream boot, Neutrino IPC benchmark and watchdog test output here."}</pre>
         <div className="form-footer">
           <span className="muted small-text">Read offset: {qemuLogOffset.toLocaleString()} bytes · {qemuLogActive ? "Streaming" : "Paused"}</span>
