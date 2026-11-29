@@ -251,6 +251,10 @@ The native validator reads the complete `output/qemu.out` file and requires all 
 
 On success, BeBoss writes `output/beboss-qnx-acceptance-report.json`. The report records the architecture, guest-log byte count and SHA-256, individual marker checks, measured benchmark statistics and explicit interpretation limits. The report is generated from the current QEMU guest log; the host-side Rust unit tests test the parser and rejection behavior, but they do not simulate or claim a QNX guest run.
 
+After a passing validation, select **Export judge evidence bundle**. The native exporter re-checks that the acceptance report still matches the current guest log, validates the source-to-binary build report and QEMU staging manifest, then creates a `beboss-qnx-evidence-<architecture>-<timestamp>.tar.gz` archive under the QEMU `output` directory. It contains the guest log, acceptance report, build report and sidecar, all five target binaries and sidecars, staged manifest and snippets, checked-in QNX source, and both reviewer documents. Its `bundle-manifest.json` lists every archived file's size and SHA-256. Export is refused when evidence has changed or is stale.
+
+The export archive is intended for technical review and Devpost supporting material. It does not convert QEMU measurements into target-hardware claims.
+
 Before validating, use the QNX receipt-route controls to detect the guest IP, enable and save the route, then select **Send diagnostic receipt to QNX**. This sends a clearly marked TEST ONLY — NO SALE frame from the host through TCP 8799 and requires the Neutrino agent's acceptance acknowledgement. The guest bridge emits `TCP_RECEIPT_ACCEPTED`; this proves the host-to-guest message path, not physical paper output.
 
 A missing marker causes validation to fail with the missing checks listed. Rebuild and boot the staged image again after changing a guest binary; old console output is not evidence for a newer executable.
@@ -270,7 +274,7 @@ The agent should emit `WATCHDOG timeout=client-heartbeat` during the induced idl
 | File | What to inspect |
 |---|---|
 | `desktop/src/components/screens/QnxDevelopmentPage.tsx` | SDK status, target selection, build actions, staging workflow, embedded headless console, guest IP and receipt-route UI |
-| `desktop/src-tauri/src/qnx.rs` | SDK/compiler checks, qcc build commands, artifact hashes, staged manifest verification, mkqnximage integration, QEMU log polling, benchmark parsing, guest acceptance report, route configuration and host TCP receipt delivery |
+| `desktop/src-tauri/src/qnx.rs` | SDK/compiler checks, qcc build commands, source-to-binary attestation, staged manifest verification, mkqnximage integration, QEMU log polling, benchmark parsing, guest acceptance report, checksum-verified receipt routing and judge evidence TAR.GZ export |
 | `desktop/src-tauri/src/main.rs` | Tauri command registration and the existing ESC/POS print path that now conditionally routes to QNX |
 | `qnx/edge-agent/protocol.h` | Shared versioned IPC protocol and bounded payloads |
 | `qnx/edge-agent/main.c` | Named channel, Neutrino receive/reply, health/echo/receipt processing, pulse heartbeat and monotonic watchdog |
