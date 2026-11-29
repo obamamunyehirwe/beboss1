@@ -22,8 +22,8 @@ export function parseDesktopDeviceCredential(
   try {
     const candidate = JSON.parse(value) as Record<string, unknown>;
     if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return null;
-    const accessExpiresAt = Number(candidate.accessExpiresAt);
-    const refreshExpiresAt = Number(candidate.refreshExpiresAt);
+    const accessExpiresAt = candidate.accessExpiresAt;
+    const refreshExpiresAt = candidate.refreshExpiresAt;
     if (
       candidate.version !== 1 ||
       candidate.shopId !== expectedShopId ||
@@ -33,6 +33,8 @@ export function parseDesktopDeviceCredential(
       !DEVICE_TOKEN_PATTERN.test(candidate.accessToken) ||
       typeof candidate.refreshToken !== "string" ||
       !DEVICE_TOKEN_PATTERN.test(candidate.refreshToken) ||
+      typeof accessExpiresAt !== "number" ||
+      typeof refreshExpiresAt !== "number" ||
       !Number.isSafeInteger(accessExpiresAt) ||
       !Number.isSafeInteger(refreshExpiresAt) ||
       accessExpiresAt <= 0 ||
@@ -71,14 +73,14 @@ export function isDesktopDeviceCredentialResponse(
 ): value is Omit<DesktopDeviceCredential, "version" | "shopId"> & { deviceId: string } {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const candidate = value as Record<string, unknown>;
-  const accessExpiresAt = Number(candidate.accessExpiresAt);
-  const refreshExpiresAt = Number(candidate.refreshExpiresAt);
+  const accessExpiresAt = candidate.accessExpiresAt;
+  const refreshExpiresAt = candidate.refreshExpiresAt;
   return candidate.deviceId === expectedDeviceId &&
     candidate.role === "OWNER" &&
     typeof candidate.accessToken === "string" && DEVICE_TOKEN_PATTERN.test(candidate.accessToken) &&
     typeof candidate.refreshToken === "string" && DEVICE_TOKEN_PATTERN.test(candidate.refreshToken) &&
-    Number.isSafeInteger(accessExpiresAt) && accessExpiresAt > now &&
+    typeof accessExpiresAt === "number" && Number.isSafeInteger(accessExpiresAt) && accessExpiresAt > now &&
     accessExpiresAt <= now + 24 * 60 * 60 * 1000 + 5 * 60 * 1000 &&
-    Number.isSafeInteger(refreshExpiresAt) && refreshExpiresAt > accessExpiresAt &&
+    typeof refreshExpiresAt === "number" && Number.isSafeInteger(refreshExpiresAt) && refreshExpiresAt > accessExpiresAt &&
     refreshExpiresAt <= now + 90 * 24 * 60 * 60 * 1000 + 5 * 60 * 1000;
 }
