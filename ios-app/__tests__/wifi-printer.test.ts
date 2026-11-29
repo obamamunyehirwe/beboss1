@@ -1,3 +1,5 @@
+jest.mock('react-native-tcp-socket', () => ({ createConnection: jest.fn() }));
+
 import { validateWifiPrinterTarget } from '../src/services/wifi-printer';
 
 describe('Wi-Fi ESC/POS printer target validation', () => {
