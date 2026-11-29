@@ -373,6 +373,24 @@ async function authorizeIosDevice(
   };
 }
 
+async function getIosLanSecret(
+  req: Request, url: string, publishableKey: string, admin: any
+): Promise<Row> {
+  const device = await authorizeIosDevice(req, url, publishableKey);
+  if (device.role !== "OWNER" && device.role !== "MANAGER") {
+    throw new Error("Only a shop owner or assigned branch manager can use secure local-network sync.");
+  }
+  const result = await admin.from("shop_accounts")
+    .select("lan_sync_secret,remote_kill_switch")
+    .eq("id", device.shopId)
+    .maybeSingle();
+  const secret = text(result.data?.lan_sync_secret).trim().toLowerCase();
+  if (result.error || !result.data || result.data.remote_kill_switch === true || !/^[a-f0-9]{64}$/.test(secret)) {
+    throw new Error("The shop has not provisioned its protected LAN pairing key. Connect an owner Android terminal to BeBoss Cloud first.");
+  }
+  return { ok: true, shopId: device.shopId, secret, role: device.role, branchId: device.branchId };
+}
+
 async function getSnapshotSecrets(admin: any, shopId: string): Promise<{ shopSecret: string; legacySecret: string }> {
   const shopResult = await admin.from("shop_accounts")
     .select("lan_sync_secret,remote_kill_switch")
@@ -1093,6 +1111,9 @@ Deno.serve(async (req: Request) => {
     if (body.action === "refresh") {
       const result = await refreshDevice(body, admin);
       return json(200, result);
+    }
+    if (body.action === "lan_secret") {
+      return json(200, await getIosLanSecret(req, url, publishableKey, admin));
     }
     if (body.action === "sync_status" || body.action === "sync_download" || body.action === "sync_upload" ||
         body.action === "share_export" || body.action === "share_import" ||

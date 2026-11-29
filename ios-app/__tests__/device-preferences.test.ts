@@ -21,27 +21,27 @@ describe('iPhone device preferences', () => {
   });
 
   it('normalizes corrupt or unsupported values to supported device options', () => {
-    expect(normalizeIosDevicePreferences({ idleLockMinutes: 999, receiptPaperWidthMm: 100 }))
+    expect(normalizeIosDevicePreferences({ idleLockMinutes: 999, receiptPaperWidthMm: 100, language: 'xx', theme: 'neon', notificationsEnabled: 'yes', backgroundSyncEnabled: 'no' }))
       .toEqual(DEFAULT_IOS_DEVICE_PREFERENCES);
   });
 
   it('loads a saved device-local preference record', async () => {
     (Keychain.getGenericPassword as jest.Mock).mockResolvedValue({
       username: 'BeBoss iPhone device preferences',
-      password: JSON.stringify({ idleLockMinutes: 15, receiptPaperWidthMm: 80 })
+      password: JSON.stringify({ idleLockMinutes: 15, receiptPaperWidthMm: 80, language: 'rw', theme: 'DARK', notificationsEnabled: true, backgroundSyncEnabled: false })
     });
     await expect(loadIosDevicePreferences()).resolves.toEqual({
       idleLockMinutes: 15,
-      receiptPaperWidthMm: 80
+      receiptPaperWidthMm: 80, language: 'rw', theme: 'DARK', notificationsEnabled: true, backgroundSyncEnabled: false
     });
   });
 
   it('saves preferences using device-only Keychain accessibility', async () => {
     (Keychain.setGenericPassword as jest.Mock).mockResolvedValue(true);
-    await saveIosDevicePreferences({ idleLockMinutes: 1, receiptPaperWidthMm: 58 });
+    await saveIosDevicePreferences({ ...DEFAULT_IOS_DEVICE_PREFERENCES, idleLockMinutes: 1 });
     expect(Keychain.setGenericPassword).toHaveBeenCalledWith(
       'BeBoss iPhone device preferences',
-      JSON.stringify({ idleLockMinutes: 1, receiptPaperWidthMm: 58 }),
+      JSON.stringify({ ...DEFAULT_IOS_DEVICE_PREFERENCES, idleLockMinutes: 1 }),
       expect.objectContaining({
         service: 'rw.beboss.ios.device-preferences',
         accessible: 'device-only'

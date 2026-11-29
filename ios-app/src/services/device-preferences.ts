@@ -1,54 +1,53 @@
 import * as Keychain from 'react-native-keychain';
+import type { BeBossLanguage, BeBossTheme } from './localization';
 
 const SERVICE = 'rw.beboss.ios.device-preferences';
 
 export type IdleLockMinutes = 0 | 1 | 5 | 15 | 30;
 export type ReceiptPaperWidthMm = 58 | 80;
-
 export type IosDevicePreferences = {
   idleLockMinutes: IdleLockMinutes;
   receiptPaperWidthMm: ReceiptPaperWidthMm;
+  language: BeBossLanguage;
+  theme: BeBossTheme;
+  notificationsEnabled: boolean;
+  backgroundSyncEnabled: boolean;
 };
 
 export const DEFAULT_IOS_DEVICE_PREFERENCES: IosDevicePreferences = {
-  idleLockMinutes: 5,
-  receiptPaperWidthMm: 58
+  idleLockMinutes: 5, receiptPaperWidthMm: 58, language: 'en',
+  theme: 'SYSTEM', notificationsEnabled: false, backgroundSyncEnabled: true
 };
 
 export function normalizeIosDevicePreferences(value: unknown): IosDevicePreferences {
   if (!value || typeof value !== 'object') return { ...DEFAULT_IOS_DEVICE_PREFERENCES };
   const source = value as Record<string, unknown>;
   const idle = Number(source.idleLockMinutes);
-  const width = Number(source.receiptPaperWidthMm);
   return {
     idleLockMinutes: ([0, 1, 5, 15, 30] as number[]).includes(idle)
-      ? idle as IdleLockMinutes
-      : DEFAULT_IOS_DEVICE_PREFERENCES.idleLockMinutes,
-    receiptPaperWidthMm: width === 80 ? 80 : 58
+      ? idle as IdleLockMinutes : DEFAULT_IOS_DEVICE_PREFERENCES.idleLockMinutes,
+    receiptPaperWidthMm: Number(source.receiptPaperWidthMm) === 80 ? 80 : 58,
+    language: source.language === 'rw' || source.language === 'fr' || source.language === 'sw' ? source.language : 'en',
+    theme: source.theme === 'LIGHT' || source.theme === 'DARK' || source.theme === 'SYSTEM' ? source.theme : 'SYSTEM',
+    notificationsEnabled: source.notificationsEnabled === true,
+    backgroundSyncEnabled: source.backgroundSyncEnabled !== false
   };
 }
 
-/** Preferences are local to this iPhone and never enter shop snapshots or DataShare files. */
+/** Device preferences are Keychain-local and never enter shop snapshots or DataShare packages. */
 export async function loadIosDevicePreferences(): Promise<IosDevicePreferences> {
   try {
     const stored = await Keychain.getGenericPassword({ service: SERVICE });
     if (!stored || !stored.password) return { ...DEFAULT_IOS_DEVICE_PREFERENCES };
     return normalizeIosDevicePreferences(JSON.parse(stored.password));
-  } catch {
-    // A damaged preference record must not block POS startup or unlock.
-    return { ...DEFAULT_IOS_DEVICE_PREFERENCES };
-  }
+  } catch { return { ...DEFAULT_IOS_DEVICE_PREFERENCES }; }
 }
 
 export async function saveIosDevicePreferences(value: IosDevicePreferences): Promise<void> {
-  const normalized = normalizeIosDevicePreferences(value);
   const saved = await Keychain.setGenericPassword(
     'BeBoss iPhone device preferences',
-    JSON.stringify(normalized),
-    {
-      service: SERVICE,
-      accessible: Keychain.ACCESSIBLE.WHEN_UNLOCKED_THIS_DEVICE_ONLY
-    }
+    JSON.stringify(normalizeIosDevicePreferences(value)),
+    { service: SERVICE, accessible: Keychain.ACCESSIBLE.WHEN_UNLOCKED_THIS_DEVICE_ONLY }
   );
   if (!saved) throw new Error('iPhone device preferences could not be saved to Keychain.');
 }

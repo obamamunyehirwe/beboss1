@@ -318,6 +318,18 @@ async function postIosDeviceAction<T extends Record<string, any>>(
   return body as T;
 }
 
+export async function fetchIosLanSecret(): Promise<{ shopId: string; secret: string; role: 'OWNER' | 'MANAGER'; branchId: string }> {
+  const reply = await postIosDeviceAction<{
+    ok: true; shopId: string; secret: string; role: 'OWNER' | 'MANAGER'; branchId: string
+  }>('lan_secret');
+  const device = await getIosDeviceCredential();
+  if (!device || reply.shopId !== device.shopId || !/^[a-f0-9]{64}$/.test(reply.secret) ||
+      !['OWNER', 'MANAGER'].includes(reply.role)) {
+    throw new Error('The server did not authorize a valid shop-scoped LAN pairing key for this iPhone.');
+  }
+  return { shopId: reply.shopId, secret: reply.secret, role: reply.role, branchId: reply.branchId || '' };
+}
+
 export async function getIosCloudSyncStatus(): Promise<IosCloudSyncStatus> {
   const credential = await getIosDeviceCredential();
   if (!credential) {

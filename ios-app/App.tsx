@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, AppState, KeyboardAvoidingView, Linking, Modal, Platform, Pressable,
-  ScrollView, StatusBar, StyleSheet, Text, TextInput, View
+  ActivityIndicator, Alert, AppState, KeyboardAvoidingView, Linking, Modal, Platform,
+  StatusBar, StyleSheet, useColorScheme
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import NetInfo from '@react-native-community/netinfo';
@@ -42,6 +42,21 @@ import { DEFAULT_IOS_DEVICE_PREFERENCES, loadIosDevicePreferences, saveIosDevice
 import type { IosDevicePreferences } from './src/services/device-preferences';
 import { wrapReceiptLines } from './src/services/receipt-format';
 import { customerStatementPdf } from './src/core/customer-statement';
+import {
+  BeBossText as Text, BeBossTextInput as TextInput, BeBossView as View,
+  BeBossPressable as Pressable, BeBossScrollView as ScrollView,
+  setBeBossPresentation, isBeBossDarkTheme
+} from './src/services/presentation';
+import { LANGUAGE_OPTIONS, type BeBossTheme } from './src/services/localization';
+import {
+  discoverBeBossHubs, fetchBeBossHubInfo, startIosLanHub, stopIosLanHub,
+  synchronizeWithBeBossHub, type BeBossLanHub, type BeBossLanHubStatus
+} from './src/services/lan-sync';
+import {
+  getBeBossNotificationPermission, requestBeBossNotificationPermission,
+  sendBeBossLocalNotification, sendBeBossNotificationTest
+} from './src/services/notifications';
+import { configureIosBackgroundFetch, setIosBackgroundSyncEnabled } from './src/services/background-sync';
 
 type Screen = 'dashboard' | 'pos' | 'inventory' | 'customers' | 'sales' | 'reports' | 'purchases' | 'branches' | 'staff' | 'sync' | 'subscription' | 'settings' | 'admin';
 type ModalName = 'product' | 'adjust' | 'customer' | 'payment' | 'checkout' | 'quickSale' | 'purchase' | 'branch' | 'transfer' | 'staff' | 'settings' | 'scanner' | 'backup' | null;
@@ -56,6 +71,7 @@ const initialProfileForm = {
 
 function AppRoot(): React.JSX.Element {
   const [screen, setScreen] = useState<Screen>('dashboard');
+  const systemColorScheme = useColorScheme() || 'light';
   const [modal, setModal] = useState<ModalName>(null);
   const [snapshot, setSnapshot] = useState<StoreSnapshot | null>(null);
   const [actor, setActor] = useState<Staff | null>(null);
@@ -124,6 +140,11 @@ function AppRoot(): React.JSX.Element {
   const [showScanner, setShowScanner] = useState(false);
   const [devicePreferences, setDevicePreferences] = useState<IosDevicePreferences>({ ...DEFAULT_IOS_DEVICE_PREFERENCES });
   const [localDatabaseHealth, setLocalDatabaseHealth] = useState<DatabaseIntegrityResult | null>(null);
+  const [lanHubs, setLanHubs] = useState<BeBossLanHub[]>([]);
+  const [lanHubStatus, setLanHubStatus] = useState<BeBossLanHubStatus | null>(null);
+  const [lanIpInput, setLanIpInput] = useState('');
+  const [notificationPermission, setNotificationPermission] = useState(false);
+  const devicePreferencesRef = useRef(devicePreferences);
   const autoLockBackgroundAtRef = useRef(0);
   const printer = useBluetoothPrinters();
 
@@ -134,6 +155,48 @@ function AppRoot(): React.JSX.Element {
     });
     return () => { mounted = false; };
   }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    void getBeBossNotificationPermission().then(granted => {
+      if (mounted) setNotificationPermission(granted);
+    }).catch(() => { if (mounted) setNotificationPermission(false); });
+    void configureIosBackgroundFetch(async result => {
+      if (!mounted || result.state !== 'SYNCED') return;
+      setDiagnostics(previous => ({
+        ...previous, pending: result.remaining ?? previous.pending, failed: 0,
+        lastSyncAt: result.updatedAt ?? Date.now()
+      }));
+      if (devicePreferencesRef.current.notificationsEnabled) {
+        void sendBeBossLocalNotification('sync', 'BeBoss background sync completed',
+          result.remaining ? result.remaining + ' local changes remain queued.' : 'All accepted cloud changes are up to date.');
+      }
+    }).then(() => {
+      if (mounted && devicePreferencesRef.current.backgroundSyncEnabled) return setIosBackgroundSyncEnabled(true);
+    }).catch((caught: any) => {
+      if (mounted) setError(caught?.message || 'iOS background sync could not be configured.');
+    });
+    return () => {
+      mounted = false;
+      void setIosBackgroundSyncEnabled(false);
+    };
+  }, []);
+
+  useEffect(() => {
+    void setIosBackgroundSyncEnabled(devicePreferences.backgroundSyncEnabled).catch(() => undefined);
+  }, [devicePreferences.backgroundSyncEnabled]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', nextState => {
+      if (nextState === 'background' && lanHubStatus?.running) {
+        stopIosLanHub();
+        setLanHubStatus(null);
+        setNotice('The iPhone LAN hub stopped while iOS suspended BeBoss. Start it again when the app is open.');
+      }
+    });
+    return () => { subscription.remove(); stopIosLanHub(); };
+  }, [lanHubStatus?.running]);
+
 
   // Lock the local staff session after the configured time spent in the background.
   // This is independent of cloud enrollment so offline-only shops receive the same protection.
@@ -160,6 +223,8 @@ function AppRoot(): React.JSX.Element {
     return () => subscription.remove();
   }, [actor?.id, devicePreferences.idleLockMinutes]);
 
+  devicePreferencesRef.current = devicePreferences;
+  setBeBossPresentation(devicePreferences.language, devicePreferences.theme, systemColorScheme);
   const profile = snapshot?.profile || null;
   const currency = profile?.currencySymbol || 'RWF';
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
@@ -424,6 +489,15 @@ function AppRoot(): React.JSX.Element {
     };
     const ok = await run(async () => {
       const sale = await checkout(input, actor!);
+      if (devicePreferencesRef.current.notificationsEnabled) {
+        void sendBeBossLocalNotification('sales', 'Sale completed',
+          sale.receiptNumber + ' · ' + money(sale.totalAmount, currency) + ' · ' + sale.paymentStatus);
+        void loadSnapshot(actor!.id).then(updated => {
+          updated.products.filter(product => product.quantityInStock <= product.lowStockThreshold).slice(0, 3)
+            .forEach(product => void sendBeBossLocalNotification('inventory', 'Low stock alert',
+              product.name + ' · ' + product.quantityInStock + ' remaining'));
+        }).catch(() => undefined);
+      }
       setReceiptNumber(sale.receiptNumber);
       setCart([]);
       setCustomerChoice('');
@@ -451,6 +525,9 @@ function AppRoot(): React.JSX.Element {
     }
     const ok = await run(async () => {
       const sale = await quickCustomSale(form.description || 'Custom Quick Item', amount, form.paymentMethod || 'CASH', actor!);
+      if (devicePreferencesRef.current.notificationsEnabled) {
+        void sendBeBossLocalNotification('sales', 'Quick sale completed', sale.receiptNumber + ' · ' + money(sale.totalAmount, currency));
+      }
       setReceiptNumber(sale.receiptNumber);
       setModal(null);
       Alert.alert('Quick sale completed', sale.receiptNumber + '\nTotal: ' + money(sale.totalAmount, currency) + '\nProfit: ' + money(sale.totalProfit, currency));
@@ -532,6 +609,11 @@ function AppRoot(): React.JSX.Element {
     const amount = Number(form.amount);
     const completed = await run(async () => {
       await recordCustomerPayment(selectedCustomerId, amount, form.method, form.note || '', actor!);
+      const paidCustomer = snapshot?.customers.find(item => item.id === selectedCustomerId);
+      if (devicePreferencesRef.current.notificationsEnabled) {
+        void sendBeBossLocalNotification('debts', 'Customer payment recorded',
+          (paidCustomer?.name || 'Customer') + ' · ' + money(amount, currency));
+      }
       setModal(null);
     }, 'Customer payment recorded.');
     if (completed && screen === 'customers') await refreshCustomerAging();
@@ -786,6 +868,10 @@ function AppRoot(): React.JSX.Element {
           diagnosticsNow.pending + ' local changes remain queued.'
         );
         completed = true;
+        if (devicePreferencesRef.current.notificationsEnabled) {
+          void sendBeBossLocalNotification('sync', 'BeBoss cloud sync completed',
+            diagnosticsNow.pending + ' local changes remain queued.');
+        }
       }
       await refreshIosSyncStatus();
     } catch (caught: any) {
@@ -1133,6 +1219,53 @@ function AppRoot(): React.JSX.Element {
     } catch (caught: any) {
       setError(caught?.message || 'Could not save the iPhone device preferences.');
     }
+  };
+
+  const startLanHubNow = async () => {
+    if (!actor || actor.role === 'CASHIER') { setError('Only an owner or branch manager can host a LAN hub.'); return; }
+    setBusy(true); setError('');
+    try {
+      const status = await startIosLanHub(actor);
+      setLanHubStatus(status);
+      setNotice('This iPhone is hosting an encrypted BeBoss LAN hub on TCP port ' + status.port + '. Keep BeBoss open while peers connect.');
+    } catch (caught: any) { setError(caught?.message || 'The iPhone could not start its LAN hub.'); }
+    finally { setBusy(false); }
+  };
+
+  const discoverLanHubsNow = async () => {
+    if (!actor || actor.role === 'CASHIER') { setError('Only an owner or branch manager can discover branch hubs.'); return; }
+    setBusy(true); setError('');
+    try {
+      const hubs = await discoverBeBossHubs();
+      setLanHubs(hubs);
+      setNotice(hubs.length ? 'Found ' + hubs.length + ' nearby BeBoss hub(s).' : 'No BeBoss hubs were found on this Wi-Fi network.');
+    } catch (caught: any) { setError(caught?.message || 'Bonjour discovery failed. Check Local Network permission and Wi-Fi.'); }
+    finally { setBusy(false); }
+  };
+
+  const syncWithLanHubNow = async (hub: Pick<BeBossLanHub,'host'|'port'>) => {
+    if (!actor) return;
+    setBusy(true); setError('');
+    try {
+      const verified = await fetchBeBossHubInfo(hub.host, hub.port);
+      const result = await synchronizeWithBeBossHub(verified.host, verified.port, actor);
+      await reload(actor.id);
+      setNotice('Encrypted LAN sync completed with ' + result.hubName + '. Products ' + result.products +
+        ', customers ' + result.customers + ', sales ' + result.sales + ', payments ' + result.payments +
+        ', purchases ' + result.purchases + ', transfers ' + result.transfers +
+        '. The internet cloud outbox remains independent.');
+      if (devicePreferencesRef.current.notificationsEnabled) {
+        void sendBeBossLocalNotification('sync', 'BeBoss Wi-Fi sync completed',
+          result.hubName + ' · ' + result.products + ' products · ' + result.sales + ' sales merged.');
+      }
+    } catch (caught: any) {
+      setError(caught?.message || 'Encrypted LAN synchronization failed. No cloud sync acknowledgement was issued.');
+    } finally { setBusy(false); }
+  };
+
+  const syncWithManualLanAddress = async () => {
+    if (!lanIpInput.trim()) { setError('Enter the branch hub IPv4 address.'); return; }
+    await syncWithLanHubNow({ host: lanIpInput.trim(), port: 8989 });
   };
 
   const logout = () => Alert.alert('Lock BeBoss', 'Sign out of this iPhone terminal?', [
@@ -1826,6 +1959,23 @@ function AppRoot(): React.JSX.Element {
         <Text style={styles.rowSub}>The server revalidates the iPhone ID, revocable device token, active staff assignment and role before each synchronization.</Text>
         <ButtonPrimary title="Synchronize this iPhone now" onPress={synchronizeIosNow} loading={busy} disabled={!online || !iosSyncReady} />
       </View> : null}
+      <SectionHeader title="Local network & Wi-Fi sync" />
+      <Text style={styles.muted}>Exchange Android-compatible BeBoss v3 snapshots with trusted branch hubs on the same Wi-Fi or personal hotspot. Transfers use a server-issued shop key, AES-256-GCM, HMAC signatures, timestamps and anti-replay nonces. LAN transfers do not clear the separate internet cloud outbox.</Text>
+      {lanHubStatus?.running ? <View style={styles.noticeCard}>
+        <Text style={styles.noticeHeading}>iPhone hub is active</Text>
+        <Text style={styles.rowSub}>{lanHubStatus.shopName} · {lanHubStatus.branchName}</Text>
+        <Text style={styles.rowSub}>{lanHubStatus.serviceName} · TCP {lanHubStatus.port}</Text>
+        <ButtonSecondary title="Stop iPhone hub" onPress={() => { stopIosLanHub(); setLanHubStatus(null); setNotice('iPhone LAN hub stopped.'); }} />
+      </View> : <ButtonPrimary title="Start iPhone hub" onPress={startLanHubNow} loading={busy} disabled={!iosDeviceEnrolled || !['OWNER','MANAGER'].includes(actor.role)} />}
+      <ButtonSecondary title="Find nearby BeBoss hubs" onPress={discoverLanHubsNow} disabled={!iosDeviceEnrolled || busy || actor.role === 'CASHIER'} />
+      <Field label="Enter hub IP address" value={lanIpInput} onChangeText={setLanIpInput} autoCapitalize="none" keyboardType="numbers-and-punctuation" />
+      <ButtonSecondary title="Sync with hub by IP (port 8989)" onPress={syncWithManualLanAddress} disabled={!iosDeviceEnrolled || busy || actor.role === 'CASHIER' || !lanIpInput.trim()} />
+      {lanHubs.map(hub => <View key={hub.id} style={styles.card}>
+        <Text style={styles.rowTitle}>{hub.shopName} · {hub.branchName}</Text>
+        <Text style={styles.rowSub}>{hub.name} · {hub.host}:{hub.port}</Text>
+        <Text style={styles.rowSub}>Last discovered {new Date(hub.lastSeenAt).toLocaleTimeString()}</Text>
+        <ButtonSecondary title="Sync with hub" onPress={() => void syncWithLanHubNow(hub)} disabled={busy || !iosDeviceEnrolled || actor.role === 'CASHIER'} />
+      </View>)}
       <SectionHeader title="Owner-verified iPhone enrollment" />
       <Field label="Registered shop-owner username" value={ownerOtpUsername} autoCapitalize="none" onChangeText={setOwnerOtpUsername} />
       <Field label="Registered owner phone" value={ownerOtpPhone} onChangeText={setOwnerOtpPhone} keyboardType="phone-pad" />
@@ -1990,6 +2140,28 @@ function AppRoot(): React.JSX.Element {
         <Text style={styles.rowSub}>{profile?.address}</Text>
         <Text style={styles.rowSub}>Currency: {profile?.currencyCode} ({profile?.currencySymbol})</Text>
       </View>
+      <SectionHeader title="Language & appearance" />
+      <SelectChips label="Language" values={LANGUAGE_OPTIONS} value={devicePreferences.language}
+        onChange={value => { void updateDevicePreferences({ language: value as IosDevicePreferences['language'] }); }} />
+      <SelectChips label="Appearance" values={[
+        { label: 'System', value: 'SYSTEM' }, { label: 'Light', value: 'LIGHT' }, { label: 'Dark', value: 'DARK' }
+      ]} value={devicePreferences.theme} onChange={value => { void updateDevicePreferences({ theme: value as BeBossTheme }); }} />
+      <SectionHeader title="Notifications" />
+      <Text style={styles.muted}>Local iPhone alerts mirror Android’s on-device sales, inventory, debt, sync, target, transfer and security alerts. These are local notifications; remote APNs push is not configured.</Text>
+      <Metric label="iPhone notification permission" value={notificationPermission ? 'Allowed' : 'Not allowed'} tone={notificationPermission ? 'green' : 'amber'} />
+      <ButtonSecondary title="Enable notifications" onPress={async () => {
+        const granted = await requestBeBossNotificationPermission();
+        setNotificationPermission(granted);
+        await updateDevicePreferences({ notificationsEnabled: granted });
+        setNotice(granted ? 'BeBoss notifications are enabled on this iPhone.' : 'iOS notification permission was not granted. Change it in iPhone Settings to receive alerts.');
+      }} />
+      <ButtonSecondary title="Test notification" onPress={() => { void sendBeBossNotificationTest(); }} disabled={!devicePreferences.notificationsEnabled} />
+      <SectionHeader title="Background synchronization" />
+      <Text style={styles.muted}>Automatic cloud synchronization uses iOS Background Fetch. iOS controls scheduling and can defer work. BeBoss also retries on launch, foreground return and network recovery. It is not a guaranteed 15-minute timer and cannot run after the user force-quits the app.</Text>
+      <SelectChips label="Automatic background cloud sync" values={[
+        { label: 'Enabled', value: 'ON' }, { label: 'Disabled', value: 'OFF' }
+      ]} value={devicePreferences.backgroundSyncEnabled ? 'ON' : 'OFF'}
+        onChange={value => { void updateDevicePreferences({ backgroundSyncEnabled: value === 'ON' }); }} />
       <SectionHeader title="Security" />
       <ButtonSecondary title="Enable Face ID / Touch ID" onPress={async () => {
         try { await enableBiometricUnlock(); setNotice('Biometric key installed in the iPhone Keychain.'); }
@@ -2067,7 +2239,7 @@ function AppRoot(): React.JSX.Element {
 
   return (
     <SafeAreaView style={styles.appRoot} edges={['top', 'left', 'right']}>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle={isBeBossDarkTheme() ? 'light-content' : 'dark-content'} />
       <View style={styles.topBar}>
         <View style={styles.brandMark}><Text style={styles.brandGlyph}>B</Text></View>
         <View style={{ flex: 1 }}>

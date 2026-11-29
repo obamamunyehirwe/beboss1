@@ -35,7 +35,11 @@
     "react-native-vision-camera-barcode-scanner": "5.2.5",
     "@react-native-documents/picker": "12.1.0",
     "react-native-nitro-image": "0.15.2",
-    "fflate": "0.8.3"
+    "fflate": "0.8.3",
+    "@notifee/react-native": "9.1.8",
+    "react-native-background-fetch": "4.4.2",
+    "react-native-tcp-socket": "6.4.3",
+    "react-native-zeroconf": "0.17.7"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
