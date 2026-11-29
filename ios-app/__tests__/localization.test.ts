@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { normalizeLanguage, translateBeBoss } from '../src/services/localization';
+import { hasReviewedTranslation, normalizeLanguage, translateBeBoss } from '../src/services/localization';
 
 describe('BeBoss localization', () => {
   it('supports English, Kinyarwanda, French and Swahili', () => {
@@ -87,12 +87,13 @@ describe('BeBoss localization', () => {
       }
     }
 
-    // Product and brand names are intentionally preserved in every locale.
-    const intentionalLiterals = new Set(['B', 'BeBoss', 'Bluetooth', 'WhatsApp', 'teammate@example.com']);
+    // A reviewed entry may intentionally retain the same brand or technical
+    // term (for example, BeBoss, Bluetooth, WhatsApp or SMS) in every locale.
+    // Validate dictionary coverage rather than requiring the displayed string
+    // to differ from English.
     for (const language of ['rw', 'fr', 'sw'] as const) {
       for (const label of labels) {
-        if (intentionalLiterals.has(label)) continue;
-        expect(translateBeBoss(label, language)).not.toBe(label);
+        expect(hasReviewedTranslation(label, language)).toBe(true);
       }
     }
   });
