@@ -1464,6 +1464,10 @@ export type Database = {
         Args: { p_phone: string }
         Returns: string
       }
+      is_registered_shop_owner: {
+        Args: { p_username: string; p_phone: string }
+        Returns: boolean
+      }
       public_platform_stats: { Args: never; Returns: Json }
       record_apk_download: {
         Args: { p_channel?: string; p_release_id: string }
