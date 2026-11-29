@@ -418,6 +418,10 @@ fn parse_qnx_benchmark_line(line: &str) -> Result<serde_json::Value, String> {
         .map_err(|_| "QNX benchmark iterations is not an integer.")?;
     let payload_bytes = get("payload_bytes")?.parse::<u64>()
         .map_err(|_| "QNX benchmark payload_bytes is not an integer.")?;
+    let request_bytes = get("request_bytes")?.parse::<u64>()
+        .map_err(|_| "QNX benchmark request_bytes is not an integer.")?;
+    let reply_bytes = get("reply_bytes")?.parse::<u64>()
+        .map_err(|_| "QNX benchmark reply_bytes is not an integer.")?;
     let avg_us = get("avg_us")?.parse::<f64>()
         .map_err(|_| "QNX benchmark avg_us is not numeric.")?;
     let p50_us = get("p50_us")?.parse::<f64>()
@@ -431,8 +435,10 @@ fn parse_qnx_benchmark_line(line: &str) -> Result<serde_json::Value, String> {
     let ops_per_sec = get("ops_per_sec")?.parse::<f64>()
         .map_err(|_| "QNX benchmark ops_per_sec is not numeric.")?;
 
-    if iterations < 1000 || payload_bytes == 0 || payload_bytes > 16_384 {
-        return Err("QNX benchmark must contain at least 1,000 iterations and a bounded non-empty payload.".into());
+    if iterations < 1000 || payload_bytes == 0 || payload_bytes > 16_384
+        || request_bytes < payload_bytes || reply_bytes < payload_bytes
+    {
+        return Err("QNX benchmark must contain at least 1,000 iterations, a bounded payload and valid actual message lengths.".into());
     }
     if ![avg_us, p50_us, p95_us, p99_us, max_us, ops_per_sec].iter().all(|value| value.is_finite() && *value > 0.0) {
         return Err("QNX benchmark metrics must be finite, positive measurements.".into());
@@ -445,6 +451,8 @@ fn parse_qnx_benchmark_line(line: &str) -> Result<serde_json::Value, String> {
         "protocol": protocol,
         "iterations": iterations,
         "payloadBytes": payload_bytes,
+        "requestBytes": request_bytes,
+        "replyBytes": reply_bytes,
         "averageMicroseconds": avg_us,
         "p50Microseconds": p50_us,
         "p95Microseconds": p95_us,
@@ -1906,7 +1914,7 @@ mod tests {
 
     #[test]
     fn qnx_guest_benchmark_parser_accepts_valid_neutrino_measurements() {
-        let line = "QNX_BENCHMARK protocol=neutrino_msgsnd iterations=1000 payload_bytes=37 avg_us=12.500 p50_us=10.000 p95_us=18.000 p99_us=25.000 max_us=30.000 ops_per_sec=80000.00";
+        let line = "QNX_BENCHMARK protocol=neutrino_msgsnd iterations=1000 payload_bytes=37 request_bytes=53 reply_bytes=49 avg_us=12.500 p50_us=10.000 p95_us=18.000 p99_us=25.000 max_us=30.000 ops_per_sec=80000.00";
         let parsed = parse_qnx_benchmark_line(line).expect("valid guest benchmark should parse");
         assert_eq!(parsed["iterations"], 1000);
         assert_eq!(parsed["protocol"], "neutrino_msgsnd");
@@ -1915,7 +1923,7 @@ mod tests {
 
     #[test]
     fn qnx_guest_benchmark_parser_rejects_unordered_percentiles() {
-        let line = "QNX_BENCHMARK protocol=neutrino_msgsnd iterations=1000 payload_bytes=37 avg_us=12.500 p50_us=10.000 p95_us=30.000 p99_us=25.000 max_us=20.000 ops_per_sec=80000.00";
+        let line = "QNX_BENCHMARK protocol=neutrino_msgsnd iterations=1000 payload_bytes=37 request_bytes=53 reply_bytes=49 avg_us=12.500 p50_us=10.000 p95_us=30.000 p99_us=25.000 max_us=20.000 ops_per_sec=80000.00";
         assert!(parse_qnx_benchmark_line(line).is_err());
     }
 
@@ -1931,7 +1939,7 @@ mod tests {
             "WATCHDOG recovered=client-heartbeat",
             "PASS watchdog_fault_injection silence_ms=4500 expected=timeout,recovery",
             "PASS BeBoss QNX POS resource-manager test completed",
-            "QNX_BENCHMARK protocol=neutrino_msgsnd iterations=1000 payload_bytes=37 avg_us=12.500 p50_us=10.000 p95_us=18.000 p99_us=25.000 max_us=30.000 ops_per_sec=80000.00"
+            "QNX_BENCHMARK protocol=neutrino_msgsnd iterations=1000 payload_bytes=37 request_bytes=53 reply_bytes=49 avg_us=12.500 p50_us=10.000 p95_us=18.000 p99_us=25.000 max_us=30.000 ops_per_sec=80000.00"
         ].join("\n");
         let (benchmark, checks) = validate_qnx_guest_log(&log)
             .expect("complete guest evidence should validate");
