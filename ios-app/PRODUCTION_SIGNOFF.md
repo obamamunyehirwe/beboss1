@@ -9,13 +9,13 @@ This document separates repository/backend checks from acceptance work that can 
 ## Verified in the repository and production backend
 
 - The React Native iPhone app has source paths for POS, inventory, customers/debts, sales, purchasing, branches, staff, offline storage, Keychain credentials, biometric unlock, reports, cloud sync, backups, DataShare, printer support and Master Admin.
-- The Master Admin console authenticates the active platform administrator and checks SUPER_ADMIN before privileged operations. It includes individual payment verification, webhook-verified batch approval, licence/shop controls, device and staff controls, configuration, audit/telemetry, and Admin Team grant/revoke using the existing least-privilege server roles.
+- The Master Admin console authenticates the active platform administrator and checks SUPER_ADMIN before privileged operations. It includes individual payment verification, webhook-verified batch approval, licence/shop controls, device and staff controls, configuration, CSV and executive PDF exports, cloud-health diagnostics, paginated payment/shop/telemetry/activity lists, audit/telemetry views, and Admin Team grant/revoke using the existing least-privilege server roles.
 - Batch approval requires a complete webhook settlement tuple from Flutterwave, Stripe or MTN MoMo: provider, transaction ID, reference, timestamp, RWF currency and exact amount match. Manual claims are left pending for individual merchant-portal verification.
 - The iPhone supports Android-compatible v3 `.beboss` import/export, server-signed shop-scoped BBSHARE2 packages, owner/manager scope checks, and stock-transfer send/receive/cancel flows. Cancellation requires a reason and restores source stock.
 - Production Supabase was `ACTIVE_HEALTHY`; iOS enrollment and snapshot-sync migrations are present in its migration ledger.
-- Production Edge Function `ios-device-auth` was active at version 3. Its deployed `index.ts` matched the repository source byte-for-byte.
-- The shared Kotlin iOS arm64 test compilation and Release framework link both completed successfully in workflow run `46229795038`; the combined workflow then failed during the additional Android secure-flavor KSP check, which is being addressed separately.
-- GitHub Actions run `46171058350` on commit `8a3b7a0bdb15175b63cc351d1a7722bc0809d3e6` passed TypeScript type-checking, Jest tests, CocoaPods installation, asset preparation and Release compile/link for `iphoneos arm64`.
+- Production Edge Functions are active and match the repository sources byte-for-byte: `issue-bb3-unlock` v11 (JWT required), `admin-team` v4 (self-authorized JWT role checks), and `ios-device-auth` v3 (device-credential authorization). The existing gateway webhook v6 and checkout v8 also match `main`.
+- GitHub Actions run `46230786577` confirmed the shared Kotlin module's iOS arm64 test compilation and Release framework link succeeded. The Android cross-check then reached both secure and transition KSP tasks successfully and exposed a missing explicit return in the extracted cloud-sync stage; that return is fixed on `main` in commit `21f6d0c0a0d2d33349d3f36c6791639f2d8c5391`. Run `46231028944` is rechecking both targets.
+- React Native iPhone run `46230835898` passed app TypeScript checking, portable POS tests, CocoaPods installation and asset preparation, and is currently compiling/linking the actual `iphoneos arm64` app. The unsigned-device-artifact step follows the compile/link stage.
 
 ## Required before customer production rollout
 
