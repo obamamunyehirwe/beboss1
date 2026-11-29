@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock3, CloudDownload, CloudUpload, Database, HardDriveDownload, Laptop, LoaderCircle, RefreshCw, Search, ShieldCheck, Smartphone, Wifi, WifiOff } from "lucide-react";
 import { dateTime, n, s } from "../../lib/format";
 import type { CloudState, Snapshot } from "../../lib/types";
@@ -70,6 +70,43 @@ export function SyncHubPage({ cloud, deviceId, offline, snapshot, shopSyncKey, o
   }), [fleet.records, fleetFilter, fleetQuery]);
 
   useEffect(() => { void loadStatus(); }, [loadStatus]);
+
+  // Discover a paired Android LAN hub when the owner opens Sync Hub. If there
+  // is exactly one phone, prepare a signed read-only preview automatically;
+  // importing still requires the owner to confirm in the UI.
+  const prepareLanPairingRef = useRef(onPrepareLanPairing);
+  useEffect(() => { prepareLanPairingRef.current = onPrepareLanPairing; }, [onPrepareLanPairing]);
+
+  useEffect(() => {
+    if (offline || !shopSyncKey) return;
+    let active = true;
+    void (async () => {
+      setDiscovering(true);
+      try {
+        const pairedShopKey = await prepareLanPairingRef.current();
+        const peers = await window.beBossDesktop.lan.discoverHubs(pairedShopKey, 3500);
+        if (!active) return;
+        setHubs(peers);
+        if (peers.length === 1) {
+          setLanNotice("A paired Android phone was found. Preparing a signed, read-only preview; no records will change until you choose Import / merge.");
+          const phone = peers[0];
+          await previewPhoneData(phone.ipAddress, phone.port, phone.shopName);
+        } else if (peers.length > 1) {
+          setLanNotice(`Found ${peers.length} authenticated BeBoss phone hubs. Choose the phone you want to preview.`);
+        } else {
+          setLanNotice("Your cloud snapshot is loaded. No phone LAN hub was found; connect the Android phone to this Wi-Fi or hotspot and keep its BeBoss LAN Hub running, then choose Discover phone.");
+        }
+      } catch (e) {
+        if (active) {
+          setLanNotice("Cloud data remains loaded. Phone LAN discovery was unavailable; connect the Android phone to the same Wi-Fi or hotspot and retry Discover phone.");
+          console.warn("Automatic BeBoss phone discovery did not complete.", e);
+        }
+      } finally {
+        if (active) setDiscovering(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [offline, shopSyncKey]);
 
   async function syncNow() {
     setSyncing(true); setError("");
