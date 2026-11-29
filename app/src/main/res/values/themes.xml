@@ -1,14 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Keep the Android system launch surface consistent with BeBoss's light first-run UI.
-         The in-app light/dark preference is applied by Compose after the database is ready. -->
     <style name="Theme.MyApplication" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/app_window_background</item>
-        <item name="android:windowSplashScreenBackground">@color/app_window_background</item>
+        <item name="android:windowBackground">@color/splash_light_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/splash_light_bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/beboss_app_icon</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:forceDarkAllowed">false</item>
-        <item name="android:colorAccent">@color/orange_primary</item>
     </style>
 </resources>

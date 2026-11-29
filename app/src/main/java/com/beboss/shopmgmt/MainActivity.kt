@@ -61,6 +61,7 @@ import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -125,16 +126,18 @@ class MainActivity : ComponentActivity() {
         AndroidDeviceCredentialStore.initialize(applicationContext)
         ClockGuard.init(this)
         // Enterprise hardening: FLAG_SECURE, screenshot prevention and touch filtering apply to
-        // ALL builds (debug and release) so no screen content ever leaks to recents, adb
-        // screencap, or third-party accessibility/capture services.
-        window.setFlags(
-            WindowManager.LayoutParams.FLAG_SECURE,
-            WindowManager.LayoutParams.FLAG_SECURE
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            setRecentsScreenshotEnabled(false)
+        // release builds. Debug builds keep virtual-display rendering enabled so emulator previews
+        // and local debugging can display the app instead of a black FLAG_SECURE surface.
+        if (!BuildConfig.DEBUG) {
+            window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                setRecentsScreenshotEnabled(false)
+            }
+            window.decorView.rootView.filterTouchesWhenObscured = true
         }
-        window.decorView.rootView.filterTouchesWhenObscured = true
         enableEdgeToEdge()
 
         setContent {
@@ -151,21 +154,9 @@ class MainActivity : ComponentActivity() {
                 startupError = null
                 try {
                     withContext(Dispatchers.IO) {
-                        // Room databaseBuilder is lazy: constructing AppDatabase alone does not
-                        // load SQLCipher, derive the Android Keystore key, or run migrations.
-                        // Force a real read/write open and a harmless query before creating the
-                        // ViewModel so native/database failures are shown in this recovery screen.
-                        val database = AppDatabase.getDatabase(applicationContext)
-                        val writableDatabase = database.openHelper.writableDatabase
-                        writableDatabase.query("SELECT 1").use { cursor ->
-                            check(cursor.moveToFirst() && cursor.getInt(0) == 1) {
-                                "The local database did not pass its startup probe."
-                            }
-                        }
+                        AppDatabase.getDatabase(applicationContext)
                     }
                     databaseReady = true
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
                 } catch (error: Throwable) {
                     startupError = error.safeMessage(error.javaClass.simpleName)
                 }
@@ -174,6 +165,11 @@ class MainActivity : ComponentActivity() {
             if (databaseReady) {
                 val viewModel: BeBossViewModel = viewModel()
                 val isDarkTheme by viewModel.isDarkTheme.collectAsState(initial = false)
+                SideEffect {
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    controller.isAppearanceLightStatusBars = !isDarkTheme
+                    controller.isAppearanceLightNavigationBars = !isDarkTheme
+                }
                 MyApplicationTheme(darkTheme = isDarkTheme) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
@@ -184,6 +180,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else if (startupError == null) {
+                SideEffect {
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    controller.isAppearanceLightStatusBars = true
+                    controller.isAppearanceLightNavigationBars = true
+                }
                 MyApplicationTheme(darkTheme = false) {
                     AppSplashScreen(
                         durationMs = 0L,

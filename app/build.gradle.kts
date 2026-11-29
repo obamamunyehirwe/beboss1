@@ -173,7 +173,6 @@ android {
   }
   namespace = "com.beboss.shopmgmt"
   compileSdk = 36
-  flavorDimensions += "credentialCompatibility"
 
   defaultConfig {
     applicationId = "com.beboss.shopmgmt"
@@ -240,22 +239,6 @@ android {
     return "\"$escaped\""
   }
 
-  productFlavors {
-    create("transition") {
-      dimension = "credentialCompatibility"
-      versionCode = 18
-      versionName = "2.4.1"
-      // One-time migration release: move the old pepper into Android Keystore at first launch.
-      // This constant exists in Transition only; Secure intentionally has no such field.
-      buildConfigField("String", "BEBOSS_SECURITY_PEPPER", envConfigString("BEBOSS_SECURITY_PEPPER"))
-    }
-    create("secure") {
-      dimension = "credentialCompatibility"
-      versionCode = 20
-      versionName = "2.6.0"
-      // No global DataShare HMAC or credential pepper is packaged in the final secure APK.
-    }
-  }
   buildTypes {
     release {
       isCrunchPngs = true
@@ -316,12 +299,9 @@ android {
   }
 }
 
-// Secure and Transition are independent Android flavours. Keep their Room
-// schema writes in separate directories so two KSP variant tasks never race
-// while reading/writing the same generated schema JSON.
+// Keep Room schema writes in the single secure schema directory.
 room {
-  schemaDirectory("secure", "$projectDir/schemas/secure")
-  schemaDirectory("transition", "$projectDir/schemas/transition")
+  schemaDirectory("$projectDir/schemas/secure")
 }
 
 ksp {

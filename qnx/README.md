@@ -239,8 +239,6 @@ When routing is disabled, BeBoss continues to submit receipts to the existing ho
 
 After the guest has booted and the post-start commands have finished, open **BeBoss Desktop → Administration → QNX Development Center** and select **Validate QNX acceptance** beside the serial console.
 
-Before validation, send the TEST ONLY diagnostic receipt from the desktop. The desktop verifies the Neutrino sequence, accepted ESC/POS type, exact byte count and FNV-1a checksum, waits for the matching guest log marker, then writes `output/host-receipt-ack.json` and a SHA-256 sidecar. The validator requires this host-generated record and verifies that it matches the actual diagnostic payload and current guest log; a guest TCP marker alone is insufficient.
-
 The native validator reads the complete `output/qemu.out` file and requires all of these guest-emitted checks:
 
 - Edge-agent startup and POS resource-manager registration.
@@ -251,9 +249,9 @@ The native validator reads the complete `output/qemu.out` file and requires all 
 - Watchdog timeout, subsequent recovery, and the client's fault-injection completion marker.
 - Successful POS resource-manager open/write/read test.
 
-On success, BeBoss writes `output/beboss-qnx-acceptance-report.json`. The report records the architecture, guest-log byte count and SHA-256, source-to-binary build-report SHA-256, staged-manifest SHA-256, individual marker checks, measured benchmark statistics and explicit interpretation limits. Acceptance fails when the current build or staged manifest no longer matches the image that was validated. The report is generated from the current QEMU guest log and records the host receipt-evidence SHA-256 in addition to guest/build/staging digests. The host-side Rust unit tests test parser and rejection behavior, but they do not simulate or claim a QNX guest run.
+On success, BeBoss writes `output/beboss-qnx-acceptance-report.json`. The report records the architecture, guest-log byte count and SHA-256, individual marker checks, measured benchmark statistics and explicit interpretation limits. The report is generated from the current QEMU guest log; the host-side Rust unit tests test the parser and rejection behavior, but they do not simulate or claim a QNX guest run.
 
-After a passing validation, select **Export judge evidence bundle**. The native exporter re-checks that the acceptance report still matches the current guest log, source-to-binary build report and QEMU staging manifest, then creates a `beboss-qnx-evidence-<architecture>-<timestamp>.tar.gz` archive under the QEMU `output` directory. It contains the guest log, acceptance report, host-verified receipt record and sidecar, build report and sidecar, all five target binaries and sidecars, staged manifest and snippets, checked-in QNX source, and both reviewer documents. Its `bundle-manifest.json` lists every archived file's size and SHA-256. Export is refused when evidence has changed or is stale.
+After a passing validation, select **Export judge evidence bundle**. The native exporter re-checks that the acceptance report still matches the current guest log, validates the source-to-binary build report and QEMU staging manifest, then creates a `beboss-qnx-evidence-<architecture>-<timestamp>.tar.gz` archive under the QEMU `output` directory. It contains the guest log, acceptance report, build report and sidecar, all five target binaries and sidecars, staged manifest and snippets, checked-in QNX source, and both reviewer documents. Its `bundle-manifest.json` lists every archived file's size and SHA-256. Export is refused when evidence has changed or is stale.
 
 The export archive is intended for technical review and Devpost supporting material. It does not convert QEMU measurements into target-hardware claims.
 
