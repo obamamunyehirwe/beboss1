@@ -66,7 +66,7 @@ if ($gradleConfig -notmatch '"ANDROID_RELEASE_CERT_SHA256"\s*->\s*signingSecret\
 }
 $productionBuild = Get-Content -Raw -LiteralPath (Join-Path $root "scripts/build-first-production-apk.ps1")
 foreach ($pattern in @(
-    "app-secure-release.apk",
+    "app-release.apk",
     "100 MB",
     "zipalign",
     "aapt dump badging",
