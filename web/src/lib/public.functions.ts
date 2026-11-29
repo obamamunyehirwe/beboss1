@@ -84,19 +84,14 @@ export const requestMyShopOwnerOtp = createServerFn({ method: "POST" })
   .validator((d: z.infer<typeof ownerEnrollmentSchema>) => ownerEnrollmentSchema.parse(d))
   .handler(async ({ data }) => {
     const accepted = { accepted: true };
-    const key = computeShopKey(data.username, data.phone);
     const phone = ownerPhoneE164(data.phone);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: shop, error: shopError } = await supabaseAdmin
-      .from("shop_accounts")
-      .select("id,owner_username,owner_phone")
-      .eq("id", key)
-      .maybeSingle();
-    if (shopError || !shop ||
-        String(shop.owner_username ?? "").trim().toLowerCase() !== data.username.trim().toLowerCase() ||
-        !samePhone(String(shop.owner_phone ?? ""), phone)) {
-      return accepted;
-    }
+    const { data: registeredOwner, error: ownerLookupError } = await supabaseAdmin.rpc("is_registered_shop_owner", {
+      p_username: data.username.trim().toLowerCase(),
+      p_phone: phone,
+    });
+    if (ownerLookupError) throw new Error("Owner verification is temporarily unavailable.");
+    if (registeredOwner !== true) return accepted;
 
     // Rate-limit the verified destination across all shop usernames. The
     // storage key is a one-way digest, never the raw phone number or username.
