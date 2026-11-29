@@ -1707,8 +1707,10 @@ pub fn qnx_get_qemu_ip(
 
 fn archive_previous_qemu_evidence(directory: &Path) -> Result<(), String> {
     let output_directory = directory.join("output");
+    // On the first QEMU image build, the output directory does not exist yet.
+    // There is simply no previous guest evidence to archive in that case.
     if !output_directory.is_dir() {
-        return Err("Build the staged QEMU image before archiving guest evidence.".into());
+        return Ok(());
     }
 
     let files = [
@@ -2105,7 +2107,10 @@ pub fn qnx_export_evidence_bundle(
         .duration_since(UNIX_EPOCH)
         .map_err(|error| format!("System clock is before UNIX epoch: {error}"))?
         .as_secs();
-    let archive_name = format!("beboss-qnx-evidence-{architecture}-{timestamp}.tar.gz");
+    let archive_name = format!(
+        "beboss-qnx-evidence-{architecture}-{timestamp}-{}.tar.gz",
+        Uuid::new_v4().simple()
+    );
     let archive_path = output_directory.join(&archive_name);
     let temporary_path = archive_path.with_extension("tar.gz.tmp");
     fs::write(&temporary_path, &archive)
