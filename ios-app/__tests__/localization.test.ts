@@ -87,7 +87,8 @@ describe('BeBoss localization', () => {
       }
     }
 
-    const intentionalLiterals = new Set(['B', 'teammate@example.com']);
+    // Product and brand names are intentionally preserved in every locale.
+    const intentionalLiterals = new Set(['B', 'BeBoss', 'teammate@example.com']);
     for (const language of ['rw', 'fr', 'sw'] as const) {
       for (const label of labels) {
         if (intentionalLiterals.has(label)) continue;
