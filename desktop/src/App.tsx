@@ -7,7 +7,7 @@ import {
   Package, RefreshCw, Search, Settings, ShieldCheck, ShoppingCart, Smartphone, Truck, UserRound,
   Users, Warehouse, Wallet, X, Zap, Languages, ShieldAlert
 } from "lucide-react";
-import { callDesktopApi, currentSession, signOut, subscribeToShopChanges, OwnerAuthorizationError, DeviceFeeConfirmationRequired, type OwnerCredentials } from "./lib/cloud";
+import { callDesktopApi, signOut, subscribeToShopChanges, OwnerAuthorizationError, DeviceFeeConfirmationRequired, type OwnerCredentials } from "./lib/cloud";
 import { BrowserRuntimeNotice } from "./components/BrowserRuntimeNotice";
 import { ensureSnapshot, errorText, isToday, n, rows, s } from "./lib/format";
 import { mergeSnapshots } from "./lib/snapshot-merge";
@@ -740,24 +740,11 @@ function NativeDesktopApp() {
     }
   }
   async function enterSignIn() {
-    setBusy(true); setError("");
-    try {
-      const [session, identity] = await Promise.all([
-        currentSession(),
-        window.beBossDesktop.secureStore.get("owner-identity")
-      ]);
-      if (session && identity) {
-        const parsed = JSON.parse(identity) as OwnerCredentials;
-        if (parsed.username && parsed.phone) {
-          await authenticated(parsed);
-          return;
-        }
-      }
-      setShowAuth(true);
-    } catch (e) {
-      setError(errorText(e));
-      setShowAuth(true);
-    } finally { setBusy(false); }
+    // Do not treat a persisted access token or cached owner identity as a
+    // password. Every explicit desktop sign-in must pass the password form.
+    setError("");
+    setNotice("");
+    setShowAuth(true);
   }
   async function refresh() { if (owner) await bootstrap(owner); }
   async function saveDesktopPreferences(value: DesktopPreferences) {
