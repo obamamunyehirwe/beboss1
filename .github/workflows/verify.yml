@@ -125,6 +125,9 @@ jobs:
       - name: Verify desktop owner identity mapping is tenant-safe
         run: node ../.github/scripts/check-desktop-owner-identity.mjs
 
+      - name: Verify desktop owner login uses username, phone and password only
+        run: node ../.github/scripts/check-desktop-password-only-auth.mjs
+
       - name: Verify owner portal tenant scoping and cutover compatibility
         run: node ../.github/scripts/check-owner-portal-tenant-scope.mjs
 
