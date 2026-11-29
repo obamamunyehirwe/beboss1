@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { getSupabaseServiceKey, supabaseServiceFetch } from "../_shared/supabase-admin.ts";
 import {
   createDeviceToken,
   DEVICE_ACCESS_TTL_MS,
@@ -39,12 +40,13 @@ Deno.serve(async (req: Request) => {
     }
 
     const url = Deno.env.get("SUPABASE_URL") ?? "";
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+    const serviceKey = getSupabaseServiceKey();
     if (!url || !serviceKey) {
       return json(503, { ok: false, message: "The device credential service is not configured." });
     }
 
     const admin = createClient(url, serviceKey, {
+      global: { fetch: supabaseServiceFetch(serviceKey) },
       auth: { persistSession: false, autoRefreshToken: false },
     });
     const accessToken = createDeviceToken();
