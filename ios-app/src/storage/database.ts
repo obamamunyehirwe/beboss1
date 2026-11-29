@@ -106,3 +106,40 @@ export async function databaseHealth(): Promise<{ encrypted: boolean; tables: nu
   const tableRows = await query<{ name: string }>('SELECT name FROM sqlite_master WHERE type = ?', ['table']);
   return { encrypted: versionRows.length > 0 && !!versionRows[0].cipher_version, tables: tableRows.length };
 }
+
+export type DatabaseIntegrityResult = {
+  encrypted: boolean;
+  tables: number;
+  integrity: string;
+  healthy: boolean;
+};
+
+/** Runs SQLite's non-destructive integrity check against the encrypted local database. */
+export async function verifyDatabaseIntegrity(): Promise<DatabaseIntegrityResult> {
+  const db = await getDatabase();
+  const [cipherResult, tableResult, integrityResult] = await Promise.all([
+    db.execute('PRAGMA cipher_version'),
+    db.execute('SELECT name FROM sqlite_master WHERE type = ?', ['table']),
+    db.execute('PRAGMA integrity_check')
+  ]);
+  const cipherRows = asRows<{ cipher_version?: string }>(cipherResult);
+  const tableRows = asRows<{ name: string }>(tableResult);
+  const integrityRows = asRows<Record<string, unknown>>(integrityResult);
+  const rawIntegrity = integrityRows[0]?.integrity_check ?? Object.values(integrityRows[0] || {})[0] ?? 'unknown';
+  const integrity = String(rawIntegrity);
+  const encrypted = cipherRows.length > 0 && !!cipherRows[0].cipher_version;
+  return {
+    encrypted,
+    tables: tableRows.length,
+    integrity,
+    healthy: encrypted && integrity.trim().toLowerCase() === 'ok'
+  };
+}
+
+/** Executes safe SQLite maintenance only; it does not delete or rewrite business records. */
+export async function optimizeDatabase(): Promise<DatabaseIntegrityResult> {
+  const db = await getDatabase();
+  await db.execute('PRAGMA optimize');
+  await db.execute('PRAGMA wal_checkpoint(PASSIVE)');
+  return verifyDatabaseIntegrity();
+}

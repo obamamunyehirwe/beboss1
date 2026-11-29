@@ -35,6 +35,11 @@ import { calculateSubscriptionQuote, isSubscriptionActive, roundMoney } from './
 import { buildReorderSuggestions } from './src/core/forecast';
 import { AnalyticsPeriod, computeBranchPerformance, computeCategorySalesBreakdown, computeCustomerAging, computeStaffPerformance } from './src/core/analytics';
 import { exportInventoryCsv, exportSalesCsv } from './src/services/reports';
+import { verifyDatabaseIntegrity, optimizeDatabase } from './src/storage/database';
+import type { DatabaseIntegrityResult } from './src/storage/database';
+import { DEFAULT_IOS_DEVICE_PREFERENCES, loadIosDevicePreferences, saveIosDevicePreferences } from './src/services/device-preferences';
+import type { IosDevicePreferences } from './src/services/device-preferences';
+import { wrapReceiptLines } from './src/services/receipt-format';
 
 type Screen = 'dashboard' | 'pos' | 'inventory' | 'customers' | 'sales' | 'reports' | 'purchases' | 'branches' | 'staff' | 'sync' | 'subscription' | 'settings' | 'admin';
 type ModalName = 'product' | 'adjust' | 'customer' | 'payment' | 'checkout' | 'quickSale' | 'purchase' | 'branch' | 'transfer' | 'staff' | 'settings' | 'scanner' | 'backup' | null;
@@ -115,7 +120,43 @@ function AppRoot(): React.JSX.Element {
   const [backupPassword, setBackupPassword] = useState('');
   const [backupMode, setBackupMode] = useState<'EXPORT' | 'RESTORE'>('EXPORT');
   const [showScanner, setShowScanner] = useState(false);
+  const [devicePreferences, setDevicePreferences] = useState<IosDevicePreferences>({ ...DEFAULT_IOS_DEVICE_PREFERENCES });
+  const [localDatabaseHealth, setLocalDatabaseHealth] = useState<DatabaseIntegrityResult | null>(null);
+  const autoLockBackgroundAtRef = useRef(0);
   const printer = useBluetoothPrinters();
+
+  useEffect(() => {
+    let mounted = true;
+    loadIosDevicePreferences().then(value => {
+      if (mounted) setDevicePreferences(value);
+    });
+    return () => { mounted = false; };
+  }, []);
+
+  // Lock the local staff session after the configured time spent in the background.
+  // This is independent of cloud enrollment so offline-only shops receive the same protection.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', nextState => {
+      if (nextState === 'background') {
+        autoLockBackgroundAtRef.current = Date.now();
+        return;
+      }
+      if (nextState !== 'active') return;
+
+      const backgroundAt = autoLockBackgroundAtRef.current;
+      autoLockBackgroundAtRef.current = 0;
+      const timeout = devicePreferences.idleLockMinutes * 60_000;
+      if (actor && timeout > 0 && backgroundAt > 0 && Date.now() - backgroundAt >= timeout) {
+        setActor(null);
+        setSnapshot(previous => previous ? { ...previous, currentUser: null } : previous);
+        setCart([]);
+        setScreen('dashboard');
+        setError('');
+        setNotice('BeBoss automatically locked after the configured background timeout.');
+      }
+    });
+    return () => subscription.remove();
+  }, [actor?.id, devicePreferences.idleLockMinutes]);
 
   const profile = snapshot?.profile || null;
   const currency = profile?.currencySymbol || 'RWF';
@@ -1010,25 +1051,37 @@ function AppRoot(): React.JSX.Element {
     if (!receiptNumber) return;
     const sale = snapshot?.sales.find(item => item.receiptNumber === receiptNumber);
     if (!sale) { setError('The saved receipt could not be found.'); return; }
-    const text = [
+    const receiptWidth = devicePreferences.receiptPaperWidthMm === 80 ? 48 : 32;
+    const text = wrapReceiptLines([
       profile?.shopName || 'BeBoss',
       profile?.address || '',
       'Receipt: ' + sale.receiptNumber,
       new Date(sale.saleDate).toLocaleString(),
       'Customer: ' + sale.customerName,
-      '--------------------------------',
+      '-'.repeat(receiptWidth),
       ...sale.items.map(item => item.productName + ' x' + item.quantitySold + '  ' + money(item.subtotal, currency)),
-      '--------------------------------',
+      '-'.repeat(receiptWidth),
       'Total: ' + money(sale.totalAmount, currency),
       'Paid: ' + money(sale.amountPaid, currency),
       'Balance: ' + money(sale.totalAmount - sale.amountPaid, currency),
       'Payment: ' + sale.paymentMethod,
       profile?.receiptFooter || 'Thank you!'
-    ].join('\n');
+    ], receiptWidth).join('\\n');
     try {
       await printer.printText(text);
       setNotice('Receipt sent to the connected BLE printer.');
     } catch (caught: any) { setError(caught?.message || 'Receipt printing failed.'); }
+  };
+
+  const updateDevicePreferences = async (changes: Partial<IosDevicePreferences>) => {
+    const next = { ...devicePreferences, ...changes };
+    try {
+      await saveIosDevicePreferences(next);
+      setDevicePreferences(next);
+      setNotice('iPhone device preferences were saved securely.');
+    } catch (caught: any) {
+      setError(caught?.message || 'Could not save the iPhone device preferences.');
+    }
   };
 
   const logout = () => Alert.alert('Lock BeBoss', 'Sign out of this iPhone terminal?', [
@@ -1802,6 +1855,18 @@ function AppRoot(): React.JSX.Element {
         const ok = await requireBiometricUnlock();
         setNotice(ok ? 'Biometric verification succeeded.' : 'Biometric verification was not completed or no biometric key is configured.');
       }} />
+      <SectionHeader title="Terminal protection" />
+      <Text style={styles.muted}>The inactivity timer is stored in this iPhone's Keychain. When BeBoss stays in the background beyond the selected timeout, the local staff session is locked and must be unlocked again.</Text>
+      <SelectChips label="Auto-lock after background" values={[
+        { label: 'Off', value: '0' }, { label: '1 min', value: '1' },
+        { label: '5 min', value: '5' }, { label: '15 min', value: '15' },
+        { label: '30 min', value: '30' }
+      ]} value={String(devicePreferences.idleLockMinutes)} onChange={value => { void updateDevicePreferences({ idleLockMinutes: Number(value) as IosDevicePreferences['idleLockMinutes'] }); }} />
+      <SectionHeader title="Receipt layout" />
+      <Text style={styles.muted}>Choose the paper width connected to this iPhone. Receipt text is wrapped to the selected common ESC/POS column width before sending to a compatible BLE printer.</Text>
+      <SelectChips label="Thermal paper width" values={[
+        { label: '58 mm', value: '58' }, { label: '80 mm', value: '80' }
+      ]} value={String(devicePreferences.receiptPaperWidthMm)} onChange={value => { void updateDevicePreferences({ receiptPaperWidthMm: Number(value) as IosDevicePreferences['receiptPaperWidthMm'] }); }} />
       <ButtonSecondary title="Export encrypted backup" onPress={() => { setBackupMode('EXPORT'); setBackupPassword(''); setModal('backup'); }} disabled={!actor.canExportImportData} />
       <ButtonSecondary title="Import encrypted backup" onPress={() => { setBackupMode('RESTORE'); setBackupPassword(''); setModal('backup'); }} disabled={!actor.canExportImportData} />
       <SectionHeader title="Android / iPhone shop DataShare" />
@@ -1814,6 +1879,23 @@ function AppRoot(): React.JSX.Element {
       <ButtonSecondary title="Open Master Admin Console" onPress={() => setScreen('admin')} />
       <SectionHeader title="Receipt printer (Bluetooth LE)" />
       <PrinterControls printer={printer} />
+      <SectionHeader title="Encrypted database health" />
+      <Text style={styles.muted}>Run a non-destructive SQLCipher integrity check or safe SQLite maintenance. These actions do not erase shop records.</Text>
+      {localDatabaseHealth ? <View style={styles.card}>
+        <Metric label="SQLCipher encryption" value={localDatabaseHealth.encrypted ? 'Active' : 'Not verified'} tone={localDatabaseHealth.encrypted ? 'green' : 'red'} />
+        <Metric label="Database tables" value={String(localDatabaseHealth.tables)} />
+        <Metric label="Integrity check" value={localDatabaseHealth.integrity} tone={localDatabaseHealth.healthy ? 'green' : 'red'} />
+      </View> : <Text style={styles.muted}>Database integrity has not yet been checked on this launch.</Text>}
+      <ButtonSecondary title="Verify database integrity" onPress={() => run(async () => {
+        const result = await verifyDatabaseIntegrity();
+        setLocalDatabaseHealth(result);
+        if (!result.healthy) throw new Error('The encrypted database check did not pass: ' + result.integrity);
+      }, 'SQLCipher encryption and database integrity checks passed.')} disabled={busy} />
+      <ButtonSecondary title="Optimize database safely" onPress={() => run(async () => {
+        const result = await optimizeDatabase();
+        setLocalDatabaseHealth(result);
+        if (!result.healthy) throw new Error('Database maintenance completed, but the integrity check did not pass: ' + result.integrity);
+      }, 'Safe database optimization completed; business records were retained.')} disabled={busy} />
       <SectionHeader title="Terminal" />
       <Text style={styles.muted}>iPhone app version 1.0.0 · Device-local encrypted SQLCipher store · iOS {Platform.Version}</Text>
       <ButtonSecondary title="Lock terminal" onPress={logout} />
