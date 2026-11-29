@@ -25,7 +25,7 @@ The repository contains:
 - `services/sms-gateway/test/index.test.mjs` — signature, replay, payload and provider-response tests.
 - `.github/workflows/deploy-sms-gateway.yml` — deploys this Worker independently from the BeBoss web Worker.
 
-The workflow requires the existing GitHub Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The Cloudflare token needs Workers Scripts Write permission. Deploy by pushing changes to `services/sms-gateway/**` on `main`, or run **Deploy BeBoss external SMS gateway** manually in GitHub Actions. After deployment, use the exact `workers.dev` address displayed by the deployment, with the path `/v1/send-sms`.
+The workflow requires the existing GitHub Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The Cloudflare token needs Workers Scripts Write permission. Deploy by pushing changes to `services/sms-gateway/**` on `main`, or run **Deploy BeBoss external SMS gateway** manually in GitHub Actions. Deployment is complete. The public Worker URL is `https://beboss-sms-gateway.bossi.workers.dev`; its SMS endpoint is `https://beboss-sms-gateway.bossi.workers.dev/v1/send-sms`.
 
 ### Generate a fresh Africa's Talking API key
 
