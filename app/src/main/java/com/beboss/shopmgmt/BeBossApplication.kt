@@ -21,26 +21,49 @@ class BeBossApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Seal the old credential pepper before any local staff authentication runs.
-        // The Secure flavor has no embedded pepper and reads only this Keystore envelope.
-        LegacyCredentialPepperStore.initialize(this)
-        if (LegacyCredentialPepperStore.migrationStatus() == "TRANSITION_VALUE_AVAILABLE_BUT_NOT_PERSISTED") {
-            BeBossLogger.w(
-                "CredentialMigration",
-                "The legacy offline credential key is available for this session but was not persisted to Android Keystore. Keep this transition build installed and retry the migration before upgrading to Secure."
-            )
-        }
-        ClockGuard.init(this)
-        OfflineSubscriptionManager.initConfigCache(this)
+
+        // Install diagnostics before any platform, Keystore or preferences initialization.
+        // A bootstrap problem should be recorded rather than silently terminating the app.
         installGlobalExceptionHandler()
+
+        // Seal old credential material before authentication is initialized. If this device
+        // cannot access Keystore, keep credentials fail-closed and allow the UI to explain it.
+        runStartupStep("Credential migration") {
+            LegacyCredentialPepperStore.initialize(this)
+            if (LegacyCredentialPepperStore.migrationStatus() == "TRANSITION_VALUE_AVAILABLE_BUT_NOT_PERSISTED") {
+                BeBossLogger.w(
+                    "CredentialMigration",
+                    "Legacy offline credential material is available but has not been sealed in Android Keystore."
+                )
+            }
+        }
+        runStartupStep("Clock guard") { ClockGuard.init(this) }
+        runStartupStep("Subscription configuration") { OfflineSubscriptionManager.initConfigCache(this) }
 
         // Initialize Sentry crash reporting (if configured)
         initializeCrashReporting()
 
-        // Defer Binder IPC (NotificationManager) and WorkManager SQLite initialization off the main thread
+        // Binder IPC and WorkManager database initialization are optional startup services.
+        // Isolate each operation: one OEM service failure must not kill the POS process.
         appScope.launch {
-            BeBossNotificationManager.createNotificationChannels(this@BeBossApplication)
-            CloudSyncScheduler.schedulePeriodicSync(this@BeBossApplication)
+            runStartupStep("Notification channels") {
+                BeBossNotificationManager.createNotificationChannels(this@BeBossApplication)
+            }
+            runStartupStep("Background cloud sync scheduling") {
+                CloudSyncScheduler.schedulePeriodicSync(this@BeBossApplication)
+            }
+        }
+    }
+
+    private fun runStartupStep(name: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (error: Exception) {
+            BeBossLogger.e(
+                "Startup",
+                "$name initialization failed; BeBoss will continue with this optional service unavailable.",
+                error
+            )
         }
     }
 
