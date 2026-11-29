@@ -2278,7 +2278,7 @@ function AppRoot(): React.JSX.Element {
         await updateDevicePreferences({ notificationsEnabled: granted });
         if (granted && Platform.OS === 'ios' && iosDeviceEnrolled) {
           try {
-            const push = await registerBeBossRemotePush();
+            const push = await registerBeBossRemotePush(true);
             setRemotePushStatus(!push?.registered ? 'Waiting for Apple device token' :
               push.apnsConfigured ? 'Registered · server delivery configured' : 'Registered · Apple server key required');
           } catch (caught: any) {
