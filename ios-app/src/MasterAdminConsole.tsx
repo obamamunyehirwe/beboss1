@@ -11,6 +11,7 @@ import {
   updateMasterShopUser, masterAdminCsv, masterAdminExecutivePdf
 } from './services/master-admin';
 import { ADMIN_TEAM_ROLES, type AdminTeamRole } from './core/admin';
+import { masterAdminExecutivePdf } from './core/admin-report';
 import RNFS from 'react-native-fs';
 import Share from 'react-native-share';
 
