@@ -27,7 +27,7 @@ The guest implementation uses:
 ## End-to-end architecture
 
 1. BeBoss Desktop probes QNX SDP 8.0 and compile/links a Neutrino header test for each supported target variant.
-2. The workbench builds five native C programs with the actual QNX `qcc` toolchain.
+2. The workbench's **Build all five QNX programs** action compiles five native C programs sequentially with the actual QNX `qcc` toolchain and verifies each binary plus its SHA-256 sidecar.
 3. Each executable receives a SHA-256 sidecar.
 4. The workbench verifies same-filesystem hard links into a per-architecture QEMU workspace and writes a SHA-256-protected staging manifest.
 5. `mkqnximage` builds and starts the QNX guest.
