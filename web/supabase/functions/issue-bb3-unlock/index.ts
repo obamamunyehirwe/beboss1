@@ -1,3 +1,4 @@
+import { getSupabaseServiceKey, supabaseServiceHeaders } from "../_shared/supabase-admin.ts";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
@@ -11,7 +12,7 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEnH8Qg10M7lur8WocoKgklEJ98F6
 UF9J9ektcbwahKU79+sHZdQAejA76NlwNldXfWaZGFNYu+ziDItMapV7dA==
 -----END PUBLIC KEY-----`;
 const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const serviceRoleKey = getSupabaseServiceKey();
 
 function json(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders });
@@ -19,9 +20,7 @@ function json(status: number, body: Record<string, unknown>) {
 
 async function adminRest(path: string, init: RequestInit = {}) {
   if (!supabaseUrl || !serviceRoleKey) throw new Error("Server-side Supabase credentials are not configured.");
-  const headers = new Headers(init.headers);
-  headers.set("apikey", serviceRoleKey);
-  headers.set("Authorization", `Bearer ${serviceRoleKey}`);
+  const headers = supabaseServiceHeaders(serviceRoleKey, init.headers);
   headers.set("Content-Type", "application/json");
   return fetch(`${supabaseUrl}/rest/v1/${path}`, { ...init, headers });
 }
