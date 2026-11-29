@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -102,7 +103,8 @@ static int beboss_pos_write(resmgr_context_t *ctp, io_write_t *msg,
     pthread_mutex_unlock(&g_status_lock);
     memcpy(request.payload, payload, nbytes);
 
-    if (MsgSend(g_edge_connection, &request, sizeof(request),
+    if (MsgSend(g_edge_connection, &request,
+                offsetof(beboss_edge_request_t, payload) + request.payload_length,
                 &reply, sizeof(reply)) == -1) {
         return errno;
     }
