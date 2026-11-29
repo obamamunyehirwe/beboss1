@@ -72,7 +72,7 @@ Deno.serve(async (req: Request) => {
       auth: { persistSession: false, autoRefreshToken: false }
     });
 
-    // First verify the exact active registered owner username/phone pair.
+    // First verify the exact registered owner username/phone pair.
     // Invalid pairs receive a generic acceptance response and do not consume
     // the real owner's SMS quota, preventing unauthenticated OTP-denial abuse.
     const { data: registeredOwner, error: ownerLookupError } = await admin.rpc("is_registered_shop_owner", {
