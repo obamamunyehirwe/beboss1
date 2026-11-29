@@ -1315,10 +1315,10 @@ async function loadActiveIosPushTargets(admin: any, sender: IosDeviceContext): P
     .in("user_id", staffIds)
     .limit(500);
   if (staffReply.error) throw new Error("Active iPhone staff assignments could not be checked: " + staffReply.error.message);
-  const staffById = new Map<string, Row>(
-    ((Array.isArray(staffReply.data) ? staffReply.data : []) as Row[])
-      .map(row => [text(row.user_id).trim(), row])
-  );
+  const staffById = new Map<string, Row>();
+  for (const row of (Array.isArray(staffReply.data) ? staffReply.data : []) as Row[]) {
+    staffById.set(text(row.user_id).trim(), row);
+  }
 
   const branchIds = [...new Set(devices.map(row => text(row.branch_id).trim()).filter(Boolean))];
   const activeBranches = new Set<string>();
