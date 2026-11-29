@@ -551,6 +551,11 @@ for (const [key, rw, fr, sw] of extendedTranslations) {
 export function normalizeLanguage(value: unknown): BeBossLanguage {
   return value === 'rw' || value === 'fr' || value === 'sw' ? value : 'en';
 }
+/** Returns true only when a non-English label has an explicit reviewed dictionary entry. */
+export function hasReviewedTranslation(value: string, language: BeBossLanguage): boolean {
+  return language === 'en' || Object.prototype.hasOwnProperty.call(dictionaries[language], value);
+}
+
 export function translateBeBoss(value: string, language: BeBossLanguage): string {
   return language === 'en' ? value : dictionaries[language][value] || value;
 }
