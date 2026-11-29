@@ -6,6 +6,8 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Content-Type": "application/json",
+  "Cache-Control": "no-store, max-age=0",
+  "Pragma": "no-cache",
 };
 
 function json(status: number, body: Record<string, unknown>) {
@@ -30,9 +32,29 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json(405, { accepted: false, message: "Method not allowed." });
 
   try {
-    const body = await req.json();
-    const username = String(body?.username ?? "").trim().toLowerCase();
-    const phone = ownerPhoneE164(String(body?.phone ?? ""));
+    const contentLength = Number(req.headers.get("content-length") ?? 0);
+    if (Number.isFinite(contentLength) && contentLength > 4096) {
+      return json(413, { accepted: false, message: "The owner verification request is too large." });
+    }
+
+    const rawBody = await req.text();
+    if (new TextEncoder().encode(rawBody).length > 4096) {
+      return json(413, { accepted: false, message: "The owner verification request is too large." });
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(rawBody);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return json(400, { accepted: false, message: "The owner verification request is invalid." });
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return json(400, { accepted: false, message: "The owner verification request is invalid." });
+    }
+
+    const username = String(body.username ?? "").trim().toLowerCase();
+    const phone = ownerPhoneE164(String(body.phone ?? ""));
     if (!/^[a-z0-9._-]{2,80}$/.test(username)) {
       return json(400, {
         accepted: false,
