@@ -323,6 +323,60 @@ select public._assert_android_device_tenant_test('', '__beboss_device_test_shop_
 
 reset role;
 
+-- Refresh credentials are single-use: one rotation succeeds, replay fails.
+update beboss_private.android_device_credentials
+set revoked_at = 0,
+    access_expires_at = public.now_ms() + 3600000,
+    refresh_expires_at = public.now_ms() + 86400000,
+    refresh_token_hash = encode(extensions.digest(convert_to(repeat('b', 64), 'UTF8'), 'sha256'), 'hex')
+where shop_id = '__beboss_device_test_shop_a__'
+  and device_id = 'DEV-TEST-ANDROID-001';
+
+do $function$
+declare
+  v_rotated boolean;
+  v_old_refresh_hash text := encode(extensions.digest(convert_to(repeat('b', 64), 'UTF8'), 'sha256'), 'hex');
+  v_new_access_hash text := encode(extensions.digest(convert_to(repeat('c', 64), 'UTF8'), 'sha256'), 'hex');
+  v_new_refresh_hash text := encode(extensions.digest(convert_to(repeat('d', 64), 'UTF8'), 'sha256'), 'hex');
+begin
+  v_rotated := public.rotate_android_device_credential(
+    '__beboss_device_test_shop_a__',
+    'DEV-TEST-ANDROID-001',
+    v_old_refresh_hash,
+    v_new_access_hash,
+    v_new_refresh_hash,
+    public.now_ms() + 3600000,
+    public.now_ms() + 86400000
+  );
+  if v_rotated is distinct from true then
+    raise exception 'A valid single-use device refresh credential did not rotate.';
+  end if;
+
+  if not exists (
+    select 1 from beboss_private.android_device_credentials
+    where shop_id = '__beboss_device_test_shop_a__'
+      and device_id = 'DEV-TEST-ANDROID-001'
+      and access_token_hash = v_new_access_hash
+      and refresh_token_hash = v_new_refresh_hash
+  ) then
+    raise exception 'The rotated token digests were not stored.';
+  end if;
+
+  v_rotated := public.rotate_android_device_credential(
+    '__beboss_device_test_shop_a__',
+    'DEV-TEST-ANDROID-001',
+    v_old_refresh_hash,
+    encode(extensions.digest(convert_to(repeat('e', 64), 'UTF8'), 'sha256'), 'hex'),
+    encode(extensions.digest(convert_to(repeat('f', 64), 'UTF8'), 'sha256'), 'hex'),
+    public.now_ms() + 3600000,
+    public.now_ms() + 86400000
+  );
+  if v_rotated is distinct from false then
+    raise exception 'A previously consumed refresh token was accepted again.';
+  end if;
+end;
+$function$;
+
 -- Reassigning a terminal invalidates the previous owner's credential.
 update beboss_private.android_device_credentials
 set revoked_at = 0,
