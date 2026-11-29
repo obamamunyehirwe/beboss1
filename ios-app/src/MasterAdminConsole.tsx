@@ -1,12 +1,14 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
-  AdminDashboard, AdminRow, AdminTeamMember, approvePendingVerifiedMasterPayments, approvePaymentAndIssueBB3,
-  deleteMasterBranchSnapshot, deleteMasterDevice, deleteMasterShopAccount, deleteMasterShopUser,
-  extendMasterShopLicense, grantMasterAdminRole, loadMasterAdminDashboard, loadMasterAdminTeam,
+  AdminDashboard, AdminListKey, AdminRow, AdminTeamMember, MasterAdminCloudHealth,
+  approvePendingVerifiedMasterPayments, approvePaymentAndIssueBB3, deleteMasterBranchSnapshot,
+  deleteMasterDevice, deleteMasterShopAccount, deleteMasterShopUser, extendMasterShopLicense,
+  grantMasterAdminRole, loadMasterAdminDashboard, loadMasterAdminTeam, loadMoreMasterAdminRows,
   rejectMasterAdminPayment, resetMasterShopTrial, revokeMasterAdminRole, revokeMasterUnlockCode,
-  saveMasterPaymentConfiguration, setMasterDeviceActive, setMasterShopStatus, signInMasterAdmin,
-  signOutMasterAdmin, updateMasterShopLimits, updateMasterShopUser, masterAdminCsv
+  runMasterAdminCloudDiagnostics, saveMasterPaymentConfiguration, setMasterDeviceActive,
+  setMasterShopStatus, signInMasterAdmin, signOutMasterAdmin, updateMasterShopLimits,
+  updateMasterShopUser, masterAdminCsv
 } from './services/master-admin';
 import { ADMIN_TEAM_ROLES, type AdminTeamRole } from './core/admin';
 import RNFS from 'react-native-fs';
@@ -39,6 +41,9 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
   const [teamError, setTeamError] = useState('');
   const [teamEmail, setTeamEmail] = useState('');
   const [teamRole, setTeamRole] = useState<AdminTeamRole>('SUPPORT');
+  const [cloudHealth, setCloudHealth] = useState<MasterAdminCloudHealth | null>(null);
+  const [loadingMore, setLoadingMore] = useState<AdminListKey | null>(null);
+  const [exhaustedLists, setExhaustedLists] = useState<Partial<Record<AdminListKey, boolean>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -90,6 +95,51 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
     } catch (caught: any) {
       setError(caught?.message || 'Master Admin authentication failed.');
     } finally { setBusy(false); }
+  };
+
+  const runCloudDiagnostics = async () => {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const result = await runMasterAdminCloudDiagnostics();
+      setCloudHealth(result);
+      setNotice(result.summaryMessage);
+    } catch (caught: any) {
+      setError(caught?.message || 'Cloud diagnostics failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const loadMore = async (kind: AdminListKey) => {
+    if (!data || loadingMore) return;
+    const field = kind === 'payments' ? 'paymentRequests'
+      : kind === 'shops' ? 'shops'
+      : kind === 'telemetry' ? 'telemetry'
+      : 'cloudActivity';
+    const current = data[field];
+    setLoadingMore(kind); setError('');
+    try {
+      const next = await loadMoreMasterAdminRows(kind, current.length);
+      if (!next.length) {
+        setExhaustedLists(previous => ({ ...previous, [kind]: true }));
+        setNotice('All available ' + kind + ' records are loaded.');
+      } else {
+        setData(previous => {
+          if (!previous) return previous;
+          const existing = previous[field] as AdminRow[];
+          const merged = [...existing, ...next.filter(item => !existing.some(old => String(old.id) === String(item.id)))];
+          return { ...previous, [field]: merged };
+        });
+        if (next.length < (kind === 'shops' ? 150 : kind === 'cloudActivity' ? 200 : 100)) {
+          setExhaustedLists(previous => ({ ...previous, [kind]: true }));
+        }
+        setNotice('Loaded ' + next.length + ' more ' + kind + ' records.');
+      }
+    } catch (caught: any) {
+      setError(caught?.message || 'Could not load more ' + kind + ' records.');
+    } finally {
+      setLoadingMore(null);
+    }
   };
 
   const perform = async (action: () => Promise<unknown>, success: string) => {
@@ -229,6 +279,7 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
         </View>
       ))}
       {!data?.paymentRequests.length ? <Empty text="No payment requests found." /> : null}
+      {!exhaustedLists.payments ? <Action title={loadingMore === 'payments' ? 'Loading payments…' : 'Load more payment claims'} secondary disabled={busy || loadingMore !== null} onPress={() => loadMore('payments')} /> : null}
     </View>
   );
 
@@ -260,6 +311,7 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
           <Action title="Save limits and monthly pricing" secondary onPress={() => perform(() => updateMasterShopLimits(item, Number(draft.branches), Number(draft.workers), Number(draft.devices)), 'Shop limits and pricing updated.')} disabled={busy} />
         </View>;
       })}
+      {!exhaustedLists.shops ? <Action title={loadingMore === 'shops' ? 'Loading shops…' : 'Load more shop accounts'} secondary disabled={busy || loadingMore !== null} onPress={() => loadMore('shops')} /> : null}
     </View>
   );
 
@@ -396,6 +448,25 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
 
   const renderOperations = () => (
     <View>
+      <View style={styles.card}>
+        <View style={styles.rowBetween}>
+          <Text style={styles.cardTitle}>Supabase cloud health</Text>
+          <Action title="Run diagnostics" secondary disabled={busy} onPress={runCloudDiagnostics} />
+        </View>
+        <Text style={styles.muted}>Live checks use the authenticated Master Admin session and probe the same snapshot, telemetry, branch and transfer tables used by Android.</Text>
+        {cloudHealth ? <>
+          <Text style={styles.rowText}>{cloudHealth.summaryMessage}</Text>
+          <View style={styles.inline}>
+            <Tag value={cloudHealth.postgrestReachable ? 'POSTGREST OK' : 'POSTGREST FAIL'} />
+            <Tag value={cloudHealth.snapshotSchemaReady ? 'SNAPSHOTS OK' : 'SNAPSHOT FAIL'} />
+            <Tag value={cloudHealth.telemetryTableReady ? 'TELEMETRY OK' : 'TELEMETRY FAIL'} />
+            <Tag value={cloudHealth.branchesTableReady ? 'BRANCHES OK' : 'BRANCH FAIL'} />
+            <Tag value={cloudHealth.transfersTableReady ? 'TRANSFERS OK' : 'TRANSFER FAIL'} />
+            <Tag value={cloudHealth.adminSessionValid ? 'ADMIN OK' : 'ADMIN FAIL'} />
+          </View>
+          <Text style={styles.muted}>Checked {when(cloudHealth.checkedAt)} · {fmt(cloudHealth.latencyMs)} ms · session {cloudHealth.adminSessionValid ? 'valid' : 'invalid'}</Text>
+        </> : <Empty text="Run diagnostics to verify PostgREST access and the required production tables." />}
+      </View>
       <Text style={styles.cardTitle}>Device security telemetry</Text>
       {filtered(data?.telemetry || []).slice(0, 100).map(item => <View key={item.id} style={styles.card}>
         <View style={styles.rowBetween}><Text style={styles.cardTitle}>{s(item.device_name)}</Text><Tag value={s(item.posture_label)} /></View>
@@ -403,11 +474,13 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
         <Text style={styles.rowText}>Risk {fmt(item.risk_score)} · Rooted {String(!!item.is_rooted)} · Hooking {String(!!item.has_hooking)} · Clock rollback {String(!!item.clock_rollback_detected)}</Text>
         <Text style={styles.muted}>{s(item.tamper_reason)} · {when(item.updated_at)}</Text>
       </View>)}
+      {!exhaustedLists.telemetry ? <Action title={loadingMore === 'telemetry' ? 'Loading telemetry…' : 'Load more telemetry'} secondary disabled={busy || loadingMore !== null} onPress={() => loadMore('telemetry')} /> : null}
       <Text style={styles.cardTitle}>Cloud sync events</Text>
       {filtered(data?.cloudActivity || []).slice(0, 100).map(item => <View key={item.id} style={styles.card}>
         <Text style={styles.rowText}>{s(item.shop_name)} · {s(item.entity)} / {s(item.action)}</Text>
         <Text style={styles.muted}>{s(item.actor)} · {s(item.detail)} · {when(item.created_at)}</Text>
       </View>)}
+      {!exhaustedLists.cloudActivity ? <Action title={loadingMore === 'cloudActivity' ? 'Loading activity…' : 'Load more cloud activity'} secondary disabled={busy || loadingMore !== null} onPress={() => loadMore('cloudActivity')} /> : null}
       <Text style={styles.cardTitle}>Snapshots and audit log</Text>
       {filtered(data?.branchSnapshots || []).slice(0, 100).map(item => <View key={item.id} style={styles.card}>
         <Text style={styles.rowText}>{s(item.shop_name)} · {s(item.branch_name)} · chunk {fmt(Number(item.chunk_index) + 1)}/{fmt(item.chunk_count)}</Text>

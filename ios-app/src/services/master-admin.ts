@@ -4,6 +4,20 @@ import { getCloudRestConfiguration } from './cloud';
 import { getVerifiedGatewaySettlementNote, type AdminTeamRole } from '../core/admin';
 
 export type AdminRow = Record<string, any>;
+export type MasterAdminCloudHealth = {
+  checkedAt: number;
+  postgrestReachable: boolean;
+  latencyMs: number;
+  snapshotSchemaReady: boolean;
+  telemetryTableReady: boolean;
+  branchesTableReady: boolean;
+  transfersTableReady: boolean;
+  adminSessionValid: boolean;
+  summaryMessage: string;
+};
+
+export type AdminListKey = 'payments' | 'shops' | 'telemetry' | 'cloudActivity';
+
 export type AdminTeamMember = {
   userId: string;
   email: string;
@@ -128,6 +142,66 @@ async function rows(table: string, order: string, limit = 500): Promise<AdminRow
   const { api } = await requireMasterAdmin();
   const result = await api.from(table).select('*').order(order, { ascending: false }).limit(limit);
   if (result.error) throw new Error('Could not load ' + table + ': ' + result.error.message);
+  return (result.data || []) as AdminRow[];
+}
+
+export async function runMasterAdminCloudDiagnostics(): Promise<MasterAdminCloudHealth> {
+  const { api } = await requireMasterAdmin();
+  const startedAt = Date.now();
+  const postgrest = await api.from('app_config').select('id').limit(1);
+  const latencyMs = Math.max(1, Date.now() - startedAt);
+
+  const [snapshot, telemetry, branches, transfers] = await Promise.all([
+    api.from('branch_sync_snapshots').select('id,sync_generation,chunk_index,chunk_count').limit(1),
+    api.from('device_security_telemetry').select('id,risk_score').limit(1),
+    api.from('shop_branches').select('id,operational_status').limit(1),
+    api.from('shop_stock_transfers').select('id,status').limit(1)
+  ]);
+
+  const result = {
+    checkedAt: Date.now(),
+    postgrestReachable: !postgrest.error,
+    latencyMs,
+    snapshotSchemaReady: !snapshot.error,
+    telemetryTableReady: !telemetry.error,
+    branchesTableReady: !branches.error,
+    transfersTableReady: !transfers.error,
+    adminSessionValid: true
+  };
+  const readyCount = [
+    result.postgrestReachable,
+    result.snapshotSchemaReady,
+    result.telemetryTableReady,
+    result.branchesTableReady,
+    result.transfersTableReady
+  ].filter(Boolean).length;
+  return {
+    ...result,
+    summaryMessage: (result.postgrestReachable
+      ? 'PostgREST online (' + latencyMs + ' ms)'
+      : 'PostgREST unreachable') +
+      ' · Checks ' + readyCount + '/5' +
+      (!result.snapshotSchemaReady ? ' · Snapshot schema missing or inaccessible' : '') +
+      (!result.telemetryTableReady ? ' · Telemetry table missing or inaccessible' : '') +
+      (!result.branchesTableReady ? ' · Branch table missing or inaccessible' : '') +
+      (!result.transfersTableReady ? ' · Transfer table missing or inaccessible' : '')
+  };
+}
+
+export async function loadMoreMasterAdminRows(kind: AdminListKey, offset: number): Promise<AdminRow[]> {
+  const { api } = await requireMasterAdmin();
+  const settings: Record<AdminListKey, { table: string; order: string; pageSize: number }> = {
+    payments: { table: 'payment_requests', order: 'created_at', pageSize: 100 },
+    shops: { table: 'shop_accounts', order: 'updated_at', pageSize: 150 },
+    telemetry: { table: 'device_security_telemetry', order: 'updated_at', pageSize: 100 },
+    cloudActivity: { table: 'cloud_sync_events', order: 'created_at', pageSize: 200 }
+  };
+  const query = settings[kind];
+  const start = Math.max(0, Math.floor(offset));
+  const result = await api.from(query.table).select('*')
+    .order(query.order, { ascending: false })
+    .range(start, start + query.pageSize - 1);
+  if (result.error) throw new Error('Could not load more ' + query.table + ': ' + result.error.message);
   return (result.data || []) as AdminRow[];
 }
 
