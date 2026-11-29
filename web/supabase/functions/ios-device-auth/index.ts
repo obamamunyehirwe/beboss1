@@ -1098,6 +1098,7 @@ type ApnsTarget = {
   branch_id: string;
   apns_token: string;
   environment: ApnsEnvironment;
+  last_sync_wakeup_at?: number;
 };
 type ApnsMessage = {
   category: string;
@@ -1293,6 +1294,91 @@ async function removeIosPushToken(
   return { ok: true, removed: true };
 }
 
+async function loadActiveIosPushTargets(admin: any, sender: IosDeviceContext): Promise<ApnsTarget[]> {
+  // Push tokens are not the authority for device access. Re-check the live
+  // shop device registry, assigned staff role and active branch at delivery
+  // time so a revoked/reassigned terminal cannot keep receiving shop alerts.
+  const devicesReply = await admin.from("shop_devices")
+    .select("device_id,assigned_user_id,role,branch_id,is_active")
+    .eq("shop_sync_key", sender.shopId)
+    .eq("is_active", true)
+    .limit(500);
+  if (devicesReply.error) throw new Error("The active iPhone device registry could not be checked: " + devicesReply.error.message);
+  const devices = (Array.isArray(devicesReply.data) ? devicesReply.data : []) as Row[];
+  const staffIds = [...new Set(devices.map(row => text(row.assigned_user_id).trim()).filter(Boolean))];
+  if (!staffIds.length) return [];
+
+  const staffReply = await admin.from("shop_users")
+    .select("user_id,role,is_active,assigned_branch_id")
+    .eq("shop_sync_key", sender.shopId)
+    .eq("is_active", true)
+    .in("user_id", staffIds)
+    .limit(500);
+  if (staffReply.error) throw new Error("Active iPhone staff assignments could not be checked: " + staffReply.error.message);
+  const staffById = new Map<string, Row>(
+    ((Array.isArray(staffReply.data) ? staffReply.data : []) as Row[])
+      .map(row => [text(row.user_id).trim(), row])
+  );
+
+  const branchIds = [...new Set(devices.map(row => text(row.branch_id).trim()).filter(Boolean))];
+  const activeBranches = new Set<string>();
+  if (branchIds.length) {
+    const branchesReply = await admin.from("shop_branches")
+      .select("id,is_active")
+      .eq("shop_sync_key", sender.shopId)
+      .eq("is_active", true)
+      .in("id", branchIds)
+      .limit(500);
+    if (branchesReply.error) throw new Error("Active iPhone branch assignments could not be checked: " + branchesReply.error.message);
+    for (const row of (Array.isArray(branchesReply.data) ? branchesReply.data : []) as Row[]) {
+      activeBranches.add(text(row.id).trim());
+    }
+  }
+
+  const activeDevices = new Map<string, Row>();
+  for (const row of devices) {
+    const id = text(row.device_id).trim();
+    const userId = text(row.assigned_user_id).trim();
+    const role = text(row.role).toUpperCase();
+    const branchId = text(row.branch_id).trim();
+    const staff = staffById.get(userId);
+    if (!id.startsWith("IOS:") || !userId || !staff || staff.is_active !== true ||
+        text(staff.role).toUpperCase() !== role ||
+        !["OWNER", "MANAGER", "CASHIER"].includes(role)) continue;
+    if (role !== "OWNER" &&
+        (!branchId || !text(staff.assigned_branch_id).trim() || text(staff.assigned_branch_id).trim() !== branchId)) continue;
+    if (branchId && !activeBranches.has(branchId)) continue;
+    activeDevices.set(id, row);
+  }
+
+  const tokenReply = await admin.from("ios_push_tokens")
+    .select("id,device_id,user_id,branch_id,apns_token,environment,last_sync_wakeup_at")
+    .eq("shop_id", sender.shopId)
+    .eq("is_active", true)
+    .limit(500);
+  if (tokenReply.error) throw new Error("Registered iPhone notification targets could not be loaded: " + tokenReply.error.message);
+
+  const targets: ApnsTarget[] = [];
+  for (const row of (Array.isArray(tokenReply.data) ? tokenReply.data : []) as Row[]) {
+    const deviceId = text(row.device_id).trim();
+    const activeDevice = activeDevices.get(deviceId);
+    if (!activeDevice || deviceId === sender.deviceId) continue;
+    const branchId = text(activeDevice.branch_id).trim();
+    if (text(row.user_id).trim() !== text(activeDevice.assigned_user_id).trim() ||
+        text(row.branch_id).trim() !== branchId) continue;
+    if (sender.role !== "OWNER" && branchId !== sender.branchId) continue;
+    targets.push({
+      id: text(row.id),
+      device_id: deviceId,
+      branch_id: branchId,
+      apns_token: text(row.apns_token),
+      environment: text(row.environment) as ApnsEnvironment,
+      last_sync_wakeup_at: Number(row.last_sync_wakeup_at) || 0
+    });
+  }
+  return targets;
+}
+
 async function sendIosPushBroadcast(
   req: Request, url: string, publishableKey: string, admin: any, body: Row
 ): Promise<Row> {
@@ -1310,14 +1396,7 @@ async function sendIosPushBroadcast(
   const content = text(body.body).trim().slice(0, 240);
   if (!title || !content) throw new Error("A notification title and message are required.");
   const eventId = text(body.eventId).trim().replace(/[^A-Za-z0-9._-]/g, "").slice(0, 48) || crypto.randomUUID();
-  let query = admin.from("ios_push_tokens")
-    .select("id,device_id,branch_id,apns_token,environment")
-    .eq("shop_id", device.shopId).eq("is_active", true)
-    .neq("device_id", device.deviceId).limit(100);
-  if (device.role !== "OWNER") query = query.eq("branch_id", device.branchId);
-  const { data, error } = await query;
-  if (error) throw new Error("Registered iPhone notification targets could not be loaded: " + error.message);
-  const targets = (Array.isArray(data) ? data : []) as ApnsTarget[];
+  const targets = await loadActiveIosPushTargets(admin, device);
   if (!apnsSettings().configured) {
     return { ok: true, configured: false, targetCount: targets.length, deliveredCount: 0, message: "APNs credentials are not configured on BeBoss Cloud yet." };
   }
@@ -1343,15 +1422,8 @@ async function sendIosSyncWakeup(
   const device = await authorizeIosDevice(req, url, publishableKey);
   const now = Date.now();
   const cutoff = now - 20 * 60 * 1000;
-  let query = admin.from("ios_push_tokens")
-    .select("id,device_id,branch_id,apns_token,environment,last_sync_wakeup_at")
-    .eq("shop_id", device.shopId).eq("is_active", true)
-    .neq("device_id", device.deviceId)
-    .lt("last_sync_wakeup_at", cutoff).limit(100);
-  if (device.role !== "OWNER" && device.branchId) query = query.eq("branch_id", device.branchId);
-  const { data, error } = await query;
-  if (error) throw new Error("The iOS sync wake-up targets could not be loaded: " + error.message);
-  const targets = (Array.isArray(data) ? data : []) as ApnsTarget[];
+  const targets = (await loadActiveIosPushTargets(admin, device))
+    .filter(target => Number(target.last_sync_wakeup_at || 0) < cutoff);
   if (!targets.length) return;
   const providerToken = await getApnsProviderToken();
   await Promise.all(targets.map(async target => {
