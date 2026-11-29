@@ -1,6 +1,7 @@
 import { Buffer } from 'buffer';
 import { customerStatementPdf } from '../src/core/customer-statement';
 import { Customer, CustomerPayment, Sale } from '../src/core/types';
+import { normalizeLanguage, translateBeBoss } from '../src/services/localization';
 
 describe('customer statement PDF', () => {
   it('creates a shareable PDF with customer, sales and payment history', () => {
@@ -30,9 +31,6 @@ describe('customer statement PDF', () => {
     expect(pdf.endsWith('%%EOF')).toBe(true);
   });
 });
-
-
-import { normalizeLanguage, translateBeBoss } from '../src/services/localization';
 
 describe('BeBoss localization regression', () => {
   it.each(['en', 'rw', 'fr', 'sw'] as const)('accepts supported language %s', language => {
