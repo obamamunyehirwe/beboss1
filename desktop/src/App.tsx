@@ -223,7 +223,7 @@ function NativeDesktopApp() {
     await signOut().catch(() => undefined);
     await window.beBossDesktop.secureStore.remove("owner-identity").catch(() => false);
     setOwner(null); setCloud(null); setOffline(false); setShowAuth(true);
-    setError("Owner authorization is no longer valid. Verify the registered owner phone again before opening cached shop data.");
+    setError("Owner authorization is no longer valid. Sign in again with the registered shop username, phone and password before opening cached shop data.");
   }
 
   async function bootstrap(credentials: OwnerCredentials, showBusy = true, confirmDeviceFee = false) {
@@ -1206,7 +1206,7 @@ function NativeDesktopApp() {
           onSignIn={() => void enterSignIn()}
           onOpenAdmin={() => setView("masterAdmin")}
         />
-        {busy && <div className="global-loading"><LoaderCircle className="spin" size={26} /><span>Verifying your owner session…</span></div>}
+        {busy && <div className="global-loading"><LoaderCircle className="spin" size={26} /><span>Checking your owner session…</span></div>}
         {error && <div className="login-error">{error}<button onClick={() => setError("")}><X size={15} /></button></div>}
       </>;
     }
