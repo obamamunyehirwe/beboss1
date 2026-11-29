@@ -2,6 +2,14 @@
 
 BeBoss Desktop is the native Windows/macOS/Linux retail client built with **Tauri 2**. It installs as a real desktop application with an operating-system window, native printing, secure credential storage and file export. The installed computer runs the frontend and device integrations; **Supabase PostgreSQL is the authoritative business database** shared by the shop's mobile and desktop devices.
 
+## Shop-owner sign-in
+
+Desktop sign-in uses exactly three credentials: the registered shop-owner username, the registered Rwanda mobile number, and the owner's password. The desktop sends the phone and password to Supabase Auth over HTTPS; after password authentication, the BeBoss server independently verifies that the supplied username and phone identify the same active shop account and owner membership. A new desktop installation must also present a recent password-authenticated session before it can be enrolled.
+
+There is no SMS OTP form or OTP request in the desktop sign-in flow. This does not disable separate phone-verification workflows used by Android device invitations or account recovery.
+
+**Existing Android-only accounts need a supported credential-provisioning path before desktop password sign-in.** Android PIN/password hashes remain in the encrypted local database and are deliberately not synchronized to Supabase. BeBoss cannot retrieve the original Android password from the database, and desktop does not bypass authentication or copy a local hash into Supabase Auth. An account without a confirmed Supabase phone identity and a password already associated with that identity cannot sign in on desktop until BeBoss implements and verifies an owner-authorized provisioning/migration path. Creating an Auth identity from username and phone alone or copying the device-local hash would be unsafe. Never share passwords, OTPs, signing keys or service-role secrets with support.
+
 ## Local desktop builds and manual release uploads
 
 Desktop installers are built locally on the operating system they target. The Admin → App Releases → Desktop releases workspace does not dispatch GitHub Actions, fetch source files from GitHub, or download installer binaries from GitHub Releases. The administrator selects the locally built installer and the matching local `desktop/package.json`; the version is read from that manifest before the upload can proceed.

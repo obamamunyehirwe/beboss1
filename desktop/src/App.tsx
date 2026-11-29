@@ -649,14 +649,22 @@ function NativeDesktopApp() {
         setShowAuth(false);
         return;
       }
-      if (e instanceof OwnerAuthorizationError) throw e;
+      if (e instanceof OwnerAuthorizationError) {
+        await invalidateOwnerAuthorization();
+        throw e;
+      }
       // Continue only through the same secure bootstrap endpoint. If this is a
       // genuinely new device, the backend will return the same fee requirement
       // and the user will see the explicit registration screen.
       console.warn("Dedicated device registration was unavailable; checking the guarded bootstrap path.", e);
     }
 
-    await continueAfterDeviceRegistration(credentials, installationId, platform);
+    try {
+      await continueAfterDeviceRegistration(credentials, installationId, platform);
+    } catch (e) {
+      if (e instanceof OwnerAuthorizationError) await invalidateOwnerAuthorization();
+      throw e;
+    }
   }
 
   async function confirmDeviceRegistration() {
