@@ -1925,6 +1925,12 @@ mod tests {
     }
 
     #[test]
+    fn qnx_guest_benchmark_parser_rejects_full_backing_buffer_lengths() {
+        let line = "QNX_BENCHMARK protocol=neutrino_msgsnd iterations=1000 payload_bytes=37 request_bytes=16400 reply_bytes=16396 avg_us=12.500 p50_us=10.000 p95_us=18.000 p99_us=25.000 max_us=30.000 ops_per_sec=80000.00";
+        assert!(parse_qnx_benchmark_line(line).is_err());
+    }
+
+    #[test]
     fn qnx_guest_benchmark_parser_rejects_unordered_percentiles() {
         let line = "QNX_BENCHMARK protocol=neutrino_msgsnd iterations=1000 payload_bytes=37 request_bytes=53 reply_bytes=49 avg_us=12.500 p50_us=10.000 p95_us=30.000 p99_us=25.000 max_us=20.000 ops_per_sec=80000.00";
         assert!(parse_qnx_benchmark_line(line).is_err());
