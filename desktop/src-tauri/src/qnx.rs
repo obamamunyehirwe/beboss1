@@ -320,6 +320,33 @@ pub fn route_escpos_receipt_if_enabled(
     }))
 }
 
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn qnx_send_diagnostic_receipt(
+    app: tauri::AppHandle,
+) -> Result<QnxOperationResult, String> {
+    const TEST_RECEIPT: &[u8] = b"\x1b@\nBeBoss QNX EDGE TEST\nTEST ONLY - NO SALE\nNeutrino TCP bridge acceptance check\n\n";
+    let delivery = route_escpos_receipt_if_enabled(&app, TEST_RECEIPT)?
+        .ok_or("Enable and save QNX receipt routing before sending the diagnostic receipt.")?;
+    let delivery_json = serde_json::to_string_pretty(&delivery)
+        .map_err(|error| format!("Could not serialize the QNX receipt acknowledgement: {error}"))?;
+
+    Ok(QnxOperationResult {
+        success: true,
+        message: format!(
+            "QNX Neutrino edge agent accepted a {}-byte TEST ONLY diagnostic receipt. This confirms host TCP-to-Neutrino delivery; it does not record a sale or claim that a physical printer printed paper.",
+            delivery.payload_bytes
+        ),
+        command: "Send diagnostic ESC/POS frame over TCP 8799 and require Neutrino MsgSend acknowledgement".into(),
+        output_path: None,
+        sha256: Some(delivery.sha256.clone()),
+        process_id: None,
+        stdout: delivery_json.clone(),
+        stderr: String::new(),
+        manifest_json: Some(delivery_json),
+    })
+}
+
 fn output_text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).trim().to_string()
 }
@@ -390,6 +417,7 @@ fn validate_qnx_guest_log(log: &str) -> Result<(serde_json::Value, Vec<serde_jso
         ("edge_agent_ready", "READY service=beboss/edge_agent"),
         ("pos_resource_manager_ready", "READY resource_manager=/dev/beboss/pos0"),
         ("tcp_bridge_ready", "TCP_READY port=8799"),
+        ("host_tcp_receipt_to_guest", "TCP_RECEIPT_ACCEPTED"),
         ("ipc_health_echo", "PASS BeBoss QNX IPC and heartbeat smoke test completed."),
         ("watchdog_timeout", "WATCHDOG timeout=client-heartbeat"),
         ("watchdog_recovery", "WATCHDOG recovered=client-heartbeat"),
@@ -1570,6 +1598,7 @@ mod tests {
             "READY service=beboss/edge_agent",
             "READY resource_manager=/dev/beboss/pos0",
             "TCP_READY port=8799",
+            "TCP_RECEIPT_ACCEPTED sequence=1001 bytes=64",
             "PASS BeBoss QNX IPC and heartbeat smoke test completed.",
             "WATCHDOG timeout=client-heartbeat",
             "WATCHDOG recovered=client-heartbeat",
@@ -1579,7 +1608,7 @@ mod tests {
         ].join("\n");
         let (benchmark, checks) = validate_qnx_guest_log(&log)
             .expect("complete guest evidence should validate");
-        assert_eq!(checks.len(), 8);
+        assert_eq!(checks.len(), 9);
         assert_eq!(benchmark["iterations"], 1000);
         assert!(validate_qnx_guest_log(&log.replace("WATCHDOG recovered=client-heartbeat", "WATCHDOG recovery absent")).is_err());
     }
