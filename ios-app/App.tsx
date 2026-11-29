@@ -196,22 +196,29 @@ function AppRoot(): React.JSX.Element {
 
   useEffect(() => {
     if (Platform.OS !== 'ios' || !iosDeviceEnrolled || !notificationPermission) return;
+    if (!online) { setRemotePushStatus('Waiting for network'); return; }
     let mounted = true;
-    setRemotePushStatus('Registering with Apple Push Notification service…');
-    void registerBeBossRemotePush().then(result => {
-      if (!mounted) return;
-      if (!result?.registered) {
-        setRemotePushStatus('Waiting for Apple device token');
-      } else if (result.apnsConfigured) {
-        setRemotePushStatus('Registered · server delivery configured');
-      } else {
-        setRemotePushStatus('Registered · Apple server key required');
-      }
-    }).catch((caught: any) => {
-      if (mounted) setRemotePushStatus(caught?.message || 'Remote registration failed');
+    const register = () => {
+      setRemotePushStatus('Registering with Apple Push Notification service…');
+      void registerBeBossRemotePush().then(result => {
+        if (!mounted) return;
+        if (!result?.registered) {
+          setRemotePushStatus('Waiting for Apple device token');
+        } else if (result.apnsConfigured) {
+          setRemotePushStatus('Registered · server delivery configured');
+        } else {
+          setRemotePushStatus('Registered · Apple server key required');
+        }
+      }).catch((caught: any) => {
+        if (mounted) setRemotePushStatus(caught?.message || 'Remote registration failed');
+      });
+    };
+    register();
+    const appState = AppState.addEventListener('change', state => {
+      if (state === 'active') register();
     });
-    return () => { mounted = false; };
-  }, [iosDeviceEnrolled, notificationPermission]);
+    return () => { mounted = false; appState.remove(); };
+  }, [iosDeviceEnrolled, notificationPermission, online]);
 
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
