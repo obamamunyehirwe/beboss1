@@ -2118,6 +2118,7 @@ pub fn qnx_export_evidence_bundle(
     fs::rename(&temporary_path, &archive_path)
         .map_err(|error| format!("Could not publish the QNX evidence archive: {error}"))?;
     let archive_sha256 = sha256_file(&archive_path)?;
+    write_sha256_sidecar(&archive_path, &archive_sha256)?;
 
     Ok(QnxOperationResult {
         success: true,
