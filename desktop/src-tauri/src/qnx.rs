@@ -421,6 +421,56 @@ pub fn qnx_send_diagnostic_receipt(
     })
 }
 
+fn fnv1a32_hex(bytes: &[u8]) -> String {
+    let mut hash = 2166136261u32;
+    for byte in bytes {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(16777619);
+    }
+    format!("{hash:08x}")
+}
+
+fn validate_escpos_acknowledgement(
+    acknowledgement: &str,
+    payload: &[u8],
+) -> Result<serde_json::Value, String> {
+    let response: serde_json::Value = serde_json::from_str(acknowledgement.trim())
+        .map_err(|error| format!("The QNX POS bridge returned an invalid acknowledgement: {error}"))?;
+    if response.get("accepted").and_then(serde_json::Value::as_bool) != Some(true) {
+        return Err(format!("The QNX edge agent rejected the ESC/POS receipt: {}", acknowledgement.trim()));
+    }
+
+    let sequence = response.get("sequence").and_then(serde_json::Value::as_u64)
+        .filter(|value| *value > 0)
+        .ok_or("The QNX POS bridge acknowledgement has no valid receipt sequence.")?;
+    let agent_reply = response.get("agentReply")
+        .ok_or("The QNX POS bridge acknowledgement is missing the Neutrino agent reply.")?;
+    if agent_reply.get("accepted").and_then(serde_json::Value::as_bool) != Some(true)
+        || agent_reply.get("kind").and_then(serde_json::Value::as_str) != Some("escpos")
+    {
+        return Err("The Neutrino edge agent did not return an accepted ESC/POS acknowledgement.".into());
+    }
+
+    let acknowledged_bytes = agent_reply.get("bytes").and_then(serde_json::Value::as_u64)
+        .ok_or("The Neutrino edge agent acknowledgement has no valid payload byte count.")?;
+    if acknowledged_bytes != payload.len() as u64 {
+        return Err(format!(
+            "The Neutrino edge agent acknowledged {acknowledged_bytes} bytes, but BeBoss sent {} bytes.",
+            payload.len()
+        ));
+    }
+
+    let acknowledged_checksum = agent_reply.get("fnv1a32").and_then(serde_json::Value::as_str)
+        .ok_or("The Neutrino edge agent acknowledgement has no FNV-1a payload checksum.")?;
+    let expected_checksum = fnv1a32_hex(payload);
+    if acknowledged_checksum != expected_checksum {
+        return Err("The Neutrino edge agent receipt checksum does not match the ESC/POS payload sent by BeBoss.".into());
+    }
+
+    let _ = sequence;
+    Ok(response)
+}
+
 fn output_text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).trim().to_string()
 }
@@ -2215,6 +2265,7 @@ pub fn qnx_export_evidence_bundle(
             "This bundle does not claim safety certification or a production QNX network boundary."
         ]
     })).map_err(|error| format!("Could not serialize the QNX evidence file index: {error}"))?;
+    let index_json_text = String::from_utf8_lossy(&index_json).to_string();
     entries.push(("bundle-manifest.json".into(), index_json));
 
     let archive = build_evidence_tar_gz(&entries)?;
@@ -2247,7 +2298,7 @@ pub fn qnx_export_evidence_bundle(
         process_id: None,
         stdout: format!("Guest console SHA-256: {guest_log_sha256}\nBuild report SHA-256: {build_report_sha256}\nStaging manifest SHA-256: {stage_manifest_sha256}\n"),
         stderr: String::new(),
-        manifest_json: Some(String::from_utf8_lossy(&index_json).to_string()),
+        manifest_json: Some(index_json_text),
     })
 }
 
