@@ -380,7 +380,6 @@ export const approvePaymentWithCode = createServerFn({ method: "POST" })
     }
 
     const expiresAt = await activateShop(ctx, shopId, { addDays: calc.days, branches: req.branch_count, workers: req.worker_count, devices: req.device_count || 1, monthly: calc.monthly });
-    await auditCritical(ctx, admin.email, "APPROVE_PAYMENT", `@${req.owner_username}`, `Provider verification evidence: ${verificationNote}. Customer SMS: ${paymentNote || "not supplied"}. ${payerFullName || payerPhone}; ${req.provider}; ${calc.total} FRw; ${req.duration_months} months / ${req.branch_count} branches / ${req.worker_count} staff / ${req.device_count || 1} devices. Unique BB3 code issued for ${req.id}.`);
     return { code: codeToUse, days: calc.days, tier: calc.tier, total: calc.total, expiresAt, shopName: req.shop_name, username: req.owner_username, phone: payerPhone, alreadyApproved: false };
   });
 
@@ -528,13 +527,6 @@ export const directAutoUnlock = createServerFn({ method: "POST" })
       throw new Error(`Payment was verified, but direct shop activation did not complete. The claim was returned for retry: ${activationError instanceof Error ? activationError.message : "activation failed"}`);
     }
 
-    await auditCritical(
-      ctx,
-      admin.email,
-      "DIRECT_AUTO_UNLOCK_PAYMENT",
-      `@${req.owner_username}`,
-      `Direct cloud activation after provider verification: ${verificationNote}. ${req.payer_full_name || req.payer_phone || req.owner_phone}; ${req.provider}; ${calc.total} FRw; ${req.duration_months} months / ${req.branch_count} branches / ${req.worker_count} staff / ${req.device_count || 1} devices. No unlock code issued.`,
-    );
     return {
       direct: true,
       alreadyApproved: false,
@@ -592,7 +584,6 @@ export const rejectPayment = createServerFn({ method: "POST" })
       const latestStatus = String(latest?.status ?? "UNKNOWN").toLowerCase().replaceAll("_", " ");
       throw new Error("This payment is now " + latestStatus + ". Refresh the payment queue before taking another action.");
     }
-    await auditCritical(ctx, admin.email, "REJECT_PAYMENT", `@${req.owner_username ?? data.requestId}`, reason);
     return { ok: true, alreadyRejected: false };
   });
 
@@ -663,13 +654,6 @@ export const createWhatsAppPaymentClaim = createServerFn({ method: "POST" })
     if (error) {
       throw new Error(`Could not save this WhatsApp payment claim: ${error.message}`);
     }
-    await audit(
-      ctx,
-      admin.email,
-      "CREATE_WHATSAPP_PAYMENT_CLAIM",
-      id,
-      `Manual WhatsApp proof recorded for @${data.username} (${calc.total} FRw; ${data.months} months; ${data.branches} branches; ${data.workers} staff; ${data.devices} devices).`,
-    );
     return { ok: true, id: claim.id, amount: calc.total, days: calc.days, tier: calc.tier };
   });
 
@@ -678,10 +662,9 @@ export const deletePaymentRequest = createServerFn({ method: "POST" })
   .validator((d: { requestId: string }) => z.object({ requestId: z.string().min(1).max(200) }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
+    await requireAdmin(ctx);
     const { error } = await ctx.supabase.from("payment_requests").delete().eq("id", data.requestId);
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, "DELETE_PAYMENT", data.requestId, "Removed payment claim");
     return { ok: true };
   });
 
@@ -865,11 +848,9 @@ export const revokeCode = createServerFn({ method: "POST" })
   .validator((d: { id: string }) => z.object({ id: z.string().min(1).max(200) }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
-    const { data: row } = await ctx.supabase.from("unlock_codes").select("unlock_code, shop_username").eq("id", data.id).maybeSingle();
+    await requireAdmin(ctx);
     const { error } = await ctx.supabase.from("unlock_codes").update({ status: "REVOKED" }).eq("id", data.id);
     if (error) throw new Error(error.message);
-    await auditCritical(ctx, admin.email, "REVOKE_CODE", `@${row?.shop_username ?? ""}`, `Revoked ${row?.unlock_code ?? data.id}`);
     return { ok: true };
   });
 
@@ -881,11 +862,10 @@ export const extendShop = createServerFn({ method: "POST" })
   .validator((d: { shopId: string; days: number; autoUnlock: boolean }) => z.object({ shopId, days: z.number().int().min(1).max(1000), autoUnlock: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
+    await requireAdmin(ctx);
     const shop = await getShop(ctx, data.shopId);
     if (!shop) throw new Error("Shop not found.");
     const expiresAt = await activateShop(ctx, data.shopId, { addDays: data.days, autoUnlock: data.autoUnlock });
-    await audit(ctx, admin.email, data.autoUnlock ? "DIRECT_AUTO_UNLOCK" : "EXTEND_SHOP", `@${shop.owner_username}`, `${shop.shop_name} +${data.days}d`);
     return { expiresAt };
   });
 
@@ -894,13 +874,12 @@ export const resetShopTrial = createServerFn({ method: "POST" })
   .validator((d: { shopId: string }) => z.object({ shopId }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
+    await requireAdmin(ctx);
     const now = Date.now();
     const shop = await getShop(ctx, data.shopId);
     if (!shop) throw new Error("Shop not found.");
     const { error } = await ctx.supabase.from("shop_accounts").update({ subscription_status: "TRIAL", subscription_expires_at: now + TRIAL_DAYS * DAY_MS, updated_at: now }).eq("id", data.shopId);
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, "RESET_TRIAL", `@${shop.owner_username}`, `Reset ${TRIAL_DAYS}-day trial for ${shop.shop_name}`);
     return { ok: true };
   });
 
@@ -909,14 +888,13 @@ export const setShopStatus = createServerFn({ method: "POST" })
   .validator((d: { shopId: string; status: string }) => z.object({ shopId, status: z.enum(["ACTIVE", "TRIAL", "EXPIRED", "SUSPENDED"]) }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
+    await requireAdmin(ctx);
     const shop = await getShop(ctx, data.shopId);
     if (!shop) throw new Error("Shop not found.");
     const patch: Record<string, unknown> = { subscription_status: data.status, updated_at: Date.now() };
     if (data.status === "EXPIRED") patch["subscription_expires_at"] = Math.min(Number(shop.subscription_expires_at), Date.now() - 1000);
     const { error } = await ctx.supabase.from("shop_accounts").update(patch).eq("id", data.shopId);
     if (error) throw new Error(error.message);
-    await auditCritical(ctx, admin.email, "SET_SHOP_STATUS", `@${shop.owner_username}`, `${shop.shop_name} -> ${data.status}`);
     return { ok: true };
   });
 
@@ -927,7 +905,7 @@ export const updateShopLimits = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
+    await requireAdmin(ctx);
     const shop = await getShop(ctx, data.shopId);
     if (!shop) throw new Error("Shop not found.");
     const calc = calculateSubscriptionFee(data.branches, data.workers, 1, data.devices, await perDeviceRate(ctx));
@@ -936,7 +914,6 @@ export const updateShopLimits = createServerFn({ method: "POST" })
       .update({ branch_count: data.branches, worker_count: data.workers, device_limit: data.devices, monthly_fee_rwf: calc.monthly, updated_at: Date.now() })
       .eq("id", data.shopId);
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, "UPDATE_SHOP_LIMITS", `@${shop.owner_username}`, `${data.branches} branches / ${data.workers} staff / ${data.devices} devices -> ${calc.monthly} FRw/mo`);
     return { monthly: calc.monthly };
   });
 
@@ -949,7 +926,7 @@ export const updateShopControls = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
+    await requireAdmin(ctx);
     const shop = await getShop(ctx, data.shopId);
     if (!shop) throw new Error("Shop not found.");
     const { error } = await ctx.supabase
@@ -957,7 +934,6 @@ export const updateShopControls = createServerFn({ method: "POST" })
       .update({ remote_kill_switch: data.killSwitch, min_app_version: data.minAppVersion, admin_notes: data.notes, admin_whatsapp: data.adminWhatsapp, updated_at: Date.now() })
       .eq("id", data.shopId);
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, "UPDATE_SHOP_CONTROLS", `@${shop.owner_username}`, `kill_switch=${data.killSwitch} min_version=${data.minAppVersion}`);
     return { ok: true };
   });
 
@@ -966,7 +942,7 @@ export const deleteShop = createServerFn({ method: "POST" })
   .validator((d: { shopId: string; cascade: boolean }) => z.object({ shopId, cascade: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
+    await requireAdmin(ctx);
     const shop = await getShop(ctx, data.shopId);
     if (!shop) throw new Error("Shop not found.");
     if (data.cascade) {
@@ -976,7 +952,6 @@ export const deleteShop = createServerFn({ method: "POST" })
     }
     const { error } = await ctx.supabase.from("shop_accounts").delete().eq("id", data.shopId);
     if (error) throw new Error(error.message);
-    await auditCritical(ctx, admin.email, "DELETE_SHOP", `@${shop.owner_username}`, `Deleted ${shop.shop_name}${data.cascade ? " with devices, users and snapshots" : ""}`);
     return { ok: true };
   });
 
@@ -986,11 +961,9 @@ export const setDeviceActive = createServerFn({ method: "POST" })
   .validator((d: { id: string; active: boolean }) => z.object({ id: z.string().min(1).max(200), active: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
-    const { data: dev } = await ctx.supabase.from("shop_devices").select("device_name, shop_name, join_code").eq("id", data.id).maybeSingle();
+    await requireAdmin(ctx);
     const { error } = await ctx.supabase.from("shop_devices").update({ is_active: data.active, updated_at: Date.now() }).eq("id", data.id);
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, "TOGGLE_SHOP_DEVICE", dev?.join_code ?? data.id, `${dev?.device_name ?? "device"} (${dev?.shop_name ?? ""}) active -> ${data.active}`);
     return { ok: true };
   });
 
@@ -999,11 +972,9 @@ export const deleteDevice = createServerFn({ method: "POST" })
   .validator((d: { id: string }) => z.object({ id: z.string().min(1).max(200) }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
-    const { data: dev } = await ctx.supabase.from("shop_devices").select("device_name, shop_name, join_code").eq("id", data.id).maybeSingle();
+    await requireAdmin(ctx);
     const { error } = await ctx.supabase.from("shop_devices").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, "DELETE_SHOP_DEVICE", dev?.join_code ?? data.id, `Removed ${dev?.device_name ?? "device"} from ${dev?.shop_name ?? ""}`);
     return { ok: true };
   });
 
@@ -1014,7 +985,7 @@ export const updateShopUser = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requirePermission(ctx, "users.manage");
+    await requirePermission(ctx, "users.manage");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: user, error: readError } = await supabaseAdmin.from("shop_users").select("username,full_name,role,shop_name").eq("id", data.id).maybeSingle();
     if (readError || !user) throw new Error(readError?.message ?? "Staff account not found.");
@@ -1024,7 +995,6 @@ export const updateShopUser = createServerFn({ method: "POST" })
     if (data.isActive != null) patch["is_active"] = data.isActive;
     const { error } = await supabaseAdmin.from("shop_users").update(patch as never).eq("id", data.id);
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, data.role ? "UPDATE_USER_ROLE" : "TOGGLE_USER", "@" + user.username, JSON.stringify({ role: data.role, active: data.isActive, shop: user.shop_name }));
     return { ok: true };
   });
 
@@ -1033,14 +1003,13 @@ export const deleteShopUser = createServerFn({ method: "POST" })
   .validator((d: { id: string }) => z.object({ id: z.string().min(1).max(200) }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requirePermission(ctx, "users.manage");
+    await requirePermission(ctx, "users.manage");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: user, error: readError } = await supabaseAdmin.from("shop_users").select("username,role,shop_name").eq("id", data.id).maybeSingle();
     if (readError || !user) throw new Error(readError?.message ?? "Staff account not found.");
     if (user.role === "OWNER") throw new Error("Platform staff managers cannot remove an owner account. Ask a Super Admin.");
     const { error } = await supabaseAdmin.from("shop_users").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, "DELETE_USER", "@" + user.username, "Removed from " + user.shop_name);
     return { ok: true };
   });
 export const deleteSnapshot = createServerFn({ method: "POST" })
@@ -1048,11 +1017,9 @@ export const deleteSnapshot = createServerFn({ method: "POST" })
   .validator((d: { id: string }) => z.object({ id: z.string().min(1).max(300) }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
-    const { data: s } = await ctx.supabase.from("branch_sync_snapshots").select("shop_name, branch_name").eq("id", data.id).maybeSingle();
+    await requireAdmin(ctx);
     const { error } = await ctx.supabase.from("branch_sync_snapshots").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, "DELETE_SNAPSHOT", data.id, `${s?.shop_name ?? ""} / ${s?.branch_name ?? ""}`);
     return { ok: true };
   });
 
@@ -1375,24 +1342,20 @@ export const revokeShopOwnerMembership = createServerFn({ method: "POST" })
     z.object({ userId: z.string().uuid(), shopId: z.string().trim().min(3).max(160) }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const now = Date.now();
-    const { data: membership, error: membershipError } = await supabaseAdmin
-      .from("shop_owner_memberships")
-      .update({ status: "REVOKED", revoked_at: now })
-      .eq("user_id", data.userId)
-      .eq("shop_id", data.shopId)
-      .eq("status", "ACTIVE")
-      .eq("revoked_at", 0)
-      .select("id")
-      .maybeSingle();
-    if (membershipError) throw new Error("Could not revoke the owner session.");
-    if (!membership) throw new Error("No active owner membership was found for this user and shop.");
-    await auditCritical(ctx, admin.email, "REVOKE_SHOP_OWNER", data.shopId, `Revoked owner user ${data.userId}; membership ${membership.id}.`);
-    return { ok: true, revokedAt: now };
+    await requireAdmin(ctx);
+    const { data: result, error } = await ctx.supabase.rpc("admin_revoke_shop_owner_membership_atomic", {
+      p_user_id: data.userId,
+      p_shop_id: data.shopId,
+      p_revoked_at: Date.now(),
+    });
+    if (error) {
+      if (error.code === "P0002") throw new Error("No active owner membership was found for this user and shop.");
+      throw new Error("Could not atomically revoke the owner membership: " + error.message);
+    }
+    const revoked = Array.isArray(result) ? result[0] : result;
+    if (!revoked) throw new Error("The owner membership was not revoked.");
+    return { ok: true, revokedAt: Number(revoked.revoked_at) };
   });
-
 
 export const listShopOwnerMemberships = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

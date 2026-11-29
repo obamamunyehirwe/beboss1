@@ -1396,6 +1396,10 @@ export type Database = {
         Args: { p_release_id: string }
         Returns: string
       }
+      admin_revoke_shop_owner_membership_atomic: {
+        Args: { p_user_id: string; p_shop_id: string; p_revoked_at: number }
+        Returns: { membership_id: string; revoked_at: number }[]
+      }
       current_shop_sync_key: { Args: never; Returns: string }
       has_role: {
         Args: {

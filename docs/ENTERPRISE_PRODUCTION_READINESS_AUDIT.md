@@ -96,7 +96,7 @@ Required completion before production sign-off:
 3. Run the full RBAC matrix against the live production-equivalent Supabase project using master admin, delegated admin, support, shop owner, staff, ordinary authenticated and anonymous identities. Verify allowed and denied reads and writes.
 4. Verify every production migration is applied in order and run tenant-isolation tests against the intended release schema before rollout.
 5. Exercise rate limiting, account lockout/recovery, admin role grant/revoke, device revoke, shop suspend/delete, payments/refunds and audit-storage failure.
-6. Convert remaining shop/payment/owner actions that currently perform a database write followed by a separate `auditCritical`/`audit` insert into transactional database RPCs or triggers. The interim error now states that the change may already be committed and instructs the operator to refresh before retrying; this reduces duplicate actions but is not a substitute for atomic transactions.
+6. Config/secret mutations and inbox operations still use dedicated post-mutation audit calls; verify their audit persistence, actor attribution and retention policy. Move them to transactional RPCs/triggers if audit failure must roll back the configuration change.
 7. Verify backups, retention, restore, storage policies, realtime authorization, Edge Function secrets, monitoring and alert delivery in the deployed environment.
 
 ## iOS scope and limitations
