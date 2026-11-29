@@ -1,3 +1,4 @@
+import { Buffer } from 'buffer';
 import { customerStatementPdf } from '../src/core/customer-statement';
 import { Customer, CustomerPayment, Sale } from '../src/core/types';
 
