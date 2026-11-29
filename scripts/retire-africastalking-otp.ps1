@@ -82,6 +82,8 @@ if ($DryRun) {
     } else {
         Write-Output "  (none)"
     }
+    Write-Output "Would disable anonymous Auth sign-ins if currently enabled."
+    Write-Output "Would enable leaked-password protection when the Supabase plan supports it."
     exit 0
 }
 
@@ -121,6 +123,42 @@ if ($remaining.Count -gt 0) {
 
 Write-Output "Verified: all legacy Africa's Talking / Send SMS hook Edge Function secrets are absent."
 Write-Output "Verified: unrelated Supabase and BeBoss secrets were not targeted."
+
+# BeBoss does not use Supabase anonymous sign-in. Disable it to prevent anonymous
+# sessions from matching policies intended for trusted authenticated users.
+if ($currentAuth.external_anonymous_users_enabled -eq $true) {
+    $null = Invoke-ManagementApi -Method PATCH -Uri $authEndpoint -Body @{
+        external_anonymous_users_enabled = $false
+    }
+    $verifiedAnonymous = Invoke-ManagementApi -Method GET -Uri $authEndpoint
+    if ($verifiedAnonymous.external_anonymous_users_enabled -ne $false) {
+        throw "Supabase did not confirm that anonymous Auth sign-ins were disabled."
+    }
+    Write-Output "Verified: anonymous Auth sign-ins are disabled."
+} else {
+    Write-Output "Verified: anonymous Auth sign-ins were already disabled."
+}
+
+# Supabase offers leaked-password checks on Pro and above. Attempt this
+# independently so a plan restriction cannot block SMS-hook retirement.
+if ($currentAuth.password_hibp_enabled -ne $true) {
+    try {
+        $null = Invoke-ManagementApi -Method PATCH -Uri $authEndpoint -Body @{
+            password_hibp_enabled = $true
+        }
+        $verifiedPasswordPolicy = Invoke-ManagementApi -Method GET -Uri $authEndpoint
+        if ($verifiedPasswordPolicy.password_hibp_enabled -eq $true) {
+            Write-Output "Verified: leaked-password protection is enabled."
+        } else {
+            Write-Warning "Supabase did not confirm leaked-password protection. Check the project Auth password settings and plan eligibility."
+        }
+    } catch {
+        Write-Warning "Legacy OTP retirement is complete, but leaked-password protection could not be enabled by this project plan or token. Check Supabase Auth password settings manually."
+    }
+} else {
+    Write-Output "Verified: leaked-password protection was already enabled."
+}
+
 if (-not $phoneEnabled -or $provider -eq "not configured") {
     Write-Warning "Phone OTP delivery is not yet verified: configure a supported Supabase Auth Phone SMS provider before testing handset delivery."
 } else {
