@@ -92,6 +92,15 @@ function Set-CloudflareSecret {
 $base = "https://api.supabase.com/v1/projects/$ProjectRef"
 $authUri = "$base/config/auth"
 $currentAuth = Invoke-SupabaseManagement -Method GET -Uri $authUri
+if ($currentAuth.external_phone_enabled -ne $true) {
+    $null = Invoke-SupabaseManagement -Method PATCH -Uri $authUri -Body @{
+        external_phone_enabled = $true
+    }
+    $currentAuth = Invoke-SupabaseManagement -Method GET -Uri $authUri
+    if ($currentAuth.external_phone_enabled -ne $true) {
+        throw "Supabase did not confirm that Phone Authentication is enabled."
+    }
+}
 if ($currentAuth.hook_send_sms_enabled -eq $true -and
     [string]$currentAuth.hook_send_sms_uri -eq $WorkerUrl) {
     Write-Output "The external SMS hook is already connected to the requested Worker URL."
