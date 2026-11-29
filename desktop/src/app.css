@@ -2014,3 +2014,171 @@ select option { background: var(--panel-bg); color: var(--text); }
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+
+/* Native desktop workspace sizing: lock the application frame to the real window.
+   Long pages scroll inside the workspace surface, never the entire desktop window. */
+body:has(.app-shell) {
+  height: 100%;
+  overflow: hidden;
+}
+body:has(.app-shell) #root {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.sidebar {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.main-area {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.topbar {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.page-content {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Keep the command bar usable in compact desktop windows before moving to the
+   slide-out navigation layout. */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .topbar {
+    gap: 8px;
+    padding-inline: 14px;
+  }
+  .topbar-left,
+  .topbar-right {
+    gap: 6px;
+  }
+  .topbar-right .global-search,
+  .topbar-right .desktop-language-control,
+  .topbar-right .command-btn span,
+  .topbar-right .command-btn kbd {
+    display: none;
+  }
+  .topbar-right .connection-chip span:not(.connection-dot) {
+    display: none;
+  }
+  .topbar-quick-action {
+    padding-inline: 10px;
+  }
+}
+
+/* Compact and touch-sized windows use an off-canvas navigation drawer. */
+@media (max-width: 760px) {
+  .app-shell {
+    display: block;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    min-width: 0;
+  }
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(82vw, 290px);
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    transform: translateX(-105%);
+    transition: transform .2s ease;
+    z-index: 40;
+  }
+  .sidebar.open {
+    transform: translateX(0);
+  }
+  .sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 35;
+    display: block;
+    border: 0;
+    background: rgba(2, 8, 18, .62);
+  }
+  .main-area {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .mobile-menu {
+    display: inline-grid !important;
+  }
+  .page-content {
+    width: 100%;
+    padding-inline: clamp(9px, 2.5vw, 18px);
+  }
+  .topbar-right .global-search,
+  .topbar-right .desktop-language-control {
+    display: none;
+  }
+}
+
+/* Avoid clipping navigation controls on shorter laptop/POS displays. */
+@media (min-width: 761px) and (max-height: 760px) {
+  .sidebar {
+    padding-top: 10px;
+    padding-bottom: 8px;
+  }
+  .side-nav {
+    gap: 7px;
+    padding-bottom: 8px;
+  }
+  .nav-group {
+    gap: 1px;
+  }
+  .nav-label {
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+  .nav-link {
+    min-height: 33px;
+  }
+  .shop-switcher {
+    margin-block: 8px;
+    padding: 8px;
+  }
+  .sidebar-bottom {
+    gap: 6px;
+    padding-top: 8px;
+  }
+  .topbar {
+    min-height: 56px;
+  }
+  .page-content {
+    padding-block: 14px 18px;
+  }
+  .page-stack {
+    gap: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
+}

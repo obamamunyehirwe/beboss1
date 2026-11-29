@@ -20,3 +20,17 @@ class ExampleInstrumentedTest {
     assertEquals(BuildConfig.APPLICATION_ID, appContext.packageName)
   }
 }
+
+  @Test
+  fun encryptedRoomDatabaseOpensAndAcceptsQueriesOnDevice() {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val database = com.beboss.shopmgmt.data.db.AppDatabase.getDatabase(context)
+    val cursor = database.openHelper.writableDatabase.query("SELECT 1")
+    try {
+      assertTrue("The encrypted local database must open successfully", cursor.moveToFirst())
+      assertEquals("The database startup probe must return 1", 1, cursor.getInt(0))
+    } finally {
+      cursor.close()
+    }
+  }
+

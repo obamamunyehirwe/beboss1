@@ -151,9 +151,21 @@ class MainActivity : ComponentActivity() {
                 startupError = null
                 try {
                     withContext(Dispatchers.IO) {
-                        AppDatabase.getDatabase(applicationContext)
+                        // Room databaseBuilder is lazy: constructing AppDatabase alone does not
+                        // load SQLCipher, derive the Android Keystore key, or run migrations.
+                        // Force a real read/write open and a harmless query before creating the
+                        // ViewModel so native/database failures are shown in this recovery screen.
+                        val database = AppDatabase.getDatabase(applicationContext)
+                        val writableDatabase = database.openHelper.writableDatabase
+                        writableDatabase.query("SELECT 1").use { cursor ->
+                            check(cursor.moveToFirst() && cursor.getInt(0) == 1) {
+                                "The local database did not pass its startup probe."
+                            }
+                        }
                     }
                     databaseReady = true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (error: Throwable) {
                     startupError = error.safeMessage(error.javaClass.simpleName)
                 }
