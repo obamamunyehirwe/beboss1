@@ -2,6 +2,15 @@ name: Build BeBoss Desktop for Linux and macOS
 
 on:
   workflow_dispatch:
+    inputs:
+      release_mode:
+        description: "Testing artifacts may be unsigned; production requires verified Linux and Apple signing."
+        required: true
+        type: choice
+        options:
+          - testing
+          - production
+        default: testing
   push:
     branches: [main]
     paths:
@@ -65,6 +74,23 @@ jobs:
           npm test
           npm run build:web
           cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Validate Linux production signing credentials
+        if: ${{ inputs.release_mode == 'production' }}
+        shell: bash
+        env:
+          LINUX_RELEASE_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_RELEASE_GPG_PRIVATE_KEY_BASE64 }}
+          LINUX_RELEASE_GPG_PRIVATE_KEY_PASSPHRASE: ${{ secrets.LINUX_RELEASE_GPG_PRIVATE_KEY_PASSPHRASE }}
+          LINUX_RELEASE_GPG_KEY_ID: ${{ secrets.LINUX_RELEASE_GPG_KEY_ID }}
+          LINUX_RELEASE_GPG_KEY_FINGERPRINT: ${{ secrets.LINUX_RELEASE_GPG_KEY_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          for name in LINUX_RELEASE_GPG_PRIVATE_KEY_BASE64 LINUX_RELEASE_GPG_PRIVATE_KEY_PASSPHRASE LINUX_RELEASE_GPG_KEY_ID LINUX_RELEASE_GPG_KEY_FINGERPRINT; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Production Linux distribution requires protected secret $name."
+              exit 1
+            fi
+          done
 
       - name: Build Linux packages
         run: npx tauri build --bundles appimage,deb
@@ -130,10 +156,50 @@ jobs:
           node scripts/generate-bundle-checksums.mjs src-tauri/target/release/bundle/appimage
           node scripts/generate-bundle-checksums.mjs src-tauri/target/release/bundle/deb
 
+      - name: Sign and verify Linux checksum manifests
+        if: ${{ inputs.release_mode == 'production' }}
+        shell: bash
+        env:
+          LINUX_RELEASE_GPG_PRIVATE_KEY_BASE64: ${{ secrets.LINUX_RELEASE_GPG_PRIVATE_KEY_BASE64 }}
+          LINUX_RELEASE_GPG_PRIVATE_KEY_PASSPHRASE: ${{ secrets.LINUX_RELEASE_GPG_PRIVATE_KEY_PASSPHRASE }}
+          LINUX_RELEASE_GPG_KEY_ID: ${{ secrets.LINUX_RELEASE_GPG_KEY_ID }}
+          LINUX_RELEASE_GPG_KEY_FINGERPRINT: ${{ secrets.LINUX_RELEASE_GPG_KEY_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          export GNUPGHOME="$RUNNER_TEMP/beboss-linux-release-gnupg"
+          mkdir -m 700 -p "$GNUPGHOME"
+          key_file="$RUNNER_TEMP/beboss-linux-release-signing.asc"
+          printf '%s' "$LINUX_RELEASE_GPG_PRIVATE_KEY_BASE64" | base64 --decode > "$key_file"
+          gpg --batch --import "$key_file"
+          actual_fingerprint="$(gpg --batch --with-colons --fingerprint "$LINUX_RELEASE_GPG_KEY_ID" | awk -F: '$1 == "fpr" { print $10; exit }')"
+          expected_fingerprint="$(printf '%s' "$LINUX_RELEASE_GPG_KEY_FINGERPRINT" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+          actual_fingerprint="$(printf '%s' "$actual_fingerprint" | tr '[:lower:]' '[:upper:]')"
+          if [ -z "$actual_fingerprint" ] || [ "$actual_fingerprint" != "$expected_fingerprint" ]; then
+            echo "::error::Imported Linux release signing key does not match the configured fingerprint."
+            exit 1
+          fi
+          for manifest in \
+            src-tauri/target/release/bundle/appimage/SHA256SUMS.txt \
+            src-tauri/target/release/bundle/deb/SHA256SUMS.txt; do
+            gpg --batch --yes --pinentry-mode loopback \
+              --passphrase "$LINUX_RELEASE_GPG_PRIVATE_KEY_PASSPHRASE" \
+              --local-user "$LINUX_RELEASE_GPG_KEY_ID" \
+              --armor --detach-sign --output "$manifest.asc" "$manifest"
+            gpg --batch --verify "$manifest.asc" "$manifest"
+          done
+
+      - name: Remove ephemeral Linux signing material
+        if: always() && inputs.release_mode == 'production'
+        shell: bash
+        run: |
+          rm -rf "$RUNNER_TEMP/beboss-linux-release-gnupg"
+          rm -f "$RUNNER_TEMP/beboss-linux-release-signing.asc"
+
+
       - name: Upload Linux packages
         uses: actions/upload-artifact@v4
         with:
-          name: BeBoss-Linux-x64-unsigned
+          name: BeBoss-Linux-x64-${{ inputs.release_mode == 'production' && 'signed' || 'unsigned' }}
           path: |
             desktop/src-tauri/target/release/bundle/appimage/*
             desktop/src-tauri/target/release/bundle/deb/*
@@ -207,6 +273,23 @@ jobs:
           fi
           echo "signing_enabled=$signing_enabled" >> "$GITHUB_OUTPUT"
           echo "notarization_enabled=$notarization_enabled" >> "$GITHUB_OUTPUT"
+
+      - name: Require signature and notarization for production macOS releases
+        if: ${{ inputs.release_mode == 'production' }}
+        shell: bash
+        env:
+          SIGNING_ENABLED: ${{ steps.apple-signing.outputs.signing_enabled }}
+          NOTARIZATION_ENABLED: ${{ steps.apple-signing.outputs.notarization_enabled }}
+        run: |
+          set -euo pipefail
+          if [ "$SIGNING_ENABLED" != true ]; then
+            echo "::error::Production macOS releases require a valid Developer ID signing identity."
+            exit 1
+          fi
+          if [ "$NOTARIZATION_ENABLED" != true ]; then
+            echo "::error::Production macOS releases require Apple notarization credentials."
+            exit 1
+          fi
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

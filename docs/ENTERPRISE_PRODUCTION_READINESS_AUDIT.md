@@ -72,8 +72,8 @@ Existing controls observed:
 Required completion before customer release:
 
 1. Windows customer installers must be signed with the organization's trusted code-signing certificate and verified after packaging. The CI NSIS installer is a smoke-test artifact, not proof of signed release distribution.
-2. Linux AppImage/DEB releases need an approved package-signing and verification channel in addition to SHA-256 checksums.
-3. macOS DMGs must require Developer ID signing, notarization and stapling for customer release. The current workflow can intentionally emit unsigned/not-notarized artifacts when secrets are absent; that is not a production pass.
+2. The desktop packaging workflow now has a separate `production` mode: Linux AppImage/DEB checksum manifests are signed with the configured GPG key and fingerprint is verified; unsigned packages remain explicitly labeled for internal `testing` runs. Production mode fails closed until the protected Linux signing secrets are configured.
+3. The same workflow now fails production mode unless macOS Developer ID signing and notarization are configured; its existing notarization/stapling checks must pass. Testing mode may still create explicitly unsigned artifacts.
 4. Validate upgrade, rollback, uninstall-with-data-preservation, keyring recovery, encrypted database restore, sleep/resume and network interruption on supported Windows, Linux distributions, Apple Silicon and Intel Macs.
 5. Verify desktop update manifests, signatures and rollback protection against the actual production release server.
 
