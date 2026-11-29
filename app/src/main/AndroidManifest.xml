@@ -58,6 +58,10 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyApplication">
+        <!-- Sentry is initialized manually in BeBossApplication with a runtime DSN guard.
+             Prevent its ContentProvider from auto-initializing before Application.onCreate,
+             which would crash startup when SENTRY_DSN is not configured. -->
+        <meta-data android:name="io.sentry.auto-init" android:value="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
