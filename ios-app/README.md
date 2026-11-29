@@ -11,7 +11,7 @@ This is the native iPhone client for BeBoss. It shares the BeBoss business model
 - AES-256-GCM password-encrypted portable backups
 - Face ID / Touch ID through Keychain access control
 - VisionCamera barcode scanning
-- Bluetooth Low Energy ESC/POS receipt printing
+- Bluetooth Low Energy ESC/POS GATT receipt printing and RAW TCP Wi-Fi ESC/POS printing (commonly port 9100), with Bonjour discovery for supported printers
 - Supabase Edge Functions for owner verification, device enrollment and signed snapshot synchronization
 
 ## Configure the cloud client
@@ -52,7 +52,7 @@ The CI workflow builds for the physical-device `iphoneos` SDK. An unsigned `BeBo
 - Staff records, owner/manager/cashier permission presets and one-account-per-enrolled-iPhone access
 - Sales and inventory CSV exports, customer-debt ageing analytics, local operational diagnostics and audit-event writing
 - Password-encrypted backup export and same-shop restore, plus authenticated Android DataShare package import and record merging
-- Face ID / Touch ID, BLE receipt printing, subscription price estimates, hosted provider checkout/status checks and account-bound BB3 voucher redemption with replay protection
+- Face ID / Touch ID, BLE and Wi-Fi receipt printing, English/Kinyarwanda/French/Swahili dictionaries with English fallback for untranslated/dynamic text, light/dark/system appearance, local notifications and best-effort iOS background sync, subscription price estimates, hosted provider checkout/status checks and account-bound BB3 voucher redemption with replay protection
 - Master Admin payment/licence/device/team governance, verified batch approvals, audit and telemetry views, cloud diagnostics, CSV and executive PDF reporting
 
 ## Secure iPhone cloud synchronization
@@ -61,7 +61,7 @@ Cloud synchronization is implemented, but it is not authorized by an ordinary SM
 
 The sync endpoint authenticates the iPhone using its device ID and opaque access token. It checks the server-side device registry, assigned user, role and active branch before handling data. Business snapshots are signed on the server using the shop-scoped DataShare signing key; that key is never returned to the app. Each generation is written in immutable BBSHARE2 chunks and only becomes current after the server verifies the complete chunk set and checks the expected cloud generation version. Interrupted or conflicting generations do not replace the last accepted generation.
 
-The iPhone downloads and HMAC-verifies the latest complete snapshot set, merges records using update/HLC versions and tombstones, and preserves locally stored PIN/password hashes. Downloaded staff records without local credentials remain locked until an authorised device pairing provisions them. Upload acknowledgement is tied to the exact local outbox rows included in the successful upload; network failures and version conflicts leave changes queued for retry. Local POS and inventory continue to work offline. The app retries cloud synchronization after connectivity returns and when it resumes in the foreground; iOS suspension means continuous Android WorkManager-style background execution is not promised.
+The iPhone downloads and HMAC-verifies the latest complete snapshot set, merges records using update/HLC versions and tombstones, and preserves locally stored PIN/password hashes. Downloaded staff records without local credentials remain locked until an authorised device pairing provisions them. Upload acknowledgement is tied to the exact local outbox rows included in the successful upload; network failures and version conflicts leave changes queued for retry. Local POS and inventory continue to work offline. The app retries cloud synchronization after connectivity returns and when it resumes in the foreground. It also registers react-native-background-fetch with a 15-minute minimum fetch interval and the iOS Background Fetch mode; this is a requested minimum interval, not a guaranteed schedule. iOS chooses when a task runs, may defer or skip it, and does not run it after the user force-quits BeBoss. A locked iPhone may not be able to open the database key protected for when-unlocked access; the task safely defers instead of weakening Keychain protection.
 
 ## Live backend requirements
 
@@ -102,3 +102,30 @@ Run `.github/workflows/release-ios-signed.yml` manually after adding these GitHu
 - `IOS_PROVISIONING_PROFILE_NAME` (the profile's exact Xcode name)
 
 The workflow imports signing material into a temporary CI keychain, archives and exports the app, verifies the code signature, uploads `BeBoss.ipa` as a workflow artifact, and removes temporary signing material after the run. Never commit the certificate or provisioning profile.
+
+
+## Android parity added to the native iPhone client
+
+### Languages and appearance
+
+The iPhone Settings screen saves language and appearance in Apple Keychain using device-only accessibility. The dictionaries provide English, Kinyarwanda, French and Swahili translations for the main navigation, POS, inventory, customer credit, reports, purchasing, branches, staff, sync and Settings workflows. English is used for missing dictionary entries and dynamic server/user text; complete linguistic and visual review is still needed before claiming 100% translation parity. Appearance supports System, Light and Dark and applies to the shop app and Master Admin console.
+
+### Best-effort iOS background cloud synchronization
+
+The iPhone registers react-native-background-fetch, requests a 15-minute minimum interval and enables iOS Background Fetch. iOS remains in control of scheduling: it can defer or skip a task, does not promise a fixed 15-minute timer, and does not run it after the user force-quits BeBoss. The task revalidates the enrolled device/staff identity and role, checks cloud permission, uploads against the expected cloud generation, merges verified conflict snapshots and re-downloads the accepted generation. It acknowledges only the exact outbox rows included in a successful and verified generation. When a locked device cannot open the database key protected for when-unlocked access, the task safely defers. Foreground/relaunch/network recovery remains important.
+
+### Local Wi-Fi and branch peer sync
+
+The iPhone advertises and scans Bonjour DNS-SD service _beboss._tcp, which is also registered by Android NSD. It uses the Android-compatible TCP hub port 8989 and supports manual IPv4 entry when Bonjour is unavailable. Android additionally has a signed UDP broadcast fallback on port 8990; this iOS implementation uses Bonjour and manual IP rather than that broadcast fallback.
+
+An enrolled owner/manager obtains a server-issued 256-bit shop secret through ios-device-auth v4. The server revalidates device credential, role, branch assignment and the shop remote kill switch. The secret is stored in Apple Keychain with WHEN_UNLOCKED_THIS_DEVICE_ONLY and is never put in the application bundle or normal backup files. Local transfers use the Android-compatible AES-256-GCM/GZIP payload, HMAC request/response signatures, five-minute timestamp window, nonce replay protection, same-shop shopSyncKey and manager branch scoping. The iPhone accepts Android-compatible BeBoss v3 packages. LAN transfers are independent of internet cloud generations and never clear the cloud outbox. iOS stops hosting its TCP hub when BeBoss is suspended; keep the app open while another terminal connects.
+
+### Thermal printers and notifications
+
+The iPhone supports BLE ESC/POS GATT printers and RAW TCP Wi-Fi ESC/POS printers, commonly on port 9100. Wi-Fi printer discovery scans Bonjour PDL data-stream and IPP services, and the user can configure an IPv4 or .local host and port. Validate each model's command set, encoding, paper width and cutter. Generic Bluetooth Classic serial/SPP and generic MFi/ExternalAccessory are not implemented.
+
+The local notification categories cover sales, inventory/low stock, debts/collections, sync, targets, staff/security and branch transfers. This mirrors the existing Android local notification utility; remote APNs push delivery is not configured.
+
+## Backend and production security status (29 November 2026)
+
+Production ios-device-auth v4 is active and the deployed index.ts matches main byte-for-byte at deployment. Its lan_secret action revalidates the enrolled device, owner/manager role, shop, branch and remote kill switch. The live iOS enrollment and snapshot migrations are 20261127202526_secure_ios_device_enrollment and 20261127202534_secure_ios_snapshot_sync. The Supabase Security Advisor still reports leaked-password protection disabled and authenticated execution of existing SECURITY DEFINER admin/release functions. Review their internal admin guards and enable leaked-password protection before production. Keep server-private RLS tables closed to client roles.
