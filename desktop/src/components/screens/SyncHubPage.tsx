@@ -90,7 +90,20 @@ export function SyncHubPage({ cloud, deviceId, offline, snapshot, shopSyncKey, o
         if (peers.length === 1) {
           setLanNotice("A paired Android phone was found. Preparing a signed, read-only preview; no records will change until you choose Import / merge.");
           const phone = peers[0];
-          await previewPhoneData(phone.ipAddress, phone.port, phone.shopName);
+          const result = await window.beBossDesktop.lan.pullFromHub(pairedShopKey, phone.ipAddress, phone.port);
+          const remote = result.pulledSnapshot as Snapshot;
+          if (!result.success || !remote || !remote.metadata || !Array.isArray(remote.products) || !Array.isArray(remote.sales)) {
+            throw new Error("The phone did not return a valid authenticated shop snapshot.");
+          }
+          if (!active) return;
+          setLanCandidate({
+            snapshot: remote,
+            peerIp: result.peerIp || phone.ipAddress,
+            peerName: phone.shopName,
+            pulledRecords: n(result.pulledRecords),
+            latencyMs: n(result.latencyMs)
+          });
+          setLanNotice("A signed, read-only phone preview is ready. Review it and choose Import / merge to add those records to this desktop.");
         } else if (peers.length > 1) {
           setLanNotice(`Found ${peers.length} authenticated BeBoss phone hubs. Choose the phone you want to preview.`);
         } else {
