@@ -39,3 +39,14 @@ The repository includes `web/scripts/enable-supabase-leaked-password-protection.
 - Only after the per-shop coverage report and owner approval, call the existing legacy-retirement operation on that shop, confirm it returns success, then test that old header-only requests fail while enrolled Android/iOS/Desktop credentials continue to sync.
 
 CI is not a substitute for physical device/network acceptance or a production installer signed with the owner's configured release certificate.
+
+
+## Production deployment status — 29 November 2026
+
+- Merged to `main` through PRs #176, #177, #178 and #179. Main merge commit for the final compatibility gate: `47947386c0e02c4bb2d4195c1d4f72c8ae67a6a5`.
+- Production Supabase migration `20261129151227_revoke_device_credentials_on_registry_change` is applied. Both revocation triggers were verified present; transaction-only smoke tests validated device pause, reassignment, shop remote kill switch, and single-use refresh rotation/replay rejection.
+- Production Edge Function `beboss-desktop` was deployed from `main` and verified as **version 30, ACTIVE**. The live function source includes the `X-BeBoss-Client` CORS header, modern-desktop credential gate, and server-side registered-owner device verifier.
+- The production Worker deployment workflow completed successfully. Main CI has passed Web lint/tests/production build, workflow validation, and Supabase tenant-isolation migration/tests. Desktop native Tauri and Android emulator tests were still running at the last checked status; Windows installer and cross-platform packages have not yet been fully accepted.
+- Production organisation plan is **Free**. Supabase's official password-security documentation says leaked-password protection requires Pro or above. The setting is still disabled; upgrade the project subscription first, then run the documented Auth configuration step and owner sign-in regression. No subscription change was made.
+- Live inventory remains in dual-stack mode: two shops have legacy sync enabled, and one active registered device still lacks a valid current device credential. One shop has zero active registered terminals. Do not retire the legacy route for either shop until every active terminal has a valid, tested credential; the empty shop needs at least one real registered active device before its retirement check can pass.
+- Manual acceptance remains: owner-enroll the actual Android/other terminal, update the desktop installation, test credential issuance/refresh/revocation, offline outbox reconciliation, simultaneous multi-device updates, LAN pairing/data share, and encrypted backup restore on separate devices. Production-signed macOS and Windows/Linux installers require owner-controlled signing credentials.
