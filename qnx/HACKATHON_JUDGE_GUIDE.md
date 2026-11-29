@@ -35,8 +35,8 @@ The guest implementation uses:
 7. The IPC client performs health/echo checks and a 1,000-iteration `MsgSend` round-trip benchmark.
 8. The IPC client deliberately stops sending heartbeats for 4.5 seconds, then resumes. The edge-agent must log both watchdog timeout and recovery.
 9. The POS resource-manager test client performs POSIX `open`, `write`, `lseek` and `read` against `/dev/beboss/pos0`.
-10. From the desktop QNX workbench, enable the saved guest receipt route and send the built-in TEST ONLY diagnostic receipt through the host TCP client. The QNX bridge must log `TCP_RECEIPT_ACCEPTED` after its Neutrino agent acknowledgement.
-11. BeBoss Desktop validates the complete QEMU guest log and writes `beboss-qnx-acceptance-report.json`, including the guest-log SHA-256 and measured benchmark values.
+10. From the desktop QNX workbench, enable the saved guest receipt route and send the built-in TEST ONLY diagnostic receipt through the host TCP client. The desktop verifies the Neutrino reply's sequence, ESC/POS type, exact byte count and FNV-1a checksum, then records `host-receipt-ack.json` tied to the matching guest `TCP_RECEIPT_ACCEPTED` marker.
+11. BeBoss Desktop validates the complete QEMU guest log, requires the host-verified receipt record and writes `beboss-qnx-acceptance-report.json`, including the guest-log, build, staging and host-receipt SHA-256 values.
 12. Select **Export judge evidence bundle**. BeBoss revalidates the guest-log, source-to-binary build-report and staging-manifest SHA-256 values recorded during acceptance, then creates a TAR.GZ containing the guest log, reports, five compiled programs, hashes, sources and reproduction documents, with a per-file SHA-256 index.
 
 ## Reproduce the guest acceptance sequence
@@ -55,7 +55,7 @@ sleep 2
 /usr/bin/beboss-qnx-pos-resmgr-test
 ```
 
-A successful acceptance report requires the actual guest log to contain all of the following:
+A successful acceptance report requires the actual guest log to contain all of the following, plus a valid host-generated receipt record whose checksum matches the exact TEST ONLY payload:
 
 - `READY service=beboss/edge_agent`
 - `READY resource_manager=/dev/beboss/pos0`
@@ -84,7 +84,7 @@ The watchdog test deliberately induces a 4.5-second heartbeat gap. The guest edg
 - The QEMU quick-start image includes development defaults and must not be exposed to an untrusted network.
 - The POS resource-manager smoke test emits a clearly marked `TEST ONLY — NO SALE` diagnostic receipt. It does not record a retail sale or prove a physical printer printed paper.
 - Host-side staging uses hard links to avoid an extra host-side file copy. `mkqnximage` still reads and embeds those files in the guest image; this is not runtime shared-memory zero-copy.
-- The acceptance validator checks evidence captured in the guest log. It does not substitute for a QNX SDK build, physical target test, security certification or independent review.
+- The acceptance validator checks guest-emitted evidence together with a host-generated receipt-verification record. It does not substitute for a QNX SDK build, physical target test, security certification or independent review.
 
 ## Relevant source files
 
