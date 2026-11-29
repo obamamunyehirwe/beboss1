@@ -2034,7 +2034,8 @@ fn main() {
             qnx::qnx_validate_qemu_evidence,
             qnx::qnx_stop_qemu,
             qnx::qnx_get_escpos_route,
-            qnx::qnx_set_escpos_route
+            qnx::qnx_set_escpos_route,
+            qnx::qnx_send_diagnostic_receipt
         ])
         .run(tauri::generate_context!())
         .expect("error while running BeBoss Desktop");
