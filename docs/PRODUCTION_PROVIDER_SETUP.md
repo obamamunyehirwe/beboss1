@@ -2,20 +2,19 @@
 
 Keep all provider credentials in Supabase Edge Function secrets. Never commit populated secrets or expose them through VITE_ variables, Android BuildConfig, or desktop renderer code.
 
-## Africa's Talking owner OTP delivery
+## Owner phone OTP through Supabase Auth
 
-Supabase Auth remains responsible for OTP generation and verification. The `send-auth-sms` Edge Function is the SMS delivery adapter and verifies Supabase's Standard Webhooks signature before forwarding the Auth message to Africa's Talking.
+BeBoss uses Supabase Auth for OTP generation, rate limiting and verification. The desktop owner sign-in and Android "Join Existing Shop" flow both call Supabase Auth `signInWithOtp({ phone })` and verify with `verifyOtp({ phone, token, type: "sms" })`. The application does not generate local SMS codes and does not send SMS through a BeBoss-owned vendor adapter.
 
-1. Create an Africa's Talking app and obtain its API key and application username. Sandbox uses username `sandbox` and its sandbox API key.
-2. Deploy the function: `supabase functions deploy send-auth-sms --no-verify-jwt --project-ref ahlpvlhmpfiyeoercxol`.
-3. Set Edge Function secrets (replace placeholders locally):
-   ```bash
-   supabase secrets set SEND_SMS_HOOK_SECRET='v1,whsec_<HOOK_SECRET>' AFRICASTALKING_ENV='sandbox' AFRICASTALKING_USERNAME='sandbox' AFRICASTALKING_API_KEY='<SANDBOX_API_KEY>' AFRICASTALKING_FROM='' --project-ref ahlpvlhmpfiyeoercxol
-   ```
-4. In Supabase Dashboard → Authentication → Hooks → Send SMS, create an HTTP hook targeting `https://ahlpvlhmpfiyeoercxol.supabase.co/functions/v1/send-auth-sms`. Copy its Standard Webhooks secret exactly into `SEND_SMS_HOOK_SECRET`.
-5. Test on a verified Rwanda owner phone in sandbox. Switch the environment, username and key together for production after sender-ID approval.
+Supabase Auth requires a supported SMS gateway for phone OTP delivery. In the Supabase Dashboard for project `ahlpvlhmpfiyeoercxol`:
 
-Provider response codes 100, 101 and 102 indicate accepted/processed/queued, not final handset delivery. Use Africa's Talking delivery reports to verify delivery.
+1. Open **Authentication → Providers → Phone** and enable phone authentication.
+2. Choose a supported SMS provider in the Supabase Phone provider settings (for example, Twilio, MessageBird, Vonage or TextLocal) and enter credentials issued by that provider. Supabase Auth owns OTP generation and verification; the configured gateway transports the SMS.
+3. Set the sender/origin and message template as required by the provider and your Rwanda route. Keep the provider credentials in Supabase Auth's protected configuration, never in the desktop renderer, Android app, GitHub source, or `VITE_*` variables.
+4. Open **Authentication → Hooks** and disable/delete the legacy **Send SMS** HTTP hook that targets `/functions/v1/send-auth-sms`. That endpoint has been retired and intentionally returns HTTP 410; it must not remain enabled.
+5. Test an OTP on an authorized shop-owner number after saving the provider. Check Supabase Auth logs and the SMS gateway delivery report to confirm both Auth acceptance and final handset delivery.
+
+The app's `request-desktop-owner-otp` Edge Function validates the registered shop username/phone pair, enforces the per-phone request limit and asks Supabase Auth to send the OTP. The client then verifies the code with Supabase Auth. A successful function response means the request was accepted by Auth, not that the SMS has reached the handset. Configure the provider before enabling owner OTP in production.
 
 ## MTN MoMo Collection (direct Rwanda wallet prompt)
 
