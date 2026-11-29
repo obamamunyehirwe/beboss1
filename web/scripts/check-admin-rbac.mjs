@@ -291,6 +291,66 @@ if (platformDeclarations.length !== 1 || platformDeclarations[0]?.[1] !== "getPl
   checked += 1;
 }
 
+// Shop-owner OTP is a shared security boundary for desktop, Android and iOS.
+// Verify identity before consuming the phone quota. Both invalid and throttled
+// requests share the same public response, preventing enumeration and OTP lockout abuse.
+const ownerOtpFile = "supabase/functions/request-desktop-owner-otp/index.ts";
+const ownerOtpSource = readFileSync(ownerOtpFile, "utf8");
+const ownerOtpThrottleIndex = ownerOtpSource.indexOf('admin.rpc("take_shop_owner_otp_slot"');
+const ownerOtpMembershipIndex = ownerOtpSource.indexOf('admin.rpc("is_registered_shop_owner"');
+if (ownerOtpThrottleIndex < 0 || ownerOtpMembershipIndex < 0 || ownerOtpMembershipIndex > ownerOtpThrottleIndex) {
+  fail(ownerOtpFile + " :: verify the registered username/phone pair before consuming its SMS quota");
+}
+const ownerOtpInvalidBranchIndex = ownerOtpSource.indexOf("if (registeredOwner !== true)");
+const ownerOtpInvalidReturnIndex = ownerOtpSource.indexOf("return json(200, { accepted: true });", ownerOtpInvalidBranchIndex);
+if (ownerOtpInvalidBranchIndex < 0 || ownerOtpInvalidReturnIndex < 0 || ownerOtpInvalidBranchIndex > ownerOtpThrottleIndex || ownerOtpInvalidReturnIndex > ownerOtpThrottleIndex) {
+  fail(ownerOtpFile + " :: invalid owner pairs must return generically without consuming the registered owner's SMS quota");
+}
+const ownerOtpThrottleResponseIndex = ownerOtpSource.indexOf("if (!attemptId)");
+const ownerOtpThrottleReturnIndex = ownerOtpSource.indexOf("return json(200, { accepted: true });", ownerOtpThrottleResponseIndex);
+if (ownerOtpThrottleResponseIndex < 0 || ownerOtpThrottleReturnIndex < 0) {
+  fail(ownerOtpFile + " :: throttled owner requests must use the same generic public response as unknown pairs");
+}
+if (/registered\s*:\s*(?:true|false)/.test(ownerOtpSource) ||
+    /not registered in BeBoss/i.test(ownerOtpSource) ||
+    !/return json\(200, \{ accepted: true \}\)/.test(ownerOtpSource)) {
+  fail(ownerOtpFile + " :: public OTP responses must not disclose whether a shop identity exists");
+}
+
+const desktopCloudSource = readFileSync("../desktop/src/lib/cloud.ts", "utf8");
+if (!/request-desktop-owner-otp/.test(desktopCloudSource) || !/JSON\.stringify\(credentials\)/.test(desktopCloudSource)) {
+  fail("desktop/src/lib/cloud.ts :: desktop OTP must submit the owner username and phone to the shared server endpoint");
+}
+
+const androidCloudSource = readFileSync("../app/src/main/java/com/beboss/shopmgmt/util/SupabaseAdminClient.kt", "utf8");
+const androidOtpStart = androidCloudSource.indexOf("suspend fun requestOwnerDeviceCredentialOtp");
+const androidOtpEnd = androidCloudSource.indexOf("suspend fun verifyOwnerSmsOtp", androidOtpStart);
+const androidOtpBlock = androidOtpStart >= 0 && androidOtpEnd > androidOtpStart
+  ? androidCloudSource.slice(androidOtpStart, androidOtpEnd)
+  : "";
+if (!/request-desktop-owner-otp/.test(androidOtpBlock) ||
+    !/put\("username", username\)/.test(androidOtpBlock) ||
+    !/put\("phone", phone\)/.test(androidOtpBlock)) {
+  fail("Android owner OTP must submit both registered identity fields to the shared server endpoint");
+}
+
+const iosCloudSource = readFileSync("../ios-app/src/services/cloud.ts", "utf8");
+const iosOtpStart = iosCloudSource.indexOf("export async function requestOwnerPhoneVerification");
+const iosOtpEnd = iosCloudSource.indexOf("export async function verifyOwnerPhoneCode", iosOtpStart);
+const iosOtpBlock = iosOtpStart >= 0 && iosOtpEnd > iosOtpStart
+  ? iosCloudSource.slice(iosOtpStart, iosOtpEnd)
+  : "";
+if (!/request-desktop-owner-otp/.test(iosOtpBlock) ||
+    !/JSON\.stringify\(\{ username, phone \}\)/.test(iosOtpBlock) ||
+    /auth\.signInWithOtp/.test(iosOtpBlock)) {
+  fail("iOS owner OTP must use the shared registered-identity endpoint, not direct phone-only SMS");
+}
+const iosAppSource = readFileSync("../ios-app/App.tsx", "utf8");
+if (!/requestOwnerPhoneVerification\(ownerOtpUsername, ownerOtpPhone\)/.test(iosAppSource)) {
+  fail("ios-app/App.tsx :: owner username and phone must both be passed into the shared OTP check");
+}
+checked += 6;
+
 if (failures > 0) {
   console.error("[admin-rbac] Failed: " + failures + " finding(s) across " + checked + " admin server actions.");
   process.exit(1);

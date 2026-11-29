@@ -453,7 +453,7 @@ fun SettingsScreen(
             deviceCredentialBusy = false
             deviceCredentialOtpSent = result.isSuccess
             deviceCredentialMessage = result.exceptionOrNull()?.message
-                ?: "A verification code was requested. Enter the code sent to the registered owner phone."
+                ?: "If the registered owner username and phone match and the SMS limit allows, a code can be sent. This screen does not confirm account details."
         }
     }
 

@@ -86,11 +86,30 @@ function normalizedRwandaPhone(phoneInput: string): string {
   return '+250' + local;
 }
 
-export async function requestOwnerPhoneVerification(phoneInput: string): Promise<void> {
+export async function requestOwnerPhoneVerification(usernameInput: string, phoneInput: string): Promise<void> {
   if (!supabase) throw new Error('Secure cloud configuration is missing. Add the public Supabase URL and publishable key.');
+  const username = usernameInput.trim().toLowerCase();
+  if (!/^[a-z0-9._-]{2,80}$/.test(username)) {
+    throw new Error('Enter the registered shop-owner username (2-80 letters, numbers, dots, underscores or hyphens).');
+  }
   const phone = normalizedRwandaPhone(phoneInput);
-  const result = await supabase.auth.signInWithOtp({ phone });
-  if (result.error) throw new Error(result.error.message);
+
+  // Use the same server-authoritative owner membership check and per-phone
+  // throttle as desktop and Android. Never send an iOS OTP directly by phone.
+  const response = await fetch(url + '/functions/v1/request-desktop-owner-otp', {
+    method: 'POST',
+    headers: {
+      apikey: publicKey,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ username, phone })
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result?.accepted !== true) {
+    throw new Error(typeof result?.message === 'string'
+      ? result.message
+      : 'Owner verification could not be requested.');
+  }
 }
 
 export async function verifyOwnerPhoneCode(phoneInput: string, code: string): Promise<string> {

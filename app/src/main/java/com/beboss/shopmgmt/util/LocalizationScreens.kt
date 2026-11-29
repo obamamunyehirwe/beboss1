@@ -102,10 +102,10 @@ internal object LocalizationScreens {
             "Inatuma msimbo wa uthibitisho…"
         ),
         "join_otp_sent" to locEntry(
-            "A verification code was sent by SMS to the registered owner phone.",
-            "Kode yo kemeza yoherejwe kuri terefone ya nyir'ububiko.",
-            "Un code de vérification a été envoyé par SMS au téléphone du propriétaire.",
-            "Msimbo wa uthibitisho umetumwa kwa SMS kwa simu ya mmiliki."
+            "If the username and phone match an registered BeBoss shop and the SMS limit allows, a code can be sent. This screen does not confirm account details.",
+            "Niba izina ry’ukoresha na nimero bihuye n’iduka rya BeBoss ryanditswe kandi umubare w’ubutumwa utarenze, kode ishobora koherezwa. Iyi paji ntigaragaza niba konti ihari.",
+            "Si le nom d’utilisateur et le numéro correspondent à une boutique BeBoss enregistrée et que la limite SMS le permet, un code peut être envoyé. Cet écran ne confirme pas l’existence d’un compte.",
+            "Ikiwa jina la mtumiaji na namba vinalingana na duka la BeBoss lililosajiliwa na kikomo cha SMS kinaruhusu, msimbo unaweza kutumwa. Skrini hii haithibitishi kuwepo kwa akaunti."
         ),
         "join_otp_failed" to locEntry(
             "The verification code could not be sent. Check the owner phone and try again.",
