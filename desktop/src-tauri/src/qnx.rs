@@ -891,6 +891,127 @@ fn run_checked(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+pub fn qnx_build_all_artifacts(
+    app: tauri::AppHandle,
+    install_root: Option<String>,
+    target_arch: String,
+) -> Result<QnxOperationResult, String> {
+    let status = required_status(&app, install_root)?;
+    let variant = target_variant(&target_arch)?;
+    if !status.qcc_variants.iter().any(|available| available == variant) {
+        return Err(format!("The installed qcc toolchain did not pass compile/link verification for {variant}."));
+    }
+
+    let artifacts = [
+        (
+            "beboss-qnx-edge-agent.c",
+            EDGE_AGENT_SOURCE,
+            "beboss-qnx-edge-agent",
+            "Neutrino edge agent",
+        ),
+        (
+            "beboss-qnx-ipc-client.c",
+            EDGE_CLIENT_SOURCE,
+            "beboss-qnx-ipc-client",
+            "IPC benchmark and watchdog client",
+        ),
+        (
+            "beboss-qnx-pos-resmgr.c",
+            POS_RESMGR_SOURCE,
+            "beboss-qnx-pos-resmgr",
+            "POS resource manager",
+        ),
+        (
+            "beboss-qnx-pos-resmgr-test.c",
+            POS_RESMGR_TEST_SOURCE,
+            "beboss-qnx-pos-resmgr-test",
+            "POS resource-manager test client",
+        ),
+        (
+            "beboss-qnx-tcp-pos-bridge.c",
+            POS_TCP_BRIDGE_SOURCE,
+            "beboss-qnx-tcp-pos-bridge",
+            "Private-network TCP POS bridge",
+        ),
+    ];
+
+    let mut report_artifacts = Vec::with_capacity(artifacts.len());
+    let mut stdout = String::new();
+    let mut stderr = String::new();
+    for (source_file, source_text, output_name, description) in artifacts {
+        let result = compile_artifact(
+            &app,
+            &status,
+            &target_arch,
+            source_file,
+            source_text,
+            output_name,
+            description,
+        ).map_err(|error| format!("QNX build suite stopped while compiling {description}: {error}"))?;
+
+        let output_path = result.output_path.as_deref()
+            .ok_or_else(|| format!("QNX compiler did not report the output path for {description}."))?;
+        let (sha256, size_bytes) = verify_sha256_sidecar(Path::new(output_path))
+            .map_err(|error| format!("QNX build suite could not verify {description}: {error}"))?;
+        if result.sha256.as_deref() != Some(sha256.as_str()) {
+            return Err(format!("QNX build suite detected an inconsistent SHA-256 result for {description}."));
+        }
+
+        report_artifacts.push(serde_json::json!({
+            "name": output_name,
+            "description": description,
+            "source": source_file,
+            "targetArchitecture": target_arch,
+            "compilerVariant": variant,
+            "outputPath": output_path,
+            "sizeBytes": size_bytes,
+            "sha256": sha256,
+            "verified": true
+        }));
+        stdout.push_str(&format!("PASS {description}: {output_path} SHA-256 {sha256} ({size_bytes} bytes)\n"));
+        if !result.stdout.is_empty() {
+            stdout.push_str(&result.stdout);
+            stdout.push('\n');
+        }
+        if !result.stderr.is_empty() {
+            stderr.push_str(&result.stderr);
+            stderr.push('\n');
+        }
+    }
+
+    if report_artifacts.len() != 5 {
+        return Err("QNX build suite did not produce exactly five verified artifacts.".into());
+    }
+    let report = serde_json::json!({
+        "schemaVersion": 1,
+        "target": "QNX SDP 8.0 / Neutrino",
+        "targetArchitecture": target_arch,
+        "compilerVariant": variant,
+        "artifactCount": report_artifacts.len(),
+        "allArtifactsVerified": true,
+        "artifacts": report_artifacts
+    });
+    let report_json = serde_json::to_string_pretty(&report)
+        .map_err(|error| format!("Could not serialize the QNX build report: {error}"))?;
+    let report_sha256 = sha256_hex(report_json.as_bytes());
+    let build_directory = edge_build_directory(&app)?;
+
+    Ok(QnxOperationResult {
+        success: true,
+        message: format!(
+            "qcc compiled all five QNX SDP 8.0 programs for {target_arch}; every output and SHA-256 sidecar was verified. Re-stage the binaries before preparing QEMU."
+        ),
+        command: format!("qcc -V{variant} -Wall -Wextra -O2 <five QNX C sources>"),
+        output_path: Some(build_directory.display().to_string()),
+        sha256: Some(report_sha256),
+        process_id: None,
+        stdout,
+        stderr,
+        manifest_json: Some(report_json),
+    })
+}
+
+#[tauri::command(rename_all = "camelCase")]
 pub fn qnx_build_agent(
     app: tauri::AppHandle,
     install_root: Option<String>,
