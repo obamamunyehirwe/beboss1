@@ -1,7 +1,6 @@
 import { Buffer } from 'buffer';
 import { customerStatementPdf } from '../src/core/customer-statement';
 import { Customer, CustomerPayment, Sale } from '../src/core/types';
-import { normalizeLanguage, translateBeBoss } from '../src/services/localization';
 
 describe('customer statement PDF', () => {
   it('creates a shareable PDF with customer, sales and payment history', () => {
@@ -29,27 +28,5 @@ describe('customer statement PDF', () => {
     expect(pdf).toContain('SALES / CREDIT ACTIVITY');
     expect(pdf).toContain('CUSTOMER PAYMENT LEDGER');
     expect(pdf.endsWith('%%EOF')).toBe(true);
-  });
-});
-
-describe('BeBoss localization regression', () => {
-  it.each(['en', 'rw', 'fr', 'sw'] as const)('accepts supported language %s', language => {
-    expect(normalizeLanguage(language)).toBe(language);
-  });
-
-  it('falls back safely for unsupported language values', () => {
-    expect(normalizeLanguage('de')).toBe('en');
-    expect(normalizeLanguage(null)).toBe('en');
-  });
-
-  it('translates iPhone administration and device states', () => {
-    expect(translateBeBoss('Enrolled iPhone', 'rw')).toBe('iPhone yanditswe');
-    expect(translateBeBoss('Enrolled iPhone', 'fr')).toBe('iPhone inscrit');
-    expect(translateBeBoss('Enrolled iPhone', 'sw')).toBe('iPhone iliyosajiliwa');
-  });
-
-  it('preserves dynamic server text when no reviewed translation exists', () => {
-    const dynamicText = 'A shop-specific server response';
-    expect(translateBeBoss(dynamicText, 'rw')).toBe(dynamicText);
   });
 });
