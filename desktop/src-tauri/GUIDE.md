@@ -25,7 +25,7 @@ After the owner session and desktop device are approved, BeBoss loads the latest
 - Purchases and stock transfers
 - Branches, staff and shop profile data
 
-Phone records that have not reached the cloud yet remain on the phone. To recover those records, put the Android phone and desktop on the same Wi-Fi or hotspot, keep the BeBoss phone LAN Hub running, then open **Sync Hub**. BeBoss automatically searches for the paired phone and prepares a signed, read-only preview when exactly one hub is found. Otherwise choose **Discover phone** and select the correct phone. Review the preview and choose **Import / merge** to proceed; desktop preserves existing records and queues the merged snapshot for encrypted cloud sync.
+Phone records that have not reached the cloud yet remain on the phone. After login and cloud bootstrap, BeBoss automatically looks for one paired Android phone on the same Wi-Fi or hotspot. When exactly one authenticated phone is found, desktop reads its signed snapshot and merges it with cloud records through the encrypted outbox and conflict-resolution pipeline; the phone is read-only and is never overwritten. This background phone recovery does not block the dashboard when the phone is offline or unreachable. If multiple paired phones are found, or automatic recovery cannot complete, open **Sync Hub**, choose **Discover phone**, select the correct phone, review its signed preview and choose **Import / merge** to retry.
 
 ### 3. Connect Android Terminal
 For the best experience, sync your Android BeBoss app with this desktop:
