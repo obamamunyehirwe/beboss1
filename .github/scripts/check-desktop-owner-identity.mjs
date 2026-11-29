@@ -6,7 +6,7 @@ import { dirname, resolve } from "node:path";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const source = readFileSync(resolve(root, "web/supabase/functions/beboss-desktop/index.ts"), "utf8");
 const start = source.indexOf("async function ownerManagementActorV2(");
-const end = source.indexOf("\nfunction validatedJwtAuthTimeSeconds", start);
+const end = source.indexOf("\nfunction validatedJwtPasswordAuthTimeSeconds", start);
 
 if (start < 0 || end < 0) {
   throw new Error("[desktop-owner-identity] Could not locate ownerManagementActorV2.");
