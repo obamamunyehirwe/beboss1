@@ -19,7 +19,6 @@ class ExampleInstrumentedTest {
     val appContext = InstrumentationRegistry.getInstrumentation().targetContext
     assertEquals(BuildConfig.APPLICATION_ID, appContext.packageName)
   }
-}
 
   @Test
   fun encryptedRoomDatabaseOpensAndAcceptsQueriesOnDevice() {
@@ -33,4 +32,4 @@ class ExampleInstrumentedTest {
       cursor.close()
     }
   }
-
+}
