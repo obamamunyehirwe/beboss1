@@ -2020,6 +2020,7 @@ fn main() {
             system_diagnostics, network_ping, print_escpos_thermal,
             export_backup_file, export_support_bundle, lan_store_shop_secret, lan_discover_hubs, lan_pull_from_hub, lan_sync_with_hub,
             qnx::qnx_probe,
+            qnx::qnx_build_all_artifacts,
             qnx::qnx_build_agent,
             qnx::qnx_build_ipc_client,
             qnx::qnx_build_pos_resource_manager,
