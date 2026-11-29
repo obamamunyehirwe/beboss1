@@ -69,6 +69,21 @@ static int is_private_ipv4(uint32_t network_address)
            ((ip >> 16) == 0xA9FEu);
 }
 
+static int agent_accepts_receipt(const char *payload, uint32_t expected_bytes)
+{
+    char expected_length[32];
+
+    if (payload == NULL || strncmp(payload, "{\"accepted\":true,", 17u) != 0) {
+        return 0;
+    }
+    if (strstr(payload, "\"kind\":\"escpos\"") == NULL) {
+        return 0;
+    }
+    (void)snprintf(expected_length, sizeof(expected_length),
+                   "\"bytes\":%u", expected_bytes);
+    return strstr(payload, expected_length) != NULL;
+}
+
 static void handle_client(int socket_fd, int edge_connection, uint32_t *sequence)
 {
     uint32_t network_length;
@@ -117,7 +132,7 @@ static void handle_client(int socket_fd, int edge_connection, uint32_t *sequence
         char agent_reply[BEBOSS_EDGE_PAYLOAD_BYTES + 1u];
         memcpy(agent_reply, reply.payload, reply.payload_length);
         agent_reply[reply.payload_length] = '\0';
-        if (strstr(agent_reply, "\"accepted\":true") == NULL) {
+        if (!agent_accepts_receipt(agent_reply, payload_length)) {
             (void)snprintf(response, sizeof(response),
                            "{\"accepted\":false,\"error\":\"edge agent did not accept the receipt\",\"sequence\":%u}\n",
                            request.sequence);
