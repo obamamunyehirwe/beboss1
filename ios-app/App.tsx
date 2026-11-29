@@ -2338,6 +2338,7 @@ function AppRoot(): React.JSX.Element {
       <PrinterControls printer={printer} />
       <SectionHeader title="Wi-Fi ESC/POS printer (RAW TCP)" />
       <Text style={styles.muted}>Connect to a local network printer exposing a RAW ESC/POS TCP socket (commonly port 9100). This is a network printer path, not a generic Bluetooth Classic or MFi driver.</Text>
+      <Text style={styles.muted}>Bluetooth Classic serial and MFi/ExternalAccessory printers need manufacturer-supported iOS integration. MFi support is model-specific: BeBoss must declare that printer's approved protocol identifier. Share the exact printer make and model before enabling it.</Text>
       <Field label="Printer IP address or .local hostname" value={wifiPrinterHostInput} onChangeText={setWifiPrinterHostInput} autoCapitalize="none" />
       <Field label="Printer TCP port" value={wifiPrinterPortInput} onChangeText={setWifiPrinterPortInput} keyboardType="number-pad" />
       <ButtonSecondary title="Save Wi-Fi printer" onPress={() => {
