@@ -1,4 +1,5 @@
 import TcpSocket from 'react-native-tcp-socket';
+import Zeroconf from 'react-native-zeroconf';
 
 export type WifiPrinterTarget = { host: string; port?: number };
 
@@ -37,5 +38,51 @@ export async function sendEscPosToWifiPrinter(target: WifiPrinterTarget, text: s
     socket.setTimeout(12000, () => finish(new Error('The Wi-Fi printer did not finish receiving the receipt before timeout.')));
     socket.on('error', (error: Error) => finish(new Error(error.message || 'Could not connect to the Wi-Fi printer.')));
     socket.on('close', () => finish());
+  });
+}
+
+export type DiscoveredWifiPrinter = {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  lastSeenAt: number;
+};
+
+/** Discover RAW ESC/POS printers advertising the standard PDL data-stream Bonjour service. */
+export async function discoverWifiEscPosPrinters(timeoutMs = 6000): Promise<DiscoveredWifiPrinter[]> {
+  const zeroconf: any = new (Zeroconf as any)();
+  const results = new Map<string, DiscoveredWifiPrinter>();
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      try { zeroconf.stop(); } catch { /* Discovery already stopped. */ }
+      try { zeroconf.removeDeviceListeners?.(); } catch { /* No listener support. */ }
+      resolve([...results.values()].sort((a,b)=>a.name.localeCompare(b.name)));
+    };
+    zeroconf.on('resolved', (service: any) => {
+      const addresses: string[] = Array.isArray(service.addresses) ? service.addresses :
+        Array.isArray(service.ipv4) ? service.ipv4 : [];
+      const host = addresses.find(value => /^\d{1,3}(\.\d{1,3}){3}$/.test(value)) ||
+        String(service.host || '').replace(/\.$/, '');
+      const port = Number(service.port || 9100);
+      if (!host || port < 1024 || port > 65535) return;
+      const id = String(service.fullName || service.name || host);
+      results.set(id, { id, name: String(service.name || 'Wi-Fi ESC/POS printer'), host, port, lastSeenAt: Date.now() });
+    });
+    zeroconf.on('error', (error: any) => {
+      if (settled) return;
+      settled = true;
+      try { zeroconf.stop(); } catch { /* No active scan. */ }
+      reject(new Error(error?.message || 'Wi-Fi printer discovery failed. Check Local Network permission.'));
+    });
+    try {
+      zeroconf.scan('pdl-datastream', 'tcp', 'local.');
+      setTimeout(finish, timeoutMs);
+    } catch (error) {
+      reject(error instanceof Error ? error : new Error('Could not start Wi-Fi printer discovery.'));
+    }
   });
 }

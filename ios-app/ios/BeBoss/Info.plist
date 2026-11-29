@@ -39,6 +39,8 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_beboss._tcp</string>
+		<string>_pdl-datastream._tcp</string>
+		<string>_ipp._tcp</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

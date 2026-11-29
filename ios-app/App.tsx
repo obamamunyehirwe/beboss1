@@ -41,7 +41,7 @@ import type { DatabaseIntegrityResult } from './src/storage/database';
 import { DEFAULT_IOS_DEVICE_PREFERENCES, loadIosDevicePreferences, saveIosDevicePreferences } from './src/services/device-preferences';
 import type { IosDevicePreferences } from './src/services/device-preferences';
 import { wrapReceiptLines } from './src/services/receipt-format';
-import { sendEscPosToWifiPrinter } from './src/services/wifi-printer';
+import { discoverWifiEscPosPrinters, sendEscPosToWifiPrinter, type DiscoveredWifiPrinter } from './src/services/wifi-printer';
 import { customerStatementPdf } from './src/core/customer-statement';
 import {
   BeBossText as Text, BeBossTextInput as TextInput, BeBossView as View,
@@ -147,6 +147,7 @@ function AppRoot(): React.JSX.Element {
   const [notificationPermission, setNotificationPermission] = useState(false);
   const [wifiPrinterHostInput, setWifiPrinterHostInput] = useState('');
   const [wifiPrinterPortInput, setWifiPrinterPortInput] = useState('9100');
+  const [discoveredWifiPrinters, setDiscoveredWifiPrinters] = useState<DiscoveredWifiPrinter[]>([]);
   const devicePreferencesRef = useRef(devicePreferences);
   const autoLockBackgroundAtRef = useRef(0);
   const printer = useBluetoothPrinters();
@@ -2262,6 +2263,25 @@ function AppRoot(): React.JSX.Element {
           wifiPrinterPort: Number(wifiPrinterPortInput || '9100')
         });
       }} disabled={!wifiPrinterHostInput.trim() || busy} />
+      <ButtonSecondary title="Find Wi-Fi printers" onPress={async () => {
+        setBusy(true); setError('');
+        try {
+          const found = await discoverWifiEscPosPrinters();
+          setDiscoveredWifiPrinters(found);
+          setNotice(found.length ? 'Found ' + found.length + ' RAW TCP printer(s).' : 'No RAW TCP Wi-Fi printers were found.');
+        } catch (caught: any) { setError(caught?.message || 'Wi-Fi printer discovery failed.'); }
+        finally { setBusy(false); }
+      }} disabled={busy} />
+      {discoveredWifiPrinters.map(item => <View key={item.id} style={styles.compactRow}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.rowTitle}>{item.name}</Text>
+          <Text style={styles.rowSub}>{item.host}:{item.port}</Text>
+        </View>
+        <ActionLink label="Use printer" onPress={() => {
+          setWifiPrinterHostInput(item.host);
+          setWifiPrinterPortInput(String(item.port));
+        }} />
+      </View>)}
       <ButtonSecondary title="Test Wi-Fi printer" onPress={() => {
         void sendEscPosToWifiPrinter({
           host: wifiPrinterHostInput.trim(), port: Number(wifiPrinterPortInput || '9100')
