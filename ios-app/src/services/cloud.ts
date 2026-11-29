@@ -318,6 +318,52 @@ async function postIosDeviceAction<T extends Record<string, any>>(
   return body as T;
 }
 
+export type IosApnsEnvironment = 'sandbox' | 'production';
+export type IosPushRegistrationResult = {
+  registered: boolean;
+  apnsConfigured: boolean;
+  environment: IosApnsEnvironment;
+};
+
+export async function registerIosPushToken(
+  token: string,
+  environment: IosApnsEnvironment
+): Promise<IosPushRegistrationResult> {
+  if (!/^[a-f0-9]{64,256}$/i.test(token) || token.length % 2 !== 0) {
+    throw new Error('Apple returned an invalid APNs device token.');
+  }
+  const reply = await postIosDeviceAction<{
+    ok: true; registered: boolean; apnsConfigured: boolean; environment: IosApnsEnvironment;
+  }>('push_register', { token: token.toLowerCase(), environment });
+  return {
+    registered: reply.registered === true,
+    apnsConfigured: reply.apnsConfigured === true,
+    environment: reply.environment
+  };
+}
+
+export async function removeIosPushToken(): Promise<void> {
+  await postIosDeviceAction<{ ok: true; removed: true }>('push_remove');
+}
+
+export async function broadcastIosPushNotification(
+  category: string,
+  title: string,
+  body: string,
+  eventId?: string
+): Promise<{ configured: boolean; deliveredCount: number; targetCount: number }> {
+  const credential = await getIosDeviceCredential();
+  if (!credential) return { configured: false, deliveredCount: 0, targetCount: 0 };
+  const reply = await postIosDeviceAction<{
+    ok: true; configured: boolean; deliveredCount: number; targetCount: number;
+  }>('push_broadcast', { category, title, body, eventId });
+  return {
+    configured: reply.configured === true,
+    deliveredCount: Number(reply.deliveredCount) || 0,
+    targetCount: Number(reply.targetCount) || 0
+  };
+}
+
 export async function fetchIosLanSecret(): Promise<{ shopId: string; secret: string; role: 'OWNER' | 'MANAGER'; branchId: string }> {
   const reply = await postIosDeviceAction<{
     ok: true; shopId: string; secret: string; role: 'OWNER' | 'MANAGER'; branchId: string
