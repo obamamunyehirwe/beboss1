@@ -20,6 +20,7 @@ type NativePushModule = {
   getAPNsEnvironment(): Promise<IosApnsEnvironment>;
   getPendingNotification(): Promise<BeBossRemoteNotification | null>;
   unregisterForRemoteNotifications(): Promise<boolean>;
+  finishBackgroundRemoteNotification(succeeded: number): void;
 };
 const nativePush = NativeModules.BeBossPushModule as NativePushModule | undefined;
 const pushEmitter = Platform.OS === 'ios' && nativePush ? new NativeEventEmitter(nativePush as never) : null;
@@ -115,6 +116,12 @@ export function subscribeBeBossRemoteNotifications(
 export async function getPendingBeBossRemoteNotification(): Promise<BeBossRemoteNotification | null> {
   if (Platform.OS !== 'ios' || !nativePush) return null;
   return nativePush.getPendingNotification();
+}
+
+export function finishBeBossRemoteBackgroundSync(succeeded: boolean): void {
+  if (Platform.OS === 'ios' && nativePush) {
+    nativePush.finishBackgroundRemoteNotification(succeeded ? 1 : 0);
+  }
 }
 
 export async function requestBeBossNotificationPermission():Promise<boolean>{
