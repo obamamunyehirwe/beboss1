@@ -16,6 +16,28 @@ Supabase Auth requires a supported SMS gateway for phone OTP delivery. In the Su
 
 The app's `request-desktop-owner-otp` Edge Function validates the registered shop username/phone pair, enforces the per-phone request limit and asks Supabase Auth to send the OTP. The client then verifies the code with Supabase Auth. A successful function response means the request was accepted by Auth, not that the SMS has reached the handset. Configure the provider before enabling owner OTP in production.
 
+### Retire the legacy SMS hook and remove its Edge Function secrets
+
+The repository includes `scripts/retire-africastalking-otp.ps1`. It uses the Supabase Management API to disable and detach only the legacy Send SMS Auth Hook, then delete only the five legacy Edge Function secret names used by the old adapter. It reads back the hosted Auth configuration and secret-name inventory before reporting success. It never prints or stores secret values and leaves unrelated BeBoss secrets untouched.
+
+Create a scoped Supabase Personal Access Token for this project with:
+- Auth configuration read/write and project admin write permissions
+- Edge Function secrets read/write permissions
+
+Do not paste the token into ChatGPT, commit it, or store it in a file. Run these commands in PowerShell from the BeBoss repository root:
+
+```powershell
+$secureToken = Read-Host "Supabase Management API token" -AsSecureString
+$env:SUPABASE_ACCESS_TOKEN = [System.Net.NetworkCredential]::new("", $secureToken).Password
+.\scripts\retire-africastalking-otp.ps1 -DryRun
+.\scripts\retire-africastalking-otp.ps1
+Remove-Item Env:SUPABASE_ACCESS_TOKEN
+```
+
+The dry run lists the exact secret names that would be deleted and changes nothing. The execution disables `hook_send_sms_enabled`, clears the hook URI and signing secret, deletes only `AFRICASTALKING_ENV`, `AFRICASTALKING_USERNAME`, `AFRICASTALKING_API_KEY`, `AFRICASTALKING_FROM`, and `SEND_SMS_HOOK_SECRET`, then verifies both changes. The deletion is permanent; do not run it if you still use those values for another integration.
+
+The script does not configure an SMS vendor account. A real SMS provider must be configured separately under Supabase Dashboard → Authentication → Providers → Phone. The provider and Phone sign-in status are displayed by the script so a missing gateway is not mistaken for successful SMS readiness.
+
 ## MTN MoMo Collection (direct Rwanda wallet prompt)
 
 The repository includes a server-side MTN MoMo Collections Request-to-Pay adapter. It is asynchronous: HTTP 202 means MTN accepted the prompt, not that the payer completed the payment. The owner approves the wallet prompt, My Shop asks the server to query transaction status, and the server verifies the final RWF amount, external reference, payer MSISDN and financial transaction ID. Only then is the payment marked provider-verified and placed in the admin review queue. No subscription or unlock code is automatically activated.
