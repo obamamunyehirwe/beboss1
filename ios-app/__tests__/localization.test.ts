@@ -90,9 +90,12 @@ describe('BeBoss localization', () => {
     // A reviewed entry may intentionally retain the same brand or technical
     // term (for example, BeBoss, Bluetooth, WhatsApp or SMS) in every locale.
     // Validate dictionary coverage rather than requiring the displayed string
-    // to differ from English.
+    // to differ from English. Initial/avatar and example-email placeholders are
+    // not translatable interface labels.
+    const intentionalLiterals = new Set(['B', 'teammate@example.com']);
     for (const language of ['rw', 'fr', 'sw'] as const) {
       for (const label of labels) {
+        if (intentionalLiterals.has(label)) continue;
         expect(hasReviewedTranslation(label, language)).toBe(true);
       }
     }
