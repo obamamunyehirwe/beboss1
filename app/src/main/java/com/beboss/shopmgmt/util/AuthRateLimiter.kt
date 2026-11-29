@@ -29,6 +29,7 @@ object AuthRateLimiter {
 
     private val memoryBuckets = ConcurrentHashMap<String, Bucket>()
 
+    @Synchronized
     fun checkAllowed(
         key: String,
         context: Context? = null,
@@ -47,6 +48,7 @@ object AuthRateLimiter {
         return RateLimitDecision(allowed = true, failedAttempts = bucket.failures)
     }
 
+    @Synchronized
     fun recordFailure(
         key: String,
         context: Context? = null,
@@ -79,6 +81,7 @@ object AuthRateLimiter {
         )
     }
 
+    @Synchronized
     fun recordSuccess(key: String, context: Context? = null) {
         memoryBuckets.remove(key)
         context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -88,6 +91,7 @@ object AuthRateLimiter {
             ?.apply()
     }
 
+    @Synchronized
     fun clearAll(context: Context? = null) {
         memoryBuckets.clear()
         context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

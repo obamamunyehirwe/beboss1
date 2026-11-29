@@ -1,6 +1,7 @@
 package com.beboss.shopmgmt.data.db
 
 import android.content.Context
+import android.system.Os
 import android.util.Log
 import androidx.room.Database
 import androidx.room.Room
@@ -147,21 +148,49 @@ abstract class AppDatabase : RoomDatabase() {
                 SQLiteDatabase.OPEN_READWRITE
             )
             try {
+                // Bring committed WAL pages into the main database before exporting it.
+                val checkpointBusy = plainDb.rawQuery("PRAGMA wal_checkpoint(TRUNCATE);", null).use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getInt(0) else 1
+                }
+                check(checkpointBusy == 0) {
+                    "Legacy database is busy; its WAL could not be checkpointed safely."
+                }
+                val journalMode = plainDb.rawQuery("PRAGMA journal_mode=DELETE;", null).use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else ""
+                }
+                check(journalMode.equals("delete", ignoreCase = true)) {
+                    "Legacy database could not leave WAL mode before encrypted migration."
+                }
+
                 val hexKey = passphrase.joinToString("") { "%02x".format(it) }
-                plainDb.rawExecSQL("ATTACH DATABASE '${encryptedTmp.absolutePath}' AS encrypted KEY \"x'$hexKey'\";")
+                val escapedPath = encryptedTmp.absolutePath.replace("'", "''")
+                plainDb.rawExecSQL("ATTACH DATABASE '$escapedPath' AS encrypted KEY \"x'$hexKey'\";")
                 plainDb.rawExecSQL("SELECT sqlcipher_export('encrypted');")
                 plainDb.rawExecSQL("DETACH DATABASE encrypted;")
             } finally {
                 plainDb.close()
             }
 
-            if (encryptedTmp.exists() && encryptedTmp.length() > 0L) {
-                File(dbFile.parentFile, "$DATABASE_NAME-wal").delete()
-                File(dbFile.parentFile, "$DATABASE_NAME-shm").delete()
-                dbFile.delete()
-                if (!encryptedTmp.renameTo(dbFile)) {
-                    throw IllegalStateException("Unable to finalize encrypted database migration.")
-                }
+            check(encryptedTmp.isFile && encryptedTmp.length() > 0L) {
+                "SQLCipher did not produce an encrypted database copy; the original database was left untouched."
+            }
+
+            // Promote with same-filesystem rename(2), never by deleting the source first.
+            val walFile = File(dbFile.parentFile, "$DATABASE_NAME-wal")
+            val shmFile = File(dbFile.parentFile, "$DATABASE_NAME-shm")
+            check(!walFile.exists() || walFile.delete()) {
+                "Unable to remove the checkpointed legacy WAL file; original database retained."
+            }
+            check(!shmFile.exists() || shmFile.delete()) {
+                "Unable to remove the checkpointed legacy shared-memory file; original database retained."
+            }
+            try {
+                Os.rename(encryptedTmp.absolutePath, dbFile.absolutePath)
+            } catch (e: Exception) {
+                throw IllegalStateException(
+                    "Unable to atomically promote the encrypted database. The original database was retained and the encrypted copy remains available for recovery.",
+                    e
+                )
             }
         }
     }

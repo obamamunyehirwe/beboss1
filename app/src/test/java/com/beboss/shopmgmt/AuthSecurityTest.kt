@@ -29,6 +29,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -158,4 +161,37 @@ class AuthSecurityTest {
         assertTrue(text.contains("Incl. Tax (18.0%)"))
         assertTrue(text.contains("Receipt Checksum (offline comparison only): $seal"))
     }
+    @Test
+    fun `concurrent failed authentication attempts cannot lose rate limit increments`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        AuthRateLimiter.clearAll(context)
+        val key = "pin:concurrent_test"
+        val attempts = 96
+        val start = CountDownLatch(1)
+        val finished = CountDownLatch(attempts)
+        val executor = Executors.newFixedThreadPool(8)
+        try {
+            repeat(attempts) {
+                executor.execute {
+                    try {
+                        start.await()
+                        AuthRateLimiter.recordFailure(key, context, 1_760_000_000_000L)
+                    } finally {
+                        finished.countDown()
+                    }
+                }
+            }
+            start.countDown()
+            assertTrue("Authentication attempts did not finish", finished.await(10, TimeUnit.SECONDS))
+            assertEquals(
+                "Every failed attempt must be accounted for under concurrent load",
+                attempts,
+                AuthRateLimiter.checkAllowed(key, context, 1_760_000_000_000L).failedAttempts
+            )
+        } finally {
+            executor.shutdownNow()
+            AuthRateLimiter.clearAll(context)
+        }
+    }
+
 }
