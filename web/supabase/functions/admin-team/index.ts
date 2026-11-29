@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { getSupabaseServiceKey, supabaseServiceFetch } from "../_shared/supabase-admin.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -9,7 +10,7 @@ const corsHeaders = {
 };
 
 const SUPABASE_URL = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const SERVICE_ROLE_KEY = getSupabaseServiceKey();
 const PUBLIC_KEY = Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 
 const ROLE_PERMISSIONS: Record<string, string[]> = {
@@ -57,6 +58,7 @@ async function authorizeMasterAdmin(request: Request) {
   if (allowed !== true) throw new HttpError(403, "Only an active Master Admin can manage the BeBoss administrator team.");
 
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
+    global: { fetch: supabaseServiceFetch(SERVICE_ROLE_KEY) },
     auth: { persistSession: false, autoRefreshToken: false },
   });
   return { admin, caller, userId: userData.user.id, email: userData.user.email };
