@@ -16,6 +16,7 @@ final class BeBossAPNsTokenStore {
   private let lock = NSLock()
   private var token: String?
   private var pendingNotification: [String: Any]?
+  private var backgroundFetchCompletion: ((UIBackgroundFetchResult) -> Void)?
 
   private init() {}
 
@@ -43,6 +44,22 @@ final class BeBossAPNsTokenStore {
     let value = pendingNotification
     pendingNotification = nil
     return value
+  }
+
+  func setBackgroundFetchCompletion(_ completion: @escaping (UIBackgroundFetchResult) -> Void) {
+    lock.lock()
+    let previous = backgroundFetchCompletion
+    backgroundFetchCompletion = completion
+    lock.unlock()
+    previous?(.noData)
+  }
+
+  func finishBackgroundFetch(_ result: UIBackgroundFetchResult) {
+    lock.lock()
+    let completion = backgroundFetchCompletion
+    backgroundFetchCompletion = nil
+    lock.unlock()
+    completion?(result)
   }
 }
 
@@ -141,6 +158,13 @@ class BeBossPushModule: RCTEventEmitter {
     rejecter reject: @escaping RCTPromiseRejectBlock
   ) {
     resolve(BeBossAPNsTokenStore.shared.consumePendingNotification())
+  }
+
+  @objc(finishBackgroundRemoteNotification:)
+  func finishBackgroundRemoteNotification(_ succeeded: NSNumber) {
+    BeBossAPNsTokenStore.shared.finishBackgroundFetch(
+      succeeded.boolValue ? .newData : .noData
+    )
   }
 
   @objc(unregisterForRemoteNotifications:rejecter:)
