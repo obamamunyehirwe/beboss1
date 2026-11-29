@@ -113,7 +113,8 @@ class SyncCoordinatorTest {
             branchId = "main_branch"
         )
 
-        val owner = User.defaultForRole("Owner", "owner", UserRole.OWNER)
+        // Use the registered owner created by @Before; an unregistered User object
+        // must be rejected by the repository's production RBAC guard.
         repository.saveProduct(product, actor = owner)
 
         val queueItems = database.syncQueueDao().getPendingQueueDirect()

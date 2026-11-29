@@ -704,8 +704,13 @@ class BranchDataShareTest {
             )
             db.productDao().insertProduct(product)
 
-            // Owner deletes product -> creates durable tombstone
+            // Repository RBAC requires a registered, active principal (same as a real signed-in user).
+            // Persist this owner before invoking the delete action so the test exercises the
+            // tombstone behavior rather than the intended authorization rejection.
             val owner = User(id = "u_owner", name = "Owner", username = "owner", role = UserRole.OWNER, isActive = true)
+            db.userDao().insertUser(owner)
+
+            // Owner deletes product -> creates durable tombstone.
             repo.deleteProduct("p_del", actor = owner)
 
             val tombstones = repo.getAllTombstonesList()
