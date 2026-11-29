@@ -1,6 +1,6 @@
 # BeBoss production provider configuration
 
-Keep all provider credentials in Supabase Edge Function secrets. Never commit populated secrets or expose them through VITE_ variables, Android BuildConfig, or desktop renderer code.
+Keep Edge Function credentials in Supabase Edge Function secrets. Configure phone OTP vendor credentials only in the protected Supabase Auth Phone provider settings. Never commit populated secrets or expose them through VITE_ variables, Android BuildConfig, or desktop renderer code.
 
 ## Owner phone OTP through Supabase Auth
 
