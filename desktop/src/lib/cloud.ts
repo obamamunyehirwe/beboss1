@@ -123,7 +123,7 @@ export class DeviceFeeConfirmationRequired extends Error {
 
 function isOwnerAuthorizationMessage(value: unknown) {
   const message = typeof value === "string" ? value.toLowerCase() : "";
-  return /sign in with the registered shop-owner username, phone and password|sign in with the registered shop-owner username, phone and password|registered beboss shop owner|shop has been disabled|owner access .*revoked|not been enrolled as the owner|secure shop-owner enrollment|owner session has expired|unauthorized|forbidden|not authorized/.test(message);
+  return /sign in with the registered shop-owner username, phone and password|registered beboss shop owner|shop has been disabled|owner access .*revoked|not been enrolled as the owner|secure shop-owner enrollment|owner session has expired|unauthorized|forbidden|not authorized/.test(message);
 }
 export type DesktopAction =
   | "bootstrap"
