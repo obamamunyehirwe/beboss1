@@ -619,7 +619,7 @@ function NativeDesktopApp() {
     const ready = await bootstrap(credentials);
     if (ready) {
       setShowAuth(false);
-      setView(preferences.defaultView);
+      setView("overview");
     } else {
       setShowAuth(true);
     }
@@ -712,7 +712,7 @@ function NativeDesktopApp() {
       setRestorePreview(null);
       setRestoreCredentials(null);
       setShowAuth(false);
-      setView(preferences.defaultView);
+      setView("overview");
     } catch (e) {
       setError(errorText(e));
     } finally {
