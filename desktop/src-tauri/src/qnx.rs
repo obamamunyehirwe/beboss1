@@ -1186,7 +1186,7 @@ pub fn qnx_stage_qemu_overlay(
             "start /usr/bin/beboss-qnx-edge-agent",
             "start /usr/bin/beboss-qnx-pos-resmgr",
             "start /usr/bin/beboss-qnx-tcp-pos-bridge",
-            "run /usr/bin/beboss-qnx-ipc-client",
+            "run /usr/bin/beboss-qnx-ipc-client --watchdog-fault-test",
             "run /usr/bin/beboss-qnx-pos-resmgr-test"
         ]
     });
@@ -1225,7 +1225,7 @@ pub fn qnx_stage_qemu_overlay(
          /usr/bin/beboss-qnx-pos-resmgr &\n\
          /usr/bin/beboss-qnx-tcp-pos-bridge &\n\
          sleep 2\n\
-         /usr/bin/beboss-qnx-ipc-client\n\
+         /usr/bin/beboss-qnx-ipc-client --watchdog-fault-test\n\
          /usr/bin/beboss-qnx-pos-resmgr-test\n"
     );
 
@@ -1240,12 +1240,12 @@ pub fn qnx_stage_qemu_overlay(
 
     Ok(QnxOperationResult {
         success: true,
-        message: format!("Verified five same-filesystem hard links for {architecture}; no executable bytes were copied during host staging. mkqnximage embeds them in the guest image and runs the smoke tests at boot."),
+        message: format!("Verified five same-filesystem hard links for {architecture}; no executable bytes were copied during host staging. mkqnximage embeds them in the guest image and runs the IPC benchmark, watchdog fault/recovery and POS smoke tests at boot."),
         command: "BeBoss staging: verify SHA-256, create same-filesystem hard links, write ifs_files and post_start snippets".into(),
         output_path: Some(image_directory.display().to_string()),
         sha256: Some(manifest_sha256),
         process_id: None,
-        stdout: "Created five verified same-filesystem hard links. The QNX image build still embeds their bytes in the guest filesystem. The post-start script runs the IPC and POSIX resource-manager tests and starts the private-network TCP bridge.".into(),
+        stdout: "Created five verified same-filesystem hard links. The QNX image build still embeds their bytes in the guest filesystem. The post-start script runs the 1,000-call MsgSend benchmark, watchdog timeout/recovery test, POSIX resource-manager test and private-network TCP bridge.".into(),
         stderr: String::new(),
         manifest_json: Some(manifest_json),
     })
