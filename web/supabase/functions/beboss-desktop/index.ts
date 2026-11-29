@@ -812,16 +812,23 @@ async function ownerManagementActorV2(admin: SupabaseClient, shopId: string, act
   return { ownerUser: ownerUser.data, actorDeviceId: text(actorDevice.data.device_id), mainBranch: effectiveMainBranch };
 }
 
-function validatedJwtAuthTimeSeconds(req: Request): number {
+function validatedJwtPasswordAuthTimeSeconds(req: Request): number {
   const authorization = req.headers.get("Authorization") ?? "";
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
   const segment = token.split(".")[1] ?? "";
   if (!segment) return 0;
   try {
+    // requireOwner() calls Supabase Auth getUser() before this claim is read,
+    // so the JWT signature and user session have already been verified.
+    // Supabase's amr list is newest-first; only a recent password method may
+    // authorize enrollment of an additional desktop terminal.
     const base64 = segment.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(segment.length / 4) * 4, "=");
     const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
     const claims = JSON.parse(new TextDecoder().decode(bytes)) as Row;
-    return Math.max(0, Math.floor(number(claims.auth_time)));
+    const methods = Array.isArray(claims.amr) ? claims.amr as Row[] : [];
+    const latest = methods[0];
+    if (!latest || text(latest.method).toLowerCase() !== "password") return 0;
+    return Math.max(0, Math.floor(number(latest.timestamp)));
   } catch { return 0; }
 }
 
@@ -2252,9 +2259,15 @@ Deno.serve(async (req: Request) => {
           existingDevice.assigned_user_id !== ownerUser.user_id || existingDevice.role !== "OWNER")) {
         return json(403, { ok: false, message: "This desktop has been paused or removed from the shop device fleet. Verify the owner phone again from this installation to request re-registration." });
       }
-      const authTime = validatedJwtAuthTimeSeconds(req);
-      if (!existingDevice && (!authTime || Date.now() / 1000 - authTime > 15 * 60 || authTime > Date.now() / 1000 + 60)) {
-        return json(403, { ok: false, message: "A fresh owner SMS verification is required to register this new desktop installation." });
+      const passwordAuthTime = validatedJwtPasswordAuthTimeSeconds(req);
+      const nowSeconds = Math.floor(Date.now() / 1000);
+      if (!existingDevice && (!passwordAuthTime ||
+          nowSeconds - passwordAuthTime > 15 * 60 ||
+          passwordAuthTime > nowSeconds + 60)) {
+        return json(403, {
+          ok: false,
+          message: "A recent password sign-in is required to register this desktop. Sign in again with the registered shop username, phone and password."
+        });
       }
       if (!existingDevice && body.confirmDeviceFee !== true) {
         return json(402, {
