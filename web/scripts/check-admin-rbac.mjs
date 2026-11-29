@@ -133,9 +133,10 @@ for (let index = 0; index < ownerDeclarations.length; index += 1) {
     }
     if (action === "requestMyShopOwnerOtp" &&
         (!/take_shop_owner_otp_slot/.test(block) ||
-         !/owner_username/.test(block) ||
-         !/owner_phone/.test(block))) {
-      fail(ownerPortalFile + " :: requestMyShopOwnerOtp must verify the stored owner identity and rate-limit OTPs");
+         !/is_registered_shop_owner/.test(block) ||
+         !/p_username:\s*data\.username/.test(block) ||
+         !/p_phone:\s*phone/.test(block))) {
+      fail(ownerPortalFile + " :: requestMyShopOwnerOtp must use the private registered-owner lookup and rate-limit OTPs");
     }
     if (action === "createPublicDesktopDownload" &&
         (!/eq\("is_public",\s*true\)/.test(block) ||
