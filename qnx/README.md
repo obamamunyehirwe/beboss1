@@ -239,12 +239,15 @@ The native validator reads the complete `output/qemu.out` file and requires all 
 
 - Edge-agent startup and POS resource-manager registration.
 - TCP bridge listening marker on port 8799.
+- An accepted host-originated diagnostic receipt marker (`TCP_RECEIPT_ACCEPTED`).
 - Successful IPC health/echo smoke test.
 - A syntactically valid benchmark containing at least 1,000 iterations and ordered p50/p95/p99/max measurements.
 - Watchdog timeout, subsequent recovery, and the client's fault-injection completion marker.
 - Successful POS resource-manager open/write/read test.
 
 On success, BeBoss writes `output/beboss-qnx-acceptance-report.json`. The report records the architecture, guest-log byte count and SHA-256, individual marker checks, measured benchmark statistics and explicit interpretation limits. The report is generated from the current QEMU guest log; the host-side Rust unit tests test the parser and rejection behavior, but they do not simulate or claim a QNX guest run.
+
+Before validating, use the QNX receipt-route controls to detect the guest IP, enable and save the route, then select **Send diagnostic receipt to QNX**. This sends a clearly marked TEST ONLY — NO SALE frame from the host through TCP 8799 and requires the Neutrino agent's acceptance acknowledgement. The guest bridge emits `TCP_RECEIPT_ACCEPTED`; this proves the host-to-guest message path, not physical paper output.
 
 A missing marker causes validation to fail with the missing checks listed. Rebuild and boot the staged image again after changing a guest binary; old console output is not evidence for a newer executable.
 
@@ -270,7 +273,7 @@ The agent should emit `WATCHDOG timeout=client-heartbeat` during the induced idl
 | `qnx/edge-agent/client.c` | Synchronous IPC checks, 1,000-sample latency/throughput measurement, percentile calculation and watchdog fault injection |
 | `qnx/edge-agent/pos_resmgr.c` | POSIX resource manager at `/dev/beboss/pos0` |
 | `qnx/edge-agent/pos_resmgr_test.c` | Diagnostic POSIX open/write/read client |
-| `qnx/edge-agent/tcp_bridge.c` | Private-network TCP receipt ingress that forwards to Neutrino IPC |
+| `qnx/edge-agent/tcp_bridge.c` | Private-network TCP receipt ingress, bounded reply validation and host receipt acceptance marker |
 
 ## Troubleshooting
 
