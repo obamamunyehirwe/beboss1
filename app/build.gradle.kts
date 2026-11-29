@@ -8,6 +8,7 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
+  alias(libs.plugins.androidx.room)
   alias(libs.plugins.roborazzi)
 }
 
@@ -315,8 +316,15 @@ android {
   }
 }
 
+// Secure and Transition are independent Android flavours. Keep their Room
+// schema writes in separate directories so two KSP variant tasks never race
+// while reading/writing the same generated schema JSON.
+room {
+  schemaDirectory("secure", "$projectDir/schemas/secure")
+  schemaDirectory("transition", "$projectDir/schemas/transition")
+}
+
 ksp {
-  arg("room.schemaLocation", "$projectDir/schemas")
   arg("room.incremental", "true")
 }
 
