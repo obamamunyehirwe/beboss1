@@ -7,7 +7,7 @@ import {
   Package, RefreshCw, Search, Settings, ShieldCheck, ShoppingCart, Smartphone, Truck, UserRound,
   Users, Warehouse, Wallet, X, Zap, Languages, ShieldAlert
 } from "lucide-react";
-import { callDesktopApi, signOut, subscribeToShopChanges, OwnerAuthorizationError, DeviceFeeConfirmationRequired, type OwnerCredentials } from "./lib/cloud";
+import { callDesktopApi, ensureDesktopDeviceCredential, signOut, subscribeToShopChanges, OwnerAuthorizationError, DeviceFeeConfirmationRequired, type OwnerCredentials } from "./lib/cloud";
 import { BrowserRuntimeNotice } from "./components/BrowserRuntimeNotice";
 import { ensureSnapshot, errorText, isToday, n, rows, s } from "./lib/format";
 import { mergeSnapshots } from "./lib/snapshot-merge";
@@ -251,6 +251,7 @@ function NativeDesktopApp() {
       if (installationId !== deviceId) setDeviceId(installationId);
       const userAgent = navigator.userAgent;
       const platform = /Windows/i.test(userAgent) ? "Windows" : /Mac OS X|Macintosh/i.test(userAgent) ? "macOS" : /Linux/i.test(userAgent) ? "Linux" : "Desktop";
+      await ensureDesktopDeviceCredential(credentials, installationId, "BeBoss Desktop · " + platform);
       const response = await callDesktopApi<CloudState & { ok: true; desktopDevice: Row }>(
         "bootstrap",
         credentials,
@@ -681,6 +682,7 @@ function NativeDesktopApp() {
     }
 
     try {
+      await ensureDesktopDeviceCredential(credentials, installationId, deviceName);
       await continueAfterDeviceRegistration(credentials, installationId, platform);
     } catch (e) {
       if (e instanceof OwnerAuthorizationError) await invalidateOwnerAuthorization();
@@ -701,6 +703,11 @@ function NativeDesktopApp() {
       });
       setDeviceFeePrompt(null);
       setDeviceFeeError("");
+      await ensureDesktopDeviceCredential(
+        prompt.credentials,
+        prompt.installationId,
+        "BeBoss Desktop · " + prompt.platform
+      );
       await continueAfterDeviceRegistration(prompt.credentials, prompt.installationId, prompt.platform);
     } catch (e) {
       if (e instanceof OwnerAuthorizationError) {

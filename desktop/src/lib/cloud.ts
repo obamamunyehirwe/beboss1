@@ -1,6 +1,12 @@
 import { createClient, type Session } from "@supabase/supabase-js";
 import { buildDesktopActionBody } from "./cloud-request";
 import { normalizeDesktopOwnerCredentials, normalizeDesktopOwnerPassword, normalizeOwnerPhoneE164 } from "./owner-auth";
+import {
+  desktopDeviceCredentialNeedsRefresh,
+  isDesktopDeviceCredentialResponse,
+  parseDesktopDeviceCredential,
+  type DesktopDeviceCredential
+} from "./device-credentials";
 
 const url = import.meta.env.VITE_SUPABASE_URL?.trim();
 const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
@@ -128,6 +134,7 @@ function isOwnerAuthorizationMessage(value: unknown) {
 export type DesktopAction =
   | "bootstrap"
   | "register_desktop"
+  | "device_enroll"
   | "restore_preview"
   | "redeem_unlock_code"
   | "save_snapshot"
@@ -186,6 +193,149 @@ export async function signInOwnerWithPassword(credentials: OwnerCredentials, pas
   return data.session;
 }
 
+const DEVICE_CREDENTIAL_KEY_PREFIX = "desktop-device-credential:";
+const DEVICE_CREDENTIAL_REFRESH_SKEW_MS = 2 * 60 * 1000;
+const credentialRefreshFlights = new Map<string, Promise<DesktopDeviceCredential>>();
+
+function desktopDeviceCredentialKey(credentials: OwnerCredentials): string {
+  const normalized = normalizeDesktopOwnerCredentials(credentials.username, credentials.phone);
+  return DEVICE_CREDENTIAL_KEY_PREFIX + ownerTenantKey(normalized.username, normalized.phone);
+}
+
+function toStoredDesktopCredential(
+  shopId: string,
+  deviceId: string,
+  value: unknown
+): DesktopDeviceCredential {
+  const candidate = value as Record<string, unknown>;
+  const serialized = JSON.stringify({
+    version: 1,
+    shopId,
+    deviceId,
+    role: candidate.role,
+    accessToken: candidate.accessToken,
+    refreshToken: candidate.refreshToken,
+    accessExpiresAt: candidate.accessExpiresAt,
+    refreshExpiresAt: candidate.refreshExpiresAt
+  });
+  const parsed = parseDesktopDeviceCredential(serialized, shopId, deviceId);
+  if (!parsed || !isDesktopDeviceCredentialResponse({ ...candidate, deviceId }, deviceId)) {
+    throw new OwnerAuthorizationError("BeBoss Cloud returned an invalid desktop device credential. No unverified credential was stored.");
+  }
+  return parsed;
+}
+
+async function saveDesktopDeviceCredential(key: string, credential: DesktopDeviceCredential): Promise<void> {
+  const saved = await window.beBossDesktop.secureStore.set(key, JSON.stringify(credential));
+  if (!saved) throw new Error("The desktop's encrypted credential vault could not save its device credential.");
+}
+
+async function rotateDesktopDeviceCredential(
+  key: string,
+  credential: DesktopDeviceCredential
+): Promise<DesktopDeviceCredential> {
+  const existing = credentialRefreshFlights.get(key);
+  if (existing) return existing;
+  const flight = (async () => {
+    if (credential.refreshExpiresAt <= Date.now()) {
+      await window.beBossDesktop.secureStore.remove(key).catch(() => false);
+      throw new OwnerAuthorizationError("This desktop's device refresh credential has expired. Sign in again to securely re-enroll this terminal.");
+    }
+    const response = await fetch(url.replace(/\/+$/, "") + "/functions/v1/android-device-auth", {
+      method: "POST",
+      headers: { apikey: publishableKey, "Content-Type": "application/json", Accept: "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({
+        action: "refresh",
+        shopId: credential.shopId,
+        deviceId: credential.deviceId,
+        refreshToken: credential.refreshToken
+      })
+    });
+    const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
+    if (!response.ok || !payload?.ok) {
+      const message = typeof payload?.message === "string" ? payload.message : "The desktop device credential could not be refreshed.";
+      if (response.status === 401 || response.status === 403) {
+        await window.beBossDesktop.secureStore.remove(key).catch(() => false);
+        throw new OwnerAuthorizationError(message);
+      }
+      throw new Error(message);
+    }
+    const next = toStoredDesktopCredential(credential.shopId, credential.deviceId, {
+      ...payload,
+      role: "OWNER"
+    });
+    await saveDesktopDeviceCredential(key, next);
+    return next;
+  })();
+  credentialRefreshFlights.set(key, flight);
+  try {
+    return await flight;
+  } finally {
+    if (credentialRefreshFlights.get(key) === flight) credentialRefreshFlights.delete(key);
+  }
+}
+
+/**
+ * Enrol this installation only after the owner has signed in and the cloud has
+ * registered its DESKTOP:<installation UUID> row. Tokens are stored only in the
+ * encrypted local secure store; plain tokens are never written to logs or cache.
+ */
+export async function ensureDesktopDeviceCredential(
+  credentials: OwnerCredentials,
+  installationId: string,
+  deviceName: string
+): Promise<DesktopDeviceCredential> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(installationId)) {
+    throw new Error("The protected desktop installation identity is invalid.");
+  }
+  const normalized = normalizeDesktopOwnerCredentials(credentials.username, credentials.phone);
+  const shopId = ownerTenantKey(normalized.username, normalized.phone);
+  const deviceId = "DESKTOP:" + installationId;
+  const key = desktopDeviceCredentialKey(normalized);
+  const stored = await window.beBossDesktop.secureStore.get(key);
+  let credential = parseDesktopDeviceCredential(stored, shopId, deviceId);
+  if (stored && !credential) await window.beBossDesktop.secureStore.remove(key).catch(() => false);
+  if (credential) {
+    if (desktopDeviceCredentialNeedsRefresh(credential, Date.now(), DEVICE_CREDENTIAL_REFRESH_SKEW_MS)) {
+      try {
+        credential = await rotateDesktopDeviceCredential(key, credential);
+      } catch (error) {
+        if (!(error instanceof OwnerAuthorizationError)) throw error;
+        credential = null;
+      }
+    }
+    if (credential) return credential;
+  }
+
+  const enrolled = await callDesktopApi<Record<string, unknown>>("device_enroll", credentials, {
+    deviceId,
+    deviceName
+  });
+  const next = toStoredDesktopCredential(shopId, deviceId, enrolled);
+  await saveDesktopDeviceCredential(key, next);
+  return next;
+}
+
+async function credentialHeadersForRequest(credentials: OwnerCredentials): Promise<Record<string, string>> {
+  const key = desktopDeviceCredentialKey(credentials);
+  const installationId = await window.beBossDesktop.getDeviceId().catch(() => "");
+  if (!installationId) return {};
+  const deviceId = "DESKTOP:" + installationId;
+  const normalized = normalizeDesktopOwnerCredentials(credentials.username, credentials.phone);
+  const shopId = ownerTenantKey(normalized.username, normalized.phone);
+  const stored = await window.beBossDesktop.secureStore.get(key);
+  let credential = parseDesktopDeviceCredential(stored, shopId, deviceId);
+  if (!credential) return {};
+  if (desktopDeviceCredentialNeedsRefresh(credential)) {
+    credential = await rotateDesktopDeviceCredential(key, credential);
+  }
+  return {
+    "X-BeBoss-Device-ID": credential.deviceId,
+    "X-BeBoss-Device-Token": credential.accessToken
+  };
+}
+
 export async function callDesktopApi<T = Record<string, unknown>>(
   action: DesktopAction,
   credentials: OwnerCredentials,
@@ -195,8 +345,12 @@ export async function callDesktopApi<T = Record<string, unknown>>(
   const session = sessionData.session;
   if (!session?.access_token) throw new OwnerAuthorizationError("Your owner session has expired. Sign in with your registered username, phone and password.");
 
+  const credentialHeaders = action === "register_desktop" || action === "device_enroll"
+    ? {}
+    : await credentialHeadersForRequest(credentials);
   const { data, error } = await authClient.functions.invoke("beboss-desktop", {
-    body: buildDesktopActionBody(action, credentials, payload)
+    body: buildDesktopActionBody(action, credentials, payload),
+    headers: credentialHeaders
   });
   if (error) {
     const context = (error as { context?: Response }).context;
@@ -210,6 +364,10 @@ export async function callDesktopApi<T = Record<string, unknown>>(
         );
       }
       if (context.status === 401 || context.status === 403 || isOwnerAuthorizationMessage(responseMessage)) {
+        if (credentialHeaders["X-BeBoss-Device-Token"] &&
+            /device credential|no longer an active owner device/i.test(responseMessage)) {
+          await window.beBossDesktop.secureStore.remove(desktopDeviceCredentialKey(credentials)).catch(() => false);
+        }
         throw new OwnerAuthorizationError(responseMessage || "The owner session is no longer authorized.");
       }
       if (responseMessage) throw new Error(responseMessage);

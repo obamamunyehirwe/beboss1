@@ -16,7 +16,7 @@ import {
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-beboss-device-id, x-beboss-device-token",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-beboss-client, x-beboss-device-id, x-beboss-device-token",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Content-Type": "application/json"
 };
@@ -448,7 +448,7 @@ async function requireOwner(
   const shopId = ownerKey(username, phone);
   const { data: shop, error: shopError } = await admin
     .from("shop_accounts")
-    .select("id,shop_name,owner_name,owner_username,owner_phone,device_challenge,subscription_status,subscription_expires_at,remote_kill_switch,branch_count,worker_count,device_count,device_limit,monthly_fee_rwf,business_type,updated_at")
+    .select("id,shop_name,owner_name,owner_username,owner_phone,device_challenge,subscription_status,subscription_expires_at,remote_kill_switch,legacy_sync_disabled,branch_count,worker_count,device_count,device_limit,monthly_fee_rwf,business_type,updated_at")
     .eq("id", shopId)
     .maybeSingle();
   if (shopError || !shop ||
@@ -496,6 +496,42 @@ async function requireOwner(
       .eq("shop_id", shopId).eq("user_id", user.id).eq("status", "ACTIVE").eq("revoked_at", 0);
   }
   return { user, shop, shopId, username, phone };
+}
+
+async function requireDesktopDeviceCredential(
+  req: Request,
+  admin: SupabaseClient,
+  publishableKey: string,
+  owner: { shopId: string; username: string }
+): Promise<void> {
+  const deviceId = text(req.headers.get("X-BeBoss-Device-ID")).trim();
+  const accessToken = text(req.headers.get("X-BeBoss-Device-Token")).trim();
+  if (!/^DESKTOP:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deviceId) ||
+      !/^[0-9a-f]{64}$/i.test(accessToken)) {
+    throw new Error("A valid enrolled BeBoss Desktop device credential is required. Sign in again to enroll or refresh this installation.");
+  }
+  const scoped = createClient(Deno.env.get("SUPABASE_URL")!, publishableKey, {
+    global: { headers: { "X-BeBoss-Device-ID": deviceId, "X-BeBoss-Device-Token": accessToken } },
+    auth: { persistSession: false, autoRefreshToken: false }
+  });
+  const { data: scopedShop, error: scopedError } = await scoped.from("shop_accounts")
+    .select("id").maybeSingle();
+  if (scopedError || !scopedShop || text(scopedShop.id) !== owner.shopId) {
+    throw new Error("The desktop device credential is invalid, expired, revoked, or belongs to another shop.");
+  }
+  const [ownerUser, device] = await Promise.all([
+    admin.from("shop_users").select("user_id")
+      .eq("shop_sync_key", owner.shopId).eq("username", owner.username)
+      .eq("role", "OWNER").eq("is_active", true).maybeSingle(),
+    admin.from("shop_devices").select("id,device_id,assigned_user_id,role,is_active,is_owner_primary")
+      .eq("shop_sync_key", owner.shopId).eq("device_id", deviceId).maybeSingle()
+  ]);
+  if (ownerUser.error || !ownerUser.data || device.error || !device.data ||
+      device.data.is_active !== true || device.data.is_owner_primary === true ||
+      text(device.data.role).toUpperCase() !== "OWNER" ||
+      text(device.data.assigned_user_id) !== text(ownerUser.data.user_id)) {
+    throw new Error("This desktop is no longer an active owner device for this shop.");
+  }
 }
 
 async function getShopDataShareSecret(admin: SupabaseClient, shopId: string): Promise<string> {
@@ -1894,6 +1930,32 @@ Deno.serve(async (req: Request) => {
         action === "device_retire_legacy" || action === "verify_branch_share"
     );
 
+    const desktopOnlyActions = new Set([
+      "management_refresh", "management_probe", "save_snapshot", "lan_pairing_credentials",
+      "restore_preview", "create_branch_share", "verify_branch_share", "redeem_unlock_code",
+      "approval_policy_save", "finance_ledger_post", "finance_ledger_reverse",
+      "transfer_create", "transfer_command", "staff_update", "device_create", "device_update",
+      "device_set_active", "device_reinvite", "device_remove"
+    ]);
+    const actorDeviceId = text(body.actorDeviceId).trim();
+    const desktopRequest = req.headers.get("X-BeBoss-Client") === "desktop" ||
+      desktopOnlyActions.has(action) || actorDeviceId.startsWith("DESKTOP:");
+    if (desktopRequest && action !== "register_desktop" && action !== "device_enroll") {
+      const hasAnyDeviceCredential = !!req.headers.get("X-BeBoss-Device-ID") || !!req.headers.get("X-BeBoss-Device-Token");
+      if (hasAnyDeviceCredential || owner.shop.legacy_sync_disabled === true || !req.headers.get("X-BeBoss-Client")) {
+        try {
+          await requireDesktopDeviceCredential(req, admin, config.publishableKey, owner);
+        } catch (credentialError) {
+          const message = credentialError instanceof Error
+            ? credentialError.message
+            : "The desktop device credential is invalid or revoked.";
+          return json(403, { ok: false, message });
+        }
+      }
+      // Compatibility window: pre-enrollment desktop releases continue to work
+      // while this shop has not completed its owner-approved device cutover.
+    }
+
     if (action === "lan_pairing_credentials") {
       const installationId = text(body.deviceId).trim();
       if (!isUuid(installationId)) return json(403, { ok: false, message: "This desktop installation has no valid device identity." });
@@ -2096,6 +2158,17 @@ Deno.serve(async (req: Request) => {
 
     if (action === "device_enroll") {
       const deviceId = text(body.deviceId).trim();
+      const isDesktopDevice = deviceId.startsWith("DESKTOP:");
+      if (isDesktopDevice) {
+        const passwordAuthTime = validatedJwtPasswordAuthTimeSeconds(req);
+        const nowSeconds = Math.floor(Date.now() / 1000);
+        if (!passwordAuthTime || nowSeconds - passwordAuthTime > 15 * 60 || passwordAuthTime > nowSeconds + 60) {
+          throw new Error("A recent owner password sign-in is required to enroll this desktop. Sign in again before securing this terminal.");
+        }
+      }
+      if (isDesktopDevice && !/^DESKTOP:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deviceId)) {
+        throw new Error("This desktop installation identifier is invalid.");
+      }
       const deviceName = text(body.deviceName).trim().slice(0, 120) || "Android terminal";
       if (deviceId.length < 4 || deviceId.length > 120 || /[\\r\\n]/.test(deviceId)) {
         throw new Error("This Android installation has an invalid device identifier.");
@@ -2111,6 +2184,9 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
       let deviceRecord = initialDeviceRecord;
       if (deviceLookupError) throw new Error("Could not validate this shop terminal.");
+      if (isDesktopDevice && !deviceRecord) {
+        throw new Error("Register this desktop and confirm its device fee before enrolling its secure credential.");
+      }
 
       if (!deviceRecord) {
         const { data: primary, error: primaryError } = await admin
@@ -2191,6 +2267,17 @@ Deno.serve(async (req: Request) => {
 
       if (!deviceRecord.is_active || !deviceRecord.id) {
         throw new Error("This terminal is inactive and cannot receive a sync credential.");
+      }
+      if (isDesktopDevice) {
+        const ownerUser = await admin.from("shop_users").select("user_id")
+          .eq("shop_sync_key", owner.shopId).eq("username", owner.username)
+          .eq("role", "OWNER").eq("is_active", true).maybeSingle();
+        if (ownerUser.error || !ownerUser.data || deviceRecord.is_owner_primary === true ||
+            text(deviceRecord.role).toUpperCase() !== "OWNER" ||
+            text(deviceRecord.assigned_user_id) !== text(ownerUser.data.user_id) ||
+            text(deviceRecord.device_id) !== deviceId) {
+          throw new Error("Only this shop owner's active registered desktop can receive a desktop device credential.");
+        }
       }
 
       const accessToken = createDeviceToken();
