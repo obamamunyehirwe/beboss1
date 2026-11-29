@@ -15,10 +15,9 @@
         "title": "BeBoss Desktop",
         "width": 1540,
         "height": 980,
-        "minWidth": 760,
-        "minHeight": 720,
-        "center": true,
-        "theme": "Dark"
+        "minWidth": 640,
+        "minHeight": 560,
+        "center": true
       }
     ],
     "security": {
