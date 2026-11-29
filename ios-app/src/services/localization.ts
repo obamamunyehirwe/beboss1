@@ -449,6 +449,7 @@ const extendedTranslations: Array<[string, string, string, string]> = [
   ["Username","Izina ryo kwinjira","Nom d’utilisateur","Jina la mtumiaji"],
   ["Verify payment and issue BB3","Emeza ubwishyu kandi utange BB3","Vérifier le paiement et émettre BB3","Thibitisha malipo na utoe BB3"],
   ["Waiting for network","Gutegereza urusobe","En attente du réseau","Inasubiri mtandao"],
+  ["Bluetooth Classic serial and MFi/ExternalAccessory printers need manufacturer-supported iOS integration. MFi support is model-specific: BeBoss must declare that printer's approved protocol identifier. Share the exact printer make and model before enabling it.","Printer za Bluetooth Classic serial na MFi/ExternalAccessory zisaba uburyo bwemewe n'uruganda kuri iOS. Inkunga ya MFi iterwa na model: BeBoss igomba gushyiramo kode ya porotokole yemejwe kuri iyo printer. Tanga izina ry'uruganda na model nyayo mbere yo kuyishyiramo.","Les imprimantes Bluetooth Classic série et MFi/ExternalAccessory nécessitent une intégration iOS approuvée par le fabricant. Le support MFi dépend du modèle : BeBoss doit déclarer l’identifiant de protocole approuvé de cette imprimante. Indiquez la marque et le modèle exacts avant de l’activer.","Printa za Bluetooth Classic serial na MFi/ExternalAccessory zinahitaji muunganisho wa iOS unaoungwa mkono na mtengenezaji. Usaidizi wa MFi hutegemea modeli: BeBoss lazima itangaze kitambulisho cha itifaki kilichoidhinishwa cha printa hiyo. Toa chapa na modeli kamili kabla ya kuiwezesha."],
   ["BeBoss","BeBoss","BeBoss","BeBoss"]
 ];
 
