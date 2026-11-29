@@ -71,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -167,8 +168,15 @@ class MainActivity : ComponentActivity() {
                         color = MaterialTheme.colorScheme.background
                     ) {
                         activeViewModel = viewModel
-                        BeBossApp(viewModel = viewModel)
+                        BeBossApp(viewModel = viewModel, initialShowSplash = false)
                     }
+                }
+            } else if (startupError == null) {
+                MyApplicationTheme(darkTheme = false) {
+                    AppSplashScreen(
+                        durationMs = 0L,
+                        onSplashFinished = {}
+                    )
                 }
             } else {
                 MyApplicationTheme(darkTheme = false) {
@@ -183,37 +191,31 @@ class MainActivity : ComponentActivity() {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            if (startupError == null) {
-                                Text("BeBoss", fontSize = 28.sp, fontWeight = FontWeight.Black)
-                                CircularProgressIndicator(modifier = Modifier.padding(20.dp))
-                                Text("Preparing your secure business workspace…")
-                            } else {
-                                Icon(
-                                    imageVector = androidx.compose.material.icons.Icons.Filled.Warning,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(42.dp)
-                                )
-                                Text(
-                                    "BeBoss could not open its local database",
-                                    fontSize = 19.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                    modifier = Modifier.padding(top = 16.dp)
-                                )
-                                Text(
-                                    startupError.orEmpty(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                    modifier = Modifier.padding(vertical = 12.dp)
-                                )
-                                Text(
-                                    "Your saved shop data has not been deleted. Check available storage and retry.",
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
-                                TextButton(onClick = { startupAttempt++ }) {
-                                    Text("Try again")
-                                }
+                            Icon(
+                                imageVector = Icons.Filled.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(42.dp)
+                            )
+                            Text(
+                                "BeBoss could not open its local database",
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(top = 16.dp)
+                            )
+                            Text(
+                                startupError.orEmpty(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+                            Text(
+                                "Your saved shop data has not been deleted. Check available storage and retry.",
+                                textAlign = TextAlign.Center
+                            )
+                            TextButton(onClick = { startupAttempt++ }) {
+                                Text("Try again")
                             }
                         }
                     }
@@ -259,16 +261,19 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun BeBossApp(viewModel: BeBossViewModel = viewModel()) {
+fun BeBossApp(
+    viewModel: BeBossViewModel = viewModel(),
+    initialShowSplash: Boolean = false
+) {
     val isDarkTheme by viewModel.isDarkTheme.collectAsState()
     val currentLanguage by viewModel.currentLanguage.collectAsState()
-    var showSplashScreen by remember { mutableStateOf(true) }
+    var showSplashScreen by remember { mutableStateOf(initialShowSplash) }
 
     if (showSplashScreen) {
         AppSplashScreen(
             isDarkTheme = isDarkTheme,
             language = currentLanguage,
-            durationMs = 520L,
+            durationMs = 300L,
             onSplashFinished = { showSplashScreen = false }
         )
     } else {

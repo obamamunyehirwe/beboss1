@@ -16,7 +16,7 @@ const AUTH_COPY: Record<AuthLang, {
   usernamePlaceholder: string; phonePlaceholder: string; codePlaceholder: string;
   sendBtn: string; verifyBtn: string; busy: string; changeOwner: string;
   resendBtn: string; resendWait: string; resendSuccess: string;
-  secureNote: string; sentNotice: string; language: string; backToHome: string;
+  secureNote: string; sentNotice: string; smsTip: string; language: string; backToHome: string;
 }> = {
   EN: {
     marketing: "RETAIL OPERATIONS PLATFORM", headline: "Run your business.",
@@ -33,9 +33,10 @@ const AUTH_COPY: Record<AuthLang, {
     sendBtn: "Send secure verification code", verifyBtn: "Verify owner and open desktop", busy: "Please wait…",
     changeOwner: "Change owner details",
     resendBtn: "Resend SMS code", resendWait: "Resend code in {s}s",
-    resendSuccess: "A new OTP verification code has been sent via SMS to your registered phone.",
+    resendSuccess: "A new OTP verification request has been dispatched via SMS to your registered phone.",
     secureNote: "Your session is encrypted by the operating-system keyring.",
-    sentNotice: "An SMS verification code has been sent to your registered shop-owner phone.",
+    sentNotice: "An SMS verification code request was dispatched to your registered shop-owner phone.",
+    smsTip: "Didn't receive the SMS? Check phone connectivity, verify Africa's Talking SMS credentials / Sandbox settings in Supabase, or click Resend SMS code.",
     language: "Language", backToHome: "Back to welcome"
   },
   RW: {
@@ -55,7 +56,8 @@ const AUTH_COPY: Record<AuthLang, {
     resendBtn: "Ohereza tena kode ku SMS", resendWait: "Ohereza tena mu amasegonda {s}",
     resendSuccess: "Kode nshya yo kwemeza yohererejwe kuri telefone yanditse.",
     secureNote: "Igihe cyawe kirinzwe n'ububiko bw'umutekano wa sisitemu.",
-    sentNotice: "Kode yo kwemeza yohererejwe kuri telefone yanditse y'umukuru w'iduka.",
+    sentNotice: "Gusaba kode yo kwemeza byohererejwe kuri telefone yanditse y'umukuru w'iduka.",
+    smsTip: "Ntiwakiriye SMS? Emeza ko telefone yakora neza, ugenzure amakuru ya Africa's Talking cyangwa ukande Ohereza tena.",
     language: "Ururimi", backToHome: "Subira ku rupapuro rw’ibanze"
   },
   FR: {
@@ -73,9 +75,10 @@ const AUTH_COPY: Record<AuthLang, {
     sendBtn: "Envoyer le code de vérification", verifyBtn: "Vérifier et ouvrir le bureau", busy: "Veuillez patienter…",
     changeOwner: "Modifier les coordonnées",
     resendBtn: "Renvoyer le code SMS", resendWait: "Renvoyer le code dans {s}s",
-    resendSuccess: "Un nouveau code de vérification SMS a été envoyé à votre téléphone enregistré.",
+    resendSuccess: "Un nouveau code de vérification SMS a été demandé pour votre téléphone enregistré.",
     secureNote: "Votre session est chiffrée par le coffre-fort du système.",
-    sentNotice: "Un code de vérification SMS a été envoyé à votre numéro de téléphone enregistré.",
+    sentNotice: "Une demande de code de vérification SMS a été envoyée vers votre numéro enregistré.",
+    smsTip: "SMS non reçu ? Vérifiez que le téléphone capte le réseau, contrôlez la configuration Africa's Talking / Sandbox dans Supabase, ou cliquez sur Renvoyer.",
     language: "Langue", backToHome: "Retour à l’accueil"
   },
   SW: {
@@ -93,9 +96,10 @@ const AUTH_COPY: Record<AuthLang, {
     sendBtn: "Tuma namba ya uthibitisho", verifyBtn: "Thibitisha na ufungue kompyuta", busy: "Tafadhali subiri…",
     changeOwner: "Badilisha maelezo ya mmiliki",
     resendBtn: "Tuma tena namba ya uthibitisho", resendWait: "Tuma tena baada ya sekunde {s}",
-    resendSuccess: "Namba mpya ya uthibitisho imetumwa kwa SMS kwa simu yako iliyosajiliwa.",
+    resendSuccess: "Ombi jipya la namba ya uthibitisho limetumwa kwa SMS kwa simu yako iliyosajiliwa.",
     secureNote: "Kikao chako kimehifadhiwa kwa usalama na hifadhi ya mfumo.",
-    sentNotice: "Namba ya uthibitisho ya SMS imetumwa kwa simu yako iliyosajiliwa ya mmiliki.",
+    sentNotice: "Ombi la namba ya uthibitisho ya SMS limetumwa kwa simu yako iliyosajiliwa.",
+    smsTip: "Hujapokea SMS? Hakikisha simu iko mtandaoni, thibitisha mipangilio ya Africa's Talking / Sandbox kwenye Supabase, au bonyeza Tuma tena.",
     language: "Lugha", backToHome: "Rudi kwenye ukurasa wa mwanzo"
   }
 };
@@ -247,6 +251,12 @@ export function AuthScreen({ onAuthenticated, onBack, theme }: { onAuthenticated
           </label>}
           {error && <div className="inline-alert error"><AlertTriangle size={16} />{error}</div>}
           {notice && <div className="inline-alert info"><ShieldCheck size={16} />{notice}</div>}
+          {sent && t.smsTip && (
+            <div style={{ fontSize: "0.8rem", color: "var(--muted-foreground, #666)", background: "rgba(0,0,0,0.03)", padding: "8px 12px", borderRadius: "6px", display: "flex", gap: "8px", alignItems: "flex-start", marginTop: "4px" }}>
+              <Smartphone size={16} style={{ flexShrink: 0, marginTop: "2px" }} />
+              <span>{t.smsTip}</span>
+            </div>
+          )}
           <button className="btn-primary full" disabled={busy}>
             {busy ? <LoaderCircle className="spin" size={18} /> : sent ? <ShieldCheck size={18} /> : <Smartphone size={18} />}
             {busy ? t.busy : sent ? t.verifyBtn : t.sendBtn}
