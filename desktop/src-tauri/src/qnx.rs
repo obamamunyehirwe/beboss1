@@ -1647,6 +1647,8 @@ pub fn qnx_build_qemu_image(
     let directory = qemu_directory(&app, &status, &architecture)?;
     let build_directory = edge_build_directory(&app)?;
     let (manifest_hash, manifest_json) = validate_qemu_stage(&directory, &build_directory, &architecture)?;
+    // A rebuilt guest image invalidates any acceptance report from the prior image.
+    archive_previous_qemu_evidence(&directory)?;
     let args = vec![
         "--type=qemu".into(),
         format!("--arch={architecture}"),
@@ -1907,6 +1909,37 @@ fn build_evidence_tar_gz(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, Strin
         .map_err(|error| format!("Could not finish the QNX evidence archive: {error}"))
 }
 
+fn validate_qnx_evidence_binding(
+    report: &serde_json::Value,
+    architecture: &str,
+    guest_log_sha256: &str,
+    build_report_sha256: &str,
+    staging_manifest_sha256: &str,
+) -> Result<(), String> {
+    if report.get("validated").and_then(serde_json::Value::as_bool) != Some(true)
+        || report.get("targetArchitecture").and_then(serde_json::Value::as_str) != Some(architecture)
+    {
+        return Err("The QNX acceptance report is not valid for the selected target architecture.".into());
+    }
+    let recorded_log = report.get("guestConsole")
+        .and_then(|value| value.get("sha256"))
+        .and_then(serde_json::Value::as_str);
+    if recorded_log != Some(guest_log_sha256) {
+        return Err("The QNX guest console changed after acceptance validation. Validate the current log again before exporting.".into());
+    }
+    if report.get("buildReportSha256").and_then(serde_json::Value::as_str)
+        != Some(build_report_sha256)
+    {
+        return Err("The QNX build attestation changed after guest validation. Reboot and validate the current image before exporting.".into());
+    }
+    if report.get("stagingManifestSha256").and_then(serde_json::Value::as_str)
+        != Some(staging_manifest_sha256)
+    {
+        return Err("The QNX staged binaries changed after guest validation. Rebuild, reboot and validate before exporting.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command(rename_all = "camelCase")]
 pub fn qnx_validate_qemu_evidence(
     app: tauri::AppHandle,
@@ -1919,6 +1952,10 @@ pub fn qnx_validate_qemu_evidence(
     let log = String::from_utf8_lossy(&log_bytes);
     let (benchmark, checks) = validate_qnx_guest_log(&log)?;
     let log_sha256 = sha256_hex(&log_bytes);
+    let build_directory = edge_build_directory(&app)?;
+    let (build_report_sha256, _) = validate_qnx_build_report(&build_directory, &architecture)?;
+    let (staging_manifest_sha256, _) =
+        validate_qemu_stage(&directory, &build_directory, &architecture)?;
     let verified_at_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|error| format!("System clock is before UNIX epoch: {error}"))?
@@ -1936,6 +1973,8 @@ pub fn qnx_validate_qemu_evidence(
             "sha256": log_sha256,
             "bytes": log_bytes.len()
         },
+        "buildReportSha256": build_report_sha256,
+        "stagingManifestSha256": staging_manifest_sha256,
         "checks": checks,
         "benchmark": benchmark,
         "interpretation": {
@@ -1990,28 +2029,21 @@ pub fn qnx_export_evidence_bundle(
         .map_err(|error| format!("Validate QNX acceptance before exporting evidence: {error}"))?;
     let acceptance: serde_json::Value = serde_json::from_slice(&acceptance_bytes)
         .map_err(|error| format!("The QNX acceptance report is invalid JSON: {error}"))?;
-    if acceptance.get("validated").and_then(serde_json::Value::as_bool) != Some(true)
-        || acceptance.get("targetArchitecture").and_then(serde_json::Value::as_str) != Some(architecture.as_str())
-    {
-        return Err("The QNX acceptance report is not valid for the selected target architecture.".into());
-    }
-
     let guest_log = fs::read(&guest_log_path)
         .map_err(|error| format!("The current QNX guest console log is unavailable: {error}"))?;
     let guest_log_sha256 = sha256_hex(&guest_log);
-    let accepted_log_sha256 = acceptance
-        .get("guestConsole")
-        .and_then(|value| value.get("sha256"))
-        .and_then(serde_json::Value::as_str)
-        .ok_or("The QNX acceptance report does not contain a guest-console SHA-256.")?;
-    if accepted_log_sha256 != guest_log_sha256 {
-        return Err("The QNX guest console changed after acceptance validation. Validate the current log again before exporting.".into());
-    }
 
     let build_directory = edge_build_directory(&app)?;
     let (build_report_sha256, _) = validate_qnx_build_report(&build_directory, &architecture)?;
-    let (stage_manifest_sha256, stage_manifest_text) =
+    let (stage_manifest_sha256, _stage_manifest_text) =
         validate_qemu_stage(&qemu_directory, &build_directory, &architecture)?;
+    validate_qnx_evidence_binding(
+        &acceptance,
+        &architecture,
+        &guest_log_sha256,
+        &build_report_sha256,
+        &stage_manifest_sha256,
+    )?;
 
     let stage_directory = qemu_directory.join("local").join("beboss-edge");
     let snippets_directory = qemu_directory.join("local").join("snippets");
@@ -2315,6 +2347,22 @@ mod tests {
     #[test]
     fn fnv1a32_matches_the_standard_hello_vector() {
         assert_eq!(fnv1a32_hex(b"hello"), "4f9f2cab");
+    }
+
+    #[test]
+    fn qnx_acceptance_report_is_bound_to_current_log_build_and_staging_manifest() {
+        let report = serde_json::json!({
+            "validated": true,
+            "targetArchitecture": "x86_64",
+            "guestConsole": { "sha256": "log-hash" },
+            "buildReportSha256": "build-hash",
+            "stagingManifestSha256": "stage-hash"
+        });
+        assert!(validate_qnx_evidence_binding(&report, "x86_64", "log-hash", "build-hash", "stage-hash").is_ok());
+        assert!(validate_qnx_evidence_binding(&report, "x86_64", "changed-log", "build-hash", "stage-hash").is_err());
+        assert!(validate_qnx_evidence_binding(&report, "x86_64", "log-hash", "changed-build", "stage-hash").is_err());
+        assert!(validate_qnx_evidence_binding(&report, "x86_64", "log-hash", "build-hash", "changed-stage").is_err());
+        assert!(validate_qnx_evidence_binding(&report, "aarch64le", "log-hash", "build-hash", "stage-hash").is_err());
     }
 
     #[test]
