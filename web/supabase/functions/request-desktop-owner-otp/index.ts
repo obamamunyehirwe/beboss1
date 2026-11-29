@@ -23,10 +23,6 @@ function ownerPhoneE164(value: string) {
   return "+250" + local;
 }
 
-function normalizeLast9(value: string) {
-  return String(value ?? "").replace(/\D/g, "").slice(-9);
-}
-
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json(405, { accepted: false, message: "Method not allowed." });
@@ -77,16 +73,13 @@ Deno.serve(async (req: Request) => {
       auth: { persistSession: false, autoRefreshToken: false }
     });
 
-    const shopKey = username + "_" + normalizeLast9(phone);
-    const { data: shop, error: shopError } = await admin
-      .from("shop_accounts")
-      .select("id,owner_username,owner_phone")
-      .eq("id", shopKey)
-      .maybeSingle();
+    const { data: registeredOwner, error: ownerLookupError } = await admin.rpc("is_registered_shop_owner", {
+      p_username: username,
+      p_phone: phone
+    });
+    if (ownerLookupError) throw new Error("Owner verification is temporarily unavailable.");
 
-    if (shopError || !shop ||
-        String(shop.owner_username ?? "").trim().toLowerCase() !== username ||
-        normalizeLast9(String(shop.owner_phone ?? "")) !== normalizeLast9(phone)) {
+    if (registeredOwner !== true) {
       return json(400, {
         accepted: false,
         registered: false,
