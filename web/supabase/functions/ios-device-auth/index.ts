@@ -1309,7 +1309,7 @@ async function sendIosPushBroadcast(
   const title = text(body.title).trim().slice(0, 100);
   const content = text(body.body).trim().slice(0, 240);
   if (!title || !content) throw new Error("A notification title and message are required.");
-  const eventId = text(body.eventId).trim().slice(0, 64) || crypto.randomUUID();
+  const eventId = text(body.eventId).trim().replace(/[^A-Za-z0-9._-]/g, "").slice(0, 48) || crypto.randomUUID();
   let query = admin.from("ios_push_tokens")
     .select("id,device_id,branch_id,apns_token,environment")
     .eq("shop_id", device.shopId).eq("is_active", true)
