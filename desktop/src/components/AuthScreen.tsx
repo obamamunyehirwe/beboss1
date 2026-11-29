@@ -33,9 +33,9 @@ const AUTH_COPY: Record<AuthLang, {
     sendBtn: "Send secure verification code", verifyBtn: "Verify owner and open desktop", busy: "Please wait…",
     changeOwner: "Change owner details",
     resendBtn: "Resend SMS code", resendWait: "Resend code in {s}s",
-    resendSuccess: "If the username and phone match an active shop and the SMS limit allows, a code can be sent. This screen does not confirm account records.",
+    resendSuccess: "If the username and phone match an registered shop and the SMS limit allows, a code can be sent. This screen does not confirm account records.",
     secureNote: "Your session is encrypted by the operating-system keyring.",
-    sentNotice: "If the username and phone match an active shop and the SMS limit allows, a code can be sent. This screen does not confirm account records.",
+    sentNotice: "If the username and phone match an registered shop and the SMS limit allows, a code can be sent. This screen does not confirm account records.",
     smsTip: "Didn't receive the SMS? Check mobile coverage, confirm the Supabase Auth Phone provider is enabled and configured, or resend the code.",
     language: "Language", backToHome: "Back to welcome"
   },
@@ -54,9 +54,9 @@ const AUTH_COPY: Record<AuthLang, {
     sendBtn: "Ohereza kode yo kwemeza", verifyBtn: "Emeza umukuru ufungure mudasobwa", busy: "Tegereza…",
     changeOwner: "Hindura amakuru y'umukuru",
     resendBtn: "Ohereza tena kode ku SMS", resendWait: "Ohereza tena mu amasegonda {s}",
-    resendSuccess: "Niba izina ry’ukoresha na nimero bihuye n’iduka rikora kandi umubare w’ubutumwa utarenze, kode ishobora koherezwa. Iyi paji ntigaragaza niba konti ihari.",
+    resendSuccess: "Niba izina ry’ukoresha na nimero bihuye n’iduka ryanditswe kandi umubare w’ubutumwa utarenze, kode ishobora koherezwa. Iyi paji ntigaragaza niba konti ihari.",
     secureNote: "Igihe cyawe kirinzwe n'ububiko bw'umutekano wa sisitemu.",
-    sentNotice: "Niba izina ry’ukoresha na nimero bihuye n’iduka rikora kandi umubare w’ubutumwa utarenze, kode ishobora koherezwa. Iyi paji ntigaragaza niba konti ihari.",
+    sentNotice: "Niba izina ry’ukoresha na nimero bihuye n’iduka ryanditswe kandi umubare w’ubutumwa utarenze, kode ishobora koherezwa. Iyi paji ntigaragaza niba konti ihari.",
     smsTip: "Ntiwakiriye SMS? Emeza ko telefone ifite umurongo, ugenzure ko Supabase Auth Phone provider yateguwe, cyangwa wongere wohereze kode.",
     language: "Ururimi", backToHome: "Subira ku rupapuro rw’ibanze"
   },
@@ -75,9 +75,9 @@ const AUTH_COPY: Record<AuthLang, {
     sendBtn: "Envoyer le code de vérification", verifyBtn: "Vérifier et ouvrir le bureau", busy: "Veuillez patienter…",
     changeOwner: "Modifier les coordonnées",
     resendBtn: "Renvoyer le code SMS", resendWait: "Renvoyer le code dans {s}s",
-    resendSuccess: "Si le nom d’utilisateur et le numéro correspondent à une boutique active et que la limite SMS le permet, un code peut être envoyé. Cet écran ne confirme pas l’existence d’un compte.",
+    resendSuccess: "Si le nom d’utilisateur et le numéro correspondent à une boutique enregistrée et que la limite SMS le permet, un code peut être envoyé. Cet écran ne confirme pas l’existence d’un compte.",
     secureNote: "Votre session est chiffrée par le coffre-fort du système.",
-    sentNotice: "Si le nom d’utilisateur et le numéro correspondent à une boutique active et que la limite SMS le permet, un code peut être envoyé. Cet écran ne confirme pas l’existence d’un compte.",
+    sentNotice: "Si le nom d’utilisateur et le numéro correspondent à une boutique enregistrée et que la limite SMS le permet, un code peut être envoyé. Cet écran ne confirme pas l’existence d’un compte.",
     smsTip: "SMS non reçu ? Vérifiez le réseau mobile et la configuration du fournisseur téléphonique Supabase Auth, puis réessayez.",
     language: "Langue", backToHome: "Retour à l’accueil"
   },
@@ -96,9 +96,9 @@ const AUTH_COPY: Record<AuthLang, {
     sendBtn: "Tuma namba ya uthibitisho", verifyBtn: "Thibitisha na ufungue kompyuta", busy: "Tafadhali subiri…",
     changeOwner: "Badilisha maelezo ya mmiliki",
     resendBtn: "Tuma tena namba ya uthibitisho", resendWait: "Tuma tena baada ya sekunde {s}",
-    resendSuccess: "Ikiwa jina la mtumiaji na namba vinalingana na duka linalotumika na kikomo cha SMS kinaruhusu, msimbo unaweza kutumwa. Skrini hii haithibitishi kuwepo kwa akaunti.",
+    resendSuccess: "Ikiwa jina la mtumiaji na namba vinalingana na duka lililosajiliwa na kikomo cha SMS kinaruhusu, msimbo unaweza kutumwa. Skrini hii haithibitishi kuwepo kwa akaunti.",
     secureNote: "Kikao chako kimehifadhiwa kwa usalama na hifadhi ya mfumo.",
-    sentNotice: "Ikiwa jina la mtumiaji na namba vinalingana na duka linalotumika na kikomo cha SMS kinaruhusu, msimbo unaweza kutumwa. Skrini hii haithibitishi kuwepo kwa akaunti.",
+    sentNotice: "Ikiwa jina la mtumiaji na namba vinalingana na duka lililosajiliwa na kikomo cha SMS kinaruhusu, msimbo unaweza kutumwa. Skrini hii haithibitishi kuwepo kwa akaunti.",
     smsTip: "Hujapokea SMS? Hakikisha simu ina mtandao na mtoa huduma wa SMS wa Supabase Auth amesanidiwa, kisha tuma tena.",
     language: "Lugha", backToHome: "Rudi kwenye ukurasa wa mwanzo"
   }
