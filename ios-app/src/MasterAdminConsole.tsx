@@ -8,7 +8,7 @@ import {
   rejectMasterAdminPayment, resetMasterShopTrial, revokeMasterAdminRole, revokeMasterUnlockCode,
   runMasterAdminCloudDiagnostics, saveMasterPaymentConfiguration, setMasterDeviceActive,
   setMasterShopStatus, signInMasterAdmin, signOutMasterAdmin, updateMasterShopLimits,
-  updateMasterShopUser, masterAdminCsv
+  updateMasterShopUser, masterAdminCsv, masterAdminExecutivePdf
 } from './services/master-admin';
 import { ADMIN_TEAM_ROLES, type AdminTeamRole } from './core/admin';
 import RNFS from 'react-native-fs';
@@ -200,6 +200,27 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
     }
   };
 
+  const exportExecutivePdf = async () => {
+    if (!data) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const path = RNFS.CachesDirectoryPath + '/beboss-executive-admin-' + Date.now() + '.pdf';
+      await RNFS.writeFile(path, masterAdminExecutivePdf(data), 'base64');
+      await Share.open({
+        url: 'file://' + path,
+        type: 'application/pdf',
+        title: 'BeBoss Executive Admin Report'
+      });
+      setNotice('Executive PDF report exported and shared.');
+    } catch (caught: any) {
+      if (!String(caught?.message || '').toLowerCase().includes('cancel')) {
+        setError(caught?.message || 'Executive PDF export failed.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const renderOverview = () => (
     <View>
       <View style={styles.kpis}>
@@ -210,7 +231,10 @@ export function MasterAdminConsole({ onClose }: { onClose: () => void }): React.
         <Text style={styles.body}>Authenticated as {session?.email}. Master Admin actions are checked against the live Supabase SUPER_ADMIN profile and admin role before each operation.</Text>
         <Text style={styles.muted}>Last refresh: {when(data?.refreshedAt)}</Text>
         <Action title="Refresh all records" onPress={refresh} disabled={busy} />
-        <Action title="Export admin ledger CSV" onPress={exportLedger} disabled={!data} secondary />
+        <View style={styles.inline}>
+          <Action title="Export admin ledger CSV" onPress={exportLedger} disabled={!data} secondary />
+          <Action title="Export executive PDF" onPress={exportExecutivePdf} disabled={!data} secondary />
+        </View>
       </View>
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Payment verification queue</Text>

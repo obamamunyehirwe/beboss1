@@ -37,3 +37,20 @@ describe('Master Admin delegated roles', () => {
     ]);
   });
 });
+
+describe('Master Admin executive PDF export', () => {
+  it('creates a valid PDF data stream with executive totals and section headings', () => {
+    const { masterAdminExecutivePdf } = require('../src/services/master-admin');
+    const pdf = Buffer.from(masterAdminExecutivePdf({
+      paymentRequests: [{ id: 'p1', status: 'PENDING_VERIFICATION', shop_name: 'Test Shop', owner_username: 'owner', amount_rwf: 5000, provider: 'MTN_MOMO', created_at: 1795880000000 }],
+      shops: [{ id: 's1', shop_name: 'Test Shop', owner_username: 'owner', subscription_status: 'ACTIVE', subscription_expires_at: Date.now() + 86400000, monthly_fee_rwf: 5000, branch_count: 1, worker_count: 1, device_count: 1 }],
+      devices: [], shopUsers: [], unlockCodes: [], branchSnapshots: [], auditLogs: [], telemetry: [], cloudActivity: [],
+      paymentConfig: null, refreshedAt: Date.now()
+    }), 'base64').toString('ascii');
+    expect(pdf.startsWith('%PDF-1.4')).toBe(true);
+    expect(pdf).toContain('BEBOSS RETAIL - EXECUTIVE ADMIN REPORT');
+    expect(pdf).toContain('PAYMENT VERIFICATION QUEUE');
+    expect(pdf).toContain('SHOP LICENSING DIRECTORY');
+    expect(pdf.endsWith('%%EOF')).toBe(true);
+  });
+});
