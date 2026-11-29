@@ -53,6 +53,19 @@ if (!cloud.includes("authClient.auth.signInWithPassword({") ||
   fail("Desktop authentication must use Supabase phone + password credentials.");
 }
 
+const signInStart = cloud.indexOf("export async function signInOwnerWithPassword(");
+const signInEnd = cloud.indexOf("export async function callDesktopApi", signInStart);
+const signInImplementation = signInStart >= 0 && signInEnd > signInStart
+  ? cloud.slice(signInStart, signInEnd)
+  : "";
+const localSignOut = signInImplementation.indexOf('authClient.auth.signOut({ scope: "local" })');
+const passwordAttempt = signInImplementation.indexOf("authClient.auth.signInWithPassword({");
+if (localSignOut < 0 || passwordAttempt < 0 || localSignOut > passwordAttempt ||
+    !signInImplementation.includes("let signedInPhone =") ||
+    !signInImplementation.includes("catch {")) {
+  fail("A new sign-in must clear the previous local session and sign out on malformed or mismatched Auth phone identity.");
+}
+
 if (!ownerNormalizer.includes("normalizeDesktopOwnerCredentials") ||
     !ownerNormalizer.includes("normalizeOwnerPhoneE164") ||
     !ownerNormalizer.includes("normalizeDesktopOwnerPassword")) {
