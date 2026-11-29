@@ -1034,7 +1034,7 @@ pub fn qnx_build_all_artifacts(
     Ok(QnxOperationResult {
         success: true,
         message: format!(
-            "qcc compiled all five QNX SDP 8.0 programs for {target_arch}; every output was matched to its source and SHA-256 sidecar. A signed-by-hash build report was saved. Re-stage the binaries before preparing QEMU."
+            "qcc compiled all five QNX SDP 8.0 programs for {target_arch}; every output was matched to its source and SHA-256 sidecar. A SHA-256-checked build report was saved. Re-stage the binaries before preparing QEMU."
         ),
         command: format!("qcc -V{variant} -Wall -Wextra -O2 <five QNX C sources>"),
         output_path: Some(report_path.display().to_string()),
