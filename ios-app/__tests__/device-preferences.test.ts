@@ -28,11 +28,12 @@ describe('iPhone device preferences', () => {
   it('loads a saved device-local preference record', async () => {
     (Keychain.getGenericPassword as jest.Mock).mockResolvedValue({
       username: 'BeBoss iPhone device preferences',
-      password: JSON.stringify({ idleLockMinutes: 15, receiptPaperWidthMm: 80, language: 'rw', theme: 'DARK', notificationsEnabled: true, backgroundSyncEnabled: false })
+      password: JSON.stringify({ ...DEFAULT_IOS_DEVICE_PREFERENCES, idleLockMinutes: 15, receiptPaperWidthMm: 80, language: 'rw', theme: 'DARK', notificationsEnabled: true, backgroundSyncEnabled: false, wifiPrinterHost: '192.168.1.45', wifiPrinterPort: 9100 })
     });
     await expect(loadIosDevicePreferences()).resolves.toEqual({
       idleLockMinutes: 15,
-      receiptPaperWidthMm: 80, language: 'rw', theme: 'DARK', notificationsEnabled: true, backgroundSyncEnabled: false
+      receiptPaperWidthMm: 80, language: 'rw', theme: 'DARK', notificationsEnabled: true, backgroundSyncEnabled: false,
+      wifiPrinterHost: '192.168.1.45', wifiPrinterPort: 9100
     });
   });
 

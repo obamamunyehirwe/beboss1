@@ -41,6 +41,7 @@ import type { DatabaseIntegrityResult } from './src/storage/database';
 import { DEFAULT_IOS_DEVICE_PREFERENCES, loadIosDevicePreferences, saveIosDevicePreferences } from './src/services/device-preferences';
 import type { IosDevicePreferences } from './src/services/device-preferences';
 import { wrapReceiptLines } from './src/services/receipt-format';
+import { sendEscPosToWifiPrinter } from './src/services/wifi-printer';
 import { customerStatementPdf } from './src/core/customer-statement';
 import {
   BeBossText as Text, BeBossTextInput as TextInput, BeBossView as View,
@@ -144,6 +145,8 @@ function AppRoot(): React.JSX.Element {
   const [lanHubStatus, setLanHubStatus] = useState<BeBossLanHubStatus | null>(null);
   const [lanIpInput, setLanIpInput] = useState('');
   const [notificationPermission, setNotificationPermission] = useState(false);
+  const [wifiPrinterHostInput, setWifiPrinterHostInput] = useState('');
+  const [wifiPrinterPortInput, setWifiPrinterPortInput] = useState('9100');
   const devicePreferencesRef = useRef(devicePreferences);
   const autoLockBackgroundAtRef = useRef(0);
   const printer = useBluetoothPrinters();
@@ -151,7 +154,11 @@ function AppRoot(): React.JSX.Element {
   useEffect(() => {
     let mounted = true;
     loadIosDevicePreferences().then(value => {
-      if (mounted) setDevicePreferences(value);
+      if (mounted) {
+        setDevicePreferences(value);
+        setWifiPrinterHostInput(value.wifiPrinterHost);
+        setWifiPrinterPortInput(String(value.wifiPrinterPort));
+      }
     });
     return () => { mounted = false; };
   }, []);
@@ -361,6 +368,10 @@ function AppRoot(): React.JSX.Element {
         throw new Error('The local account does not match this iPhone\'s server-assigned user, role and branch. Rebind the assigned staff account before signing in.');
       }
       setActor(user);
+      if (devicePreferencesRef.current.notificationsEnabled) {
+        void sendBeBossLocalNotification('security', 'BeBoss terminal signed in',
+          user.name + ' signed in on this iPhone as ' + user.role + '.');
+      }
       setLoginSecret('');
       await reload(user.id);
       setScreen('dashboard');
@@ -497,6 +508,20 @@ function AppRoot(): React.JSX.Element {
             .forEach(product => void sendBeBossLocalNotification('inventory', 'Low stock alert',
               product.name + ' · ' + product.quantityInStock + ' remaining'));
         }).catch(() => undefined);
+      }
+      const branch = snapshot?.branches.find(item => item.id === sale.branchId);
+      const saleDate = new Date(sale.saleDate);
+      const dayStart = new Date(saleDate.getFullYear(), saleDate.getMonth(), saleDate.getDate()).getTime();
+      const target = Number(branch?.dailySalesTargetRwf || 0);
+      if (devicePreferencesRef.current.notificationsEnabled && target > 0) {
+        const dayTotal = (snapshot?.sales || []).filter(item =>
+          item.branchId === sale.branchId && item.saleDate >= dayStart && item.saleDate <= sale.saleDate
+        ).reduce((sum, item) => sum + item.totalAmount, 0) + sale.totalAmount;
+        if (dayTotal >= target) {
+          void sendBeBossLocalNotification('targets', 'Daily sales target reached',
+            (branch?.name || 'Your branch') + ' · ' + money(dayTotal, currency) + ' / ' + money(target, currency),
+            'beboss-target-' + sale.branchId + '-' + saleDate.toISOString().slice(0, 10));
+        }
       }
       setReceiptNumber(sale.receiptNumber);
       setCart([]);
@@ -638,6 +663,10 @@ function AppRoot(): React.JSX.Element {
         paymentStatus: form.paymentStatus || 'PAID_CASH', invoiceNumber: form.invoiceNumber || '',
         notes: form.notes || '', branchId: form.branchId
       }, actor!);
+      if (devicePreferencesRef.current.notificationsEnabled) {
+        void sendBeBossLocalNotification('inventory', 'Stock purchase recorded',
+          (form.supplierName || 'Supplier') + ' · ' + form.quantity + ' units received.');
+      }
       setModal(null);
     }, 'Purchase and stock inflow recorded.');
   };
@@ -687,6 +716,10 @@ function AppRoot(): React.JSX.Element {
         productId: form.productId, fromBranchId: form.fromBranchId,
         toBranchId: form.toBranchId, quantity: Number(form.quantity), notes: form.notes || ''
       }, actor!);
+      if (devicePreferencesRef.current.notificationsEnabled) {
+        void sendBeBossLocalNotification('transfers', 'Branch stock transfer sent',
+          'Quantity ' + form.quantity + ' · awaiting receiving branch confirmation.');
+      }
       setModal(null);
     }, 'Stock transfer created. The receiving branch must confirm receipt.');
   };
@@ -698,12 +731,22 @@ function AppRoot(): React.JSX.Element {
         'Enter a reason. The quantity will be restored to the sending branch.',
         reason => {
           if (!reason?.trim()) { setError('A cancellation reason is required.'); return; }
-          run(async () => cancelStockTransfer(transferId, reason, actor!), 'Transfer cancelled and source stock restored.');
+          run(async () => {
+            await cancelStockTransfer(transferId, reason, actor!);
+            if (devicePreferencesRef.current.notificationsEnabled) {
+              void sendBeBossLocalNotification('transfers', 'Branch transfer cancelled', 'Source stock was restored. Reason: ' + reason);
+            }
+          }, 'Transfer cancelled and source stock restored.');
         },
         'plain-text'
       );
     }},
-    { text: 'Confirm receipt', onPress: () => run(async () => confirmStockTransfer(transferId, actor!), 'Transfer received into a branch-specific product record.') }
+    { text: 'Confirm receipt', onPress: () => run(async () => {
+      await confirmStockTransfer(transferId, actor!);
+      if (devicePreferencesRef.current.notificationsEnabled) {
+        void sendBeBossLocalNotification('transfers', 'Branch transfer received', 'Stock was added to this branch.');
+      }
+    }, 'Transfer received into a branch-specific product record.') }
   ]);
 
   const openStaff = (staff?: Staff) => {
@@ -771,6 +814,10 @@ function AppRoot(): React.JSX.Element {
         role: form.role as Role, branchId: form.branchId, pin: form.pin, password: form.password,
         isActive: form.isActive !== 'false', permissions
       }, actor!);
+      if (devicePreferencesRef.current.notificationsEnabled) {
+        void sendBeBossLocalNotification('security', editingStaff ? 'Staff access updated' : 'Staff account created',
+          form.username + ' · ' + form.role + ' · branch ' + form.branchId);
+      }
       setModal(null);
     }, 'Staff account and individual permissions saved.');
   };
@@ -1205,8 +1252,15 @@ function AppRoot(): React.JSX.Element {
       profile?.receiptFooter || 'Thank you!'
     ], receiptWidth).join('\\n');
     try {
-      await printer.printText(text);
-      setNotice('Receipt sent to the connected BLE printer.');
+      if (printer.connected) {
+        await printer.printText(text);
+        setNotice('Receipt sent to the connected Bluetooth LE printer.');
+      } else if (devicePreferences.wifiPrinterHost.trim()) {
+        await sendEscPosToWifiPrinter({ host: devicePreferences.wifiPrinterHost, port: devicePreferences.wifiPrinterPort }, text);
+        setNotice('Receipt sent to the configured Wi-Fi ESC/POS printer.');
+      } else {
+        throw new Error('Connect a compatible BLE printer or configure a Wi-Fi RAW TCP printer (commonly port 9100).');
+      }
     } catch (caught: any) { setError(caught?.message || 'Receipt printing failed.'); }
   };
 
@@ -1638,7 +1692,10 @@ function AppRoot(): React.JSX.Element {
           ])} /> : null}
           <ActionLink label="Print receipt" onPress={() => {
             setReceiptNumber(sale.receiptNumber);
-            Alert.alert('Receipt selected', sale.receiptNumber + '. Connect a compatible BLE printer in Settings to print.');
+            Alert.alert('Receipt selected', sale.receiptNumber + '. Choose an available configured printer.', [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Print receipt', onPress: () => { void printReceipt(); } }
+            ]);
           }} />
         </View>
       ))}
@@ -2195,6 +2252,23 @@ function AppRoot(): React.JSX.Element {
       <ButtonSecondary title="Open Master Admin Console" onPress={() => setScreen('admin')} />
       <SectionHeader title="Receipt printer (Bluetooth LE)" />
       <PrinterControls printer={printer} />
+      <SectionHeader title="Wi-Fi ESC/POS printer (RAW TCP)" />
+      <Text style={styles.muted}>Connect to a local network printer exposing a RAW ESC/POS TCP socket (commonly port 9100). This is a network printer path, not a generic Bluetooth Classic or MFi driver.</Text>
+      <Field label="Printer IP address or .local hostname" value={wifiPrinterHostInput} onChangeText={setWifiPrinterHostInput} autoCapitalize="none" />
+      <Field label="Printer TCP port" value={wifiPrinterPortInput} onChangeText={setWifiPrinterPortInput} keyboardType="number-pad" />
+      <ButtonSecondary title="Save Wi-Fi printer" onPress={() => {
+        void updateDevicePreferences({
+          wifiPrinterHost: wifiPrinterHostInput.trim(),
+          wifiPrinterPort: Number(wifiPrinterPortInput || '9100')
+        });
+      }} disabled={!wifiPrinterHostInput.trim() || busy} />
+      <ButtonSecondary title="Test Wi-Fi printer" onPress={() => {
+        void sendEscPosToWifiPrinter({
+          host: wifiPrinterHostInput.trim(), port: Number(wifiPrinterPortInput || '9100')
+        }, 'BeBoss Wi-Fi printer test\\nNetwork printing is working.\\n')
+          .then(() => setNotice('Test receipt sent to the Wi-Fi printer.'))
+          .catch((caught: any) => setError(caught?.message || 'Wi-Fi printer test failed.'));
+      }} disabled={!wifiPrinterHostInput.trim() || busy} />
       <SectionHeader title="Encrypted database health" />
       <Text style={styles.muted}>Run a non-destructive SQLCipher integrity check or safe SQLite maintenance. These actions do not erase shop records.</Text>
       {localDatabaseHealth ? <View style={styles.card}>

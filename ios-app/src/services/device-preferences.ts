@@ -12,11 +12,14 @@ export type IosDevicePreferences = {
   theme: BeBossTheme;
   notificationsEnabled: boolean;
   backgroundSyncEnabled: boolean;
+  wifiPrinterHost: string;
+  wifiPrinterPort: number;
 };
 
 export const DEFAULT_IOS_DEVICE_PREFERENCES: IosDevicePreferences = {
   idleLockMinutes: 5, receiptPaperWidthMm: 58, language: 'en',
-  theme: 'SYSTEM', notificationsEnabled: false, backgroundSyncEnabled: true
+  theme: 'SYSTEM', notificationsEnabled: false, backgroundSyncEnabled: true,
+  wifiPrinterHost: '', wifiPrinterPort: 9100
 };
 
 export function normalizeIosDevicePreferences(value: unknown): IosDevicePreferences {
@@ -30,7 +33,10 @@ export function normalizeIosDevicePreferences(value: unknown): IosDevicePreferen
     language: source.language === 'rw' || source.language === 'fr' || source.language === 'sw' ? source.language : 'en',
     theme: source.theme === 'LIGHT' || source.theme === 'DARK' || source.theme === 'SYSTEM' ? source.theme : 'SYSTEM',
     notificationsEnabled: source.notificationsEnabled === true,
-    backgroundSyncEnabled: source.backgroundSyncEnabled !== false
+    backgroundSyncEnabled: source.backgroundSyncEnabled !== false,
+    wifiPrinterHost: typeof source.wifiPrinterHost === 'string' ? source.wifiPrinterHost.trim().slice(0, 253) : '',
+    wifiPrinterPort: Number.isInteger(Number(source.wifiPrinterPort)) && Number(source.wifiPrinterPort) >= 1024 && Number(source.wifiPrinterPort) <= 65535
+      ? Number(source.wifiPrinterPort) : 9100
   };
 }
 
