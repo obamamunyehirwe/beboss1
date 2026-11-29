@@ -430,7 +430,7 @@ async function requireOwner(
   allowEnrollment: boolean
 ) {
   const header = req.headers.get("Authorization") ?? "";
-  if (!header.startsWith("Bearer ")) throw new Error("Sign in with the registered shop-owner phone and password first.");
+  if (!header.startsWith("Bearer ")) throw new Error("Sign in with the registered shop-owner username, phone and password first.");
   const token = header.slice(7);
   const userClient = createClient(Deno.env.get("SUPABASE_URL")!, publishableKey, {
     global: { headers: { Authorization: "Bearer " + token } },
@@ -2257,7 +2257,7 @@ Deno.serve(async (req: Request) => {
       if (existingDeviceError) throw new Error("Could not verify this desktop's shop device record.");
       if (existingDevice && (!existingDevice.is_active || existingDevice.is_owner_primary ||
           existingDevice.assigned_user_id !== ownerUser.user_id || existingDevice.role !== "OWNER")) {
-        return json(403, { ok: false, message: "This desktop has been paused or removed from the shop device fleet. Verify the owner phone again from this installation to request re-registration." });
+        return json(403, { ok: false, message: "This desktop has been paused or removed from the shop device fleet. An active owner or authorized shop administrator must review and reactivate or re-invite this device before it can sign in." });
       }
       const passwordAuthTime = validatedJwtPasswordAuthTimeSeconds(req);
       const nowSeconds = Math.floor(Date.now() / 1000);
