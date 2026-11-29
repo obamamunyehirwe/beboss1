@@ -36,21 +36,22 @@ async function audit(context: Ctx, email: string, action: string, target: string
     created_at: Date.now(),
   });
   if (error) {
-    // Do not make a completed payment or release mutation look rolled back.
-    // Record the failure for operators without logging audit details or secrets.
-    console.error("[BeBoss audit] Could not persist an admin action.", {
+    console.error("[BeBoss audit] The business mutation may already be committed, but its audit event was not saved.", {
       action,
       error: error.message,
     });
+    throw new Error(
+      `The ${action} action may already have been saved, but its audit record could not be persisted. Refresh the affected record before retrying to avoid duplicate or conflicting changes.`,
+    );
   }
 }
 
 /**
- * Critical audit write for sensitive administrative mutations. Throws when the
- * audit record cannot be persisted so the caller treats the mutation as
- * incomplete instead of proceeding without an audit trail. Used for shop
- * deletion, payment approval/rejection, code revocation, shop status changes
- * and owner membership revocation.
+ * Post-mutation audit write for sensitive administrative actions that have not
+ * yet been moved to transactional database RPCs. This request runs after the
+ * underlying data write, so a failure does NOT roll back that earlier write.
+ * Callers must tell operators to refresh state before retrying. Migrate each
+ * remaining caller to a single database transaction with its audit row.
  */
 async function auditCritical(context: Ctx, email: string, action: string, target: string, details: string) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -63,7 +64,9 @@ async function auditCritical(context: Ctx, email: string, action: string, target
     created_at: Date.now(),
   });
   if (error) {
-    throw new Error("Critical audit record could not be persisted: " + error.message);
+    throw new Error(
+      `The ${action} change may already have been committed, but its critical audit record could not be saved. Refresh the affected record before retrying. ${error.message}`,
+    );
   }
 }
 
@@ -1303,7 +1306,7 @@ export const updateContactMessage = createServerFn({ method: "POST" })
     const admin = await requirePermission(ctx, "inbox.manage");
     const { error } = await ctx.supabase.from("contact_messages").update({ status: data.status, admin_reply_note: data.note, updated_at: new Date().toISOString() }).eq("id", data.id);
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, "UPDATE_INBOX", data.id, data.status).catch(() => undefined);
+    await audit(ctx, admin.email, "UPDATE_INBOX", data.id, data.status);
     return { ok: true };
   });
 
