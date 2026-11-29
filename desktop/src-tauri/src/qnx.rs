@@ -2061,11 +2061,12 @@ mod tests {
         );
         assert!(validate_escpos_acknowledgement(&response, payload).is_ok());
         assert!(validate_escpos_acknowledgement(
-            &response.replace(&checksum, "00000000"),
+            &response.replace(checksum.as_str(), "00000000"),
             payload
         ).is_err());
+        let payload_length = payload.len().to_string();
         assert!(validate_escpos_acknowledgement(
-            &response.replace(&payload.len().to_string(), "999"),
+            &response.replace(payload_length.as_str(), "999"),
             payload
         ).is_err());
     }
