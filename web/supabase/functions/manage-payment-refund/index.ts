@@ -1,5 +1,6 @@
+import { getSupabaseServiceKey, supabaseServiceHeaders } from "../_shared/supabase-admin.ts";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const SERVICE_ROLE_KEY = getSupabaseServiceKey();
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
 
 function response(status: number, body: Record<string, unknown>) {
@@ -34,9 +35,7 @@ async function adminUser(request: Request): Promise<{ id: string; email: string 
 }
 
 async function db(path: string, init: RequestInit = {}) {
-  const headers = new Headers(init.headers);
-  headers.set("apikey", SERVICE_ROLE_KEY);
-  headers.set("Authorization", "Bearer " + SERVICE_ROLE_KEY);
+  const headers = supabaseServiceHeaders(SERVICE_ROLE_KEY, init.headers);
   headers.set("content-type", "application/json");
   const result = await fetch(SUPABASE_URL + "/rest/v1/" + path, { ...init, headers });
   const body = await result.text();
