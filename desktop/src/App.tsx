@@ -739,7 +739,7 @@ function NativeDesktopApp() {
       setRestoreBusy(false);
     }
   }
-  async function enterSignIn() {
+  function enterSignIn() {
     // Do not treat a persisted access token or cached owner identity as a
     // password. Every explicit desktop sign-in must pass the password form.
     setError("");
