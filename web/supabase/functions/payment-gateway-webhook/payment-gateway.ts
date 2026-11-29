@@ -1,5 +1,7 @@
+import { getSupabaseServiceKey, supabaseServiceHeaders } from "../_shared/supabase-admin.ts";
+
 export const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-export const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+export const SERVICE_ROLE_KEY = getSupabaseServiceKey();
 
 export function jsonResponse(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
@@ -16,9 +18,7 @@ export function requireServerConfig() {
 
 export async function restRequest(path: string, init: RequestInit = {}) {
   requireServerConfig();
-  const headers = new Headers(init.headers);
-  headers.set("apikey", SERVICE_ROLE_KEY);
-  headers.set("Authorization", `Bearer ${SERVICE_ROLE_KEY}`);
+  const headers = supabaseServiceHeaders(SERVICE_ROLE_KEY, init.headers);
   headers.set("Content-Type", "application/json");
   return fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers });
 }
