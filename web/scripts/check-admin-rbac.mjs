@@ -296,10 +296,21 @@ if (platformDeclarations.length !== 1 || platformDeclarations[0]?.[1] !== "getPl
 // requests share the same public response, preventing enumeration and OTP lockout abuse.
 const ownerOtpFile = "supabase/functions/request-desktop-owner-otp/index.ts";
 const ownerOtpSource = readFileSync(ownerOtpFile, "utf8");
+const ownerOtpIpThrottleIndex = ownerOtpSource.indexOf('admin.rpc("consume_rate_limit"');
 const ownerOtpThrottleIndex = ownerOtpSource.indexOf('admin.rpc("take_shop_owner_otp_slot"');
 const ownerOtpMembershipIndex = ownerOtpSource.indexOf('admin.rpc("is_registered_shop_owner"');
+if (ownerOtpIpThrottleIndex < 0 || ownerOtpIpThrottleIndex > ownerOtpMembershipIndex ||
+    !/owner-otp-ip:/.test(ownerOtpSource) ||
+    !/p_max_hits:\\s*30/.test(ownerOtpSource) ||
+    !/p_window_seconds:\\s*600/.test(ownerOtpSource)) {
+  fail(ownerOtpFile + " :: unauthenticated OTP lookups must be protected by a domain-separated, hashed IP sliding-window limit");
+}
 if (ownerOtpThrottleIndex < 0 || ownerOtpMembershipIndex < 0 || ownerOtpMembershipIndex > ownerOtpThrottleIndex) {
   fail(ownerOtpFile + " :: verify the registered username/phone pair before consuming its SMS quota");
+}
+if (!/let identityInputValidated = false/.test(ownerOtpSource) ||
+    !/if \\(identityInputValidated\\) \\{[\\s\\S]*?return accepted\\(\\);/.test(ownerOtpSource)) {
+  fail(ownerOtpFile + " :: failures after syntactic identity validation must use the same non-enumerating response");
 }
 const ownerOtpInvalidBranchIndex = ownerOtpSource.indexOf("if (registeredOwner !== true)");
 const ownerOtpInvalidReturnIndex = ownerOtpSource.indexOf("return json(200, { accepted: true });", ownerOtpInvalidBranchIndex);
