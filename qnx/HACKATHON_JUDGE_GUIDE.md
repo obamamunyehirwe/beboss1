@@ -37,7 +37,7 @@ The guest implementation uses:
 9. The POS resource-manager test client performs POSIX `open`, `write`, `lseek` and `read` against `/dev/beboss/pos0`.
 10. From the desktop QNX workbench, enable the saved guest receipt route and send the built-in TEST ONLY diagnostic receipt through the host TCP client. The QNX bridge must log `TCP_RECEIPT_ACCEPTED` after its Neutrino agent acknowledgement.
 11. BeBoss Desktop validates the complete QEMU guest log and writes `beboss-qnx-acceptance-report.json`, including the guest-log SHA-256 and measured benchmark values.
-12. Select **Export judge evidence bundle**. BeBoss revalidates the current guest-log hash, source-to-binary build attestation and staging manifest, then creates a TAR.GZ containing the guest log, reports, five compiled programs, hashes, sources and reproduction documents, with a per-file SHA-256 index.
+12. Select **Export judge evidence bundle**. BeBoss revalidates the guest-log, source-to-binary build-report and staging-manifest SHA-256 values recorded during acceptance, then creates a TAR.GZ containing the guest log, reports, five compiled programs, hashes, sources and reproduction documents, with a per-file SHA-256 index.
 
 ## Reproduce the guest acceptance sequence
 
