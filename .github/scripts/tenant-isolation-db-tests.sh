@@ -119,6 +119,8 @@ echo "Running transactional shop, payment, device, snapshot and owner audit regr
 psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/sensitive_admin_audit_atomicity.sql
 echo "Running owner OTP destination-throttle regression tests."
 psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/owner_otp_phone_throttle.sql
+echo "Running normalized owner Auth phone lookup regression tests."
+psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/owner_auth_phone_lookup.sql
 echo "Running payment gateway state-transition regression tests."
 psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/payment_gateway_state_transitions.sql
 echo "Running MTN MoMo server-only provider ledger regression tests."
