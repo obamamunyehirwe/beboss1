@@ -18,7 +18,7 @@ function signedRequest({ body = JSON.stringify(EVENT), timestamp = Math.floor(NO
   const signature = createHmac("sha256", secret)
     .update(`${id}.${timestamp}.${body}`)
     .digest("base64");
-  return new Request("https://sms.example.workers.dev/", {
+  return new Request("https://sms.example.workers.dev/v1/send-sms", {
     method,
     headers: {
       "Content-Type": "application/json",
@@ -42,7 +42,7 @@ function configuredEnv(overrides = {}) {
 }
 
 test("rejects a request without a Supabase webhook signature", async () => {
-  const request = new Request("https://sms.example.workers.dev/", {
+  const request = new Request("https://sms.example.workers.dev/v1/send-sms", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(EVENT),
@@ -119,12 +119,23 @@ test("does not claim success when Africa's Talking rejects the destination", asy
 });
 
 test("rejects unsigned HTTP methods", async () => {
-  const response = await handleRequest(new Request("https://sms.example.workers.dev/", {
+  const response = await handleRequest(new Request("https://sms.example.workers.dev/v1/send-sms", {
     method: "GET",
   }), configuredEnv(), async () => {
     throw new Error("Provider must not be called.");
   }, NOW);
   assert.equal(response.status, 405);
+});
+
+test("exposes a minimal health response without provider credentials", async () => {
+  const response = await handleRequest(new Request("https://sms.example.workers.dev/health"), configuredEnv(), async () => {
+    throw new Error("Provider must not be called.");
+  }, NOW);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    status: "ok",
+    service: "beboss-sms-gateway",
+  });
 });
 
 test("fails closed when the hook signing secret is missing", async () => {
