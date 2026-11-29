@@ -41,6 +41,32 @@ begin
   if not v_duplicate_rejected then
     raise exception 'The lookup must fail closed when multiple normalized phone records exist.';
   end if;
+
+  if has_function_privilege('anon', 'public.is_registered_shop_owner(text,text)', 'EXECUTE')
+     or has_function_privilege('authenticated', 'public.is_registered_shop_owner(text,text)', 'EXECUTE') then
+    raise exception 'Client roles must not execute registered shop-owner validation.';
+  end if;
+  if not has_function_privilege('service_role', 'public.is_registered_shop_owner(text,text)', 'EXECUTE') then
+    raise exception 'The service role must execute registered shop-owner validation.';
+  end if;
+
+  insert into public.shop_accounts (id, shop_name, owner_username, owner_phone)
+  values (
+    'ownerlookup_788000601',
+    'OTP lookup regression shop',
+    'ownerlookup',
+    '+250 788-000-601'
+  );
+
+  if not public.is_registered_shop_owner('ownerlookup', '+250788000601') then
+    raise exception 'Registered owner credentials must match despite phone formatting differences.';
+  end if;
+  if public.is_registered_shop_owner('notowner', '+250788000601') then
+    raise exception 'The owner lookup must reject a mismatched username.';
+  end if;
+  if public.is_registered_shop_owner('ownerlookup', '250788000601') then
+    raise exception 'The owner lookup must reject non-E.164 phone values.';
+  end if;
 end
 $test$;
 
