@@ -1,5 +1,6 @@
 import notifee, { AndroidImportance, AuthorizationStatus, type Notification } from '@notifee/react-native';
 import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
+import * as Keychain from 'react-native-keychain';
 import {
   broadcastIosPushNotification, getIosDeviceCredential, registerIosPushToken,
   removeIosPushToken, type IosApnsEnvironment, type IosPushRegistrationResult
@@ -38,6 +39,14 @@ let registrationErrorListener: { remove: () => void } | null = null;
 let tokenUploadInFlight: Promise<IosPushRegistrationResult> | null = null;
 let tokenUploadValue = '';
 let lastPushRegistrationResult: IosPushRegistrationResult | null = null;
+const PUSH_OPT_OUT_SERVICE = 'rw.beboss.ios.remote-push-opt-out';
+
+async function isRemotePushOptedOut(): Promise<boolean> {
+  try {
+    const saved = await Keychain.getGenericPassword({ service: PUSH_OPT_OUT_SERVICE });
+    return saved !== false && saved.password === 'disabled';
+  } catch { return false; }
+}
 
 function waitForApnsToken(timeoutMs = 20000): { promise: Promise<string | null>; cancel: () => void } {
   let subscription: { remove: () => void } | null = null;
@@ -81,7 +90,10 @@ async function uploadApnsToken(token: string): Promise<IosPushRegistrationResult
 function ensureApnsTokenListener(): void {
   if (!pushEmitter || registrationListener) return;
   registrationListener = pushEmitter.addListener('register', (token: string) => {
-    if (typeof token === 'string' && token) void uploadApnsToken(token).catch(() => undefined);
+    if (typeof token !== 'string' || !token) return;
+    void isRemotePushOptedOut().then(disabled => {
+      if (!disabled) return uploadApnsToken(token);
+    }).catch(() => undefined);
   });
   registrationErrorListener = pushEmitter.addListener('registrationError', () => {
     // APNs registration failures are retried on the next launch or foreground registration.
@@ -94,8 +106,10 @@ export async function getBeBossNotificationPermission():Promise<boolean>{
  permissionChecked=true; return permissionGranted;
 }
 
-export async function registerBeBossRemotePush(): Promise<IosPushRegistrationResult | null> {
+export async function registerBeBossRemotePush(explicitlyEnable = false): Promise<IosPushRegistrationResult | null> {
   if (Platform.OS !== 'ios' || !nativePush || !pushEmitter) return null;
+  if (explicitlyEnable) await Keychain.resetGenericPassword({ service: PUSH_OPT_OUT_SERVICE });
+  else if (await isRemotePushOptedOut()) return null;
   const enrolled = await getIosDeviceCredential();
   if (!enrolled) return null;
   const granted = permissionChecked ? permissionGranted : await getBeBossNotificationPermission();
@@ -126,6 +140,10 @@ export async function removeBeBossRemotePushRegistration(): Promise<void> {
     try { await removeIosPushToken(); } catch { /* A revoked device cannot remove a server token. */ }
     await nativePush.unregisterForRemoteNotifications();
   }
+  await Keychain.setGenericPassword('BeBoss remote push preference', 'disabled', {
+    service: PUSH_OPT_OUT_SERVICE,
+    accessible: Keychain.ACCESSIBLE.WHEN_UNLOCKED_THIS_DEVICE_ONLY
+  });
   tokenUploadValue = '';
   lastPushRegistrationResult = null;
 }
