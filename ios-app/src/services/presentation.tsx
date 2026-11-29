@@ -31,7 +31,11 @@ function darkColour(value: unknown): unknown {
   const map: Record<string,string> = {
     '#f6f7f9':'#111923','#ffffff':'#182330','#fff':'#182330','white':'#182330',
     '#fcfcfd':'#1b2836','#17191d':'#f3f6fa','#626b78':'#b3bfcc','#9199a4':'#8d9aab',
-    '#e7eaf0':'#334252','#dfe4eb':'#354658','#fff1f1':'#3c2429','#effaf3':'#1c352b'
+    '#e7eaf0':'#334252','#dfe4eb':'#354658','#e6e9ee':'#334252',
+    '#fff0e8':'#3a2c20','#18243a':'#0a121e','#25334c':'#24364a',
+    '#fff1f1':'#3c2429','#effaf3':'#1c352b','#fef3e8':'#3a2c20',
+    '#fff7ed':'#3a2c20','#f5f5f5':'#202b38','#f0f0f0':'#263341',
+    '#f8fafc':'#17212e','#f1f5f9':'#202b38'
   };
   return map[value.toLowerCase()] || value;
 }
