@@ -1,6 +1,6 @@
 import type React from "react";
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowLeft, LoaderCircle, ShieldCheck, Smartphone, Sparkles, Zap } from "lucide-react";
+import { AlertTriangle, ArrowLeft, LoaderCircle, RotateCw, ShieldCheck, Smartphone, Sparkles, Zap } from "lucide-react";
 import { type OwnerCredentials, requestOwnerOtp, toOwnerPhoneE164, verifyOwnerOtp } from "../lib/cloud";
 import type { DesktopPreferences } from "../lib/types";
 import { errorText } from "../lib/format";
@@ -15,6 +15,7 @@ const AUTH_COPY: Record<AuthLang, {
   usernameLabel: string; phoneLabel: string; codeLabel: string;
   usernamePlaceholder: string; phonePlaceholder: string; codePlaceholder: string;
   sendBtn: string; verifyBtn: string; busy: string; changeOwner: string;
+  resendBtn: string; resendWait: string; resendSuccess: string;
   secureNote: string; sentNotice: string; language: string; backToHome: string;
 }> = {
   EN: {
@@ -30,8 +31,11 @@ const AUTH_COPY: Record<AuthLang, {
     usernameLabel: "Shop owner username", phoneLabel: "Registered mobile number", codeLabel: "SMS verification code",
     usernamePlaceholder: "your-shop-username", phonePlaceholder: "+250 7XX XXX XXX", codePlaceholder: "Enter the code received by SMS",
     sendBtn: "Send secure verification code", verifyBtn: "Verify owner and open desktop", busy: "Please wait…",
-    changeOwner: "Change owner details", secureNote: "Your session is encrypted by the operating-system keyring.",
-    sentNotice: "If the details match a registered shop owner, an SMS verification code has been sent to the registered phone.",
+    changeOwner: "Change owner details",
+    resendBtn: "Resend SMS code", resendWait: "Resend code in {s}s",
+    resendSuccess: "A new OTP verification code has been sent via SMS to your registered phone.",
+    secureNote: "Your session is encrypted by the operating-system keyring.",
+    sentNotice: "An SMS verification code has been sent to your registered shop-owner phone.",
     language: "Language", backToHome: "Back to welcome"
   },
   RW: {
@@ -47,8 +51,11 @@ const AUTH_COPY: Record<AuthLang, {
     usernameLabel: "Izina ry'umukuru w'iduka", phoneLabel: "Numero ya telefone yanditse", codeLabel: "Kode yo kwemeza kuri SMS",
     usernamePlaceholder: "izina-ry-iduka-ryawe", phonePlaceholder: "+250 7XX XXX XXX", codePlaceholder: "Andika kode yakiriwe kuri SMS",
     sendBtn: "Ohereza kode yo kwemeza", verifyBtn: "Emeza umukuru ufungure mudasobwa", busy: "Tegereza…",
-    changeOwner: "Hindura amakuru y'umukuru", secureNote: "Igihe cyawe kirinzwe n'ububiko bw'umutekano wa sisitemu.",
-    sentNotice: "Niba amakuru ahuza n'umukuru w'iduka wanditse, kode yo kwemeza yohererejwe kuri telefone yanditse.",
+    changeOwner: "Hindura amakuru y'umukuru",
+    resendBtn: "Ohereza tena kode ku SMS", resendWait: "Ohereza tena mu amasegonda {s}",
+    resendSuccess: "Kode nshya yo kwemeza yohererejwe kuri telefone yanditse.",
+    secureNote: "Igihe cyawe kirinzwe n'ububiko bw'umutekano wa sisitemu.",
+    sentNotice: "Kode yo kwemeza yohererejwe kuri telefone yanditse y'umukuru w'iduka.",
     language: "Ururimi", backToHome: "Subira ku rupapuro rw’ibanze"
   },
   FR: {
@@ -64,8 +71,11 @@ const AUTH_COPY: Record<AuthLang, {
     usernameLabel: "Nom d'utilisateur du propriétaire", phoneLabel: "Numéro de mobile enregistré", codeLabel: "Code de vérification SMS",
     usernamePlaceholder: "nom-de-votre-boutique", phonePlaceholder: "+250 7XX XXX XXX", codePlaceholder: "Saisissez le code reçu par SMS",
     sendBtn: "Envoyer le code de vérification", verifyBtn: "Vérifier et ouvrir le bureau", busy: "Veuillez patienter…",
-    changeOwner: "Modifier les coordonnées", secureNote: "Votre session est chiffrée par le coffre-fort du système.",
-    sentNotice: "Si les informations correspondent à un propriétaire enregistré, un code de vérification a été envoyé par SMS au numéro enregistré.",
+    changeOwner: "Modifier les coordonnées",
+    resendBtn: "Renvoyer le code SMS", resendWait: "Renvoyer le code dans {s}s",
+    resendSuccess: "Un nouveau code de vérification SMS a été envoyé à votre téléphone enregistré.",
+    secureNote: "Votre session est chiffrée par le coffre-fort du système.",
+    sentNotice: "Un code de vérification SMS a été envoyé à votre numéro de téléphone enregistré.",
     language: "Langue", backToHome: "Retour à l’accueil"
   },
   SW: {
@@ -81,8 +91,11 @@ const AUTH_COPY: Record<AuthLang, {
     usernameLabel: "Jina la mtumiaji wa mmiliki", phoneLabel: "Namba ya simu iliyosajiliwa", codeLabel: "Namba ya uthibitisho ya SMS",
     usernamePlaceholder: "jina-la-duka-lako", phonePlaceholder: "+250 7XX XXX XXX", codePlaceholder: "Weka namba uliyopokea kwa SMS",
     sendBtn: "Tuma namba ya uthibitisho", verifyBtn: "Thibitisha na ufungue kompyuta", busy: "Tafadhali subiri…",
-    changeOwner: "Badilisha maelezo ya mmiliki", secureNote: "Kikao chako kimehifadhiwa kwa usalama na hifadhi ya mfumo.",
-    sentNotice: "Ikiwa maelezo yanalingana na mmiliki aliyesajiliwa, namba ya uthibitisho imetumwa kwa namba iliyosajiliwa.",
+    changeOwner: "Badilisha maelezo ya mmiliki",
+    resendBtn: "Tuma tena namba ya uthibitisho", resendWait: "Tuma tena baada ya sekunde {s}",
+    resendSuccess: "Namba mpya ya uthibitisho imetumwa kwa SMS kwa simu yako iliyosajiliwa.",
+    secureNote: "Kikao chako kimehifadhiwa kwa usalama na hifadhi ya mfumo.",
+    sentNotice: "Namba ya uthibitisho ya SMS imetumwa kwa simu yako iliyosajiliwa ya mmiliki.",
     language: "Lugha", backToHome: "Rudi kwenye ukurasa wa mwanzo"
   }
 };
@@ -94,6 +107,7 @@ export function AuthScreen({ onAuthenticated, onBack, theme }: { onAuthenticated
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const t = AUTH_COPY[lang];
@@ -115,6 +129,14 @@ export function AuthScreen({ onAuthenticated, onBack, theme }: { onAuthenticated
     return () => { alive = false; };
   }, []);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
+
   function chooseLang(next: AuthLang) {
     setLang(next);
     void window.beBossDesktop.secureStore.set("ui-language", next).catch(() => undefined);
@@ -128,10 +150,24 @@ export function AuthScreen({ onAuthenticated, onBack, theme }: { onAuthenticated
       await requestOwnerOtp({ username: username.trim().toLowerCase(), phone: normalized });
       setPhone(normalized);
       setSent(true);
+      setResendCooldown(60);
       setNotice(t.sentNotice);
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
   }
+
+  async function handleResendCode() {
+    if (resendCooldown > 0 || busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const normalized = toOwnerPhoneE164(phone);
+      await requestOwnerOtp({ username: username.trim().toLowerCase(), phone: normalized });
+      setResendCooldown(60);
+      setNotice(t.resendSuccess);
+    } catch (e) { setError(errorText(e)); }
+    finally { setBusy(false); }
+  }
+
   async function verifyCode(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true); setError("");
@@ -215,7 +251,27 @@ export function AuthScreen({ onAuthenticated, onBack, theme }: { onAuthenticated
             {busy ? <LoaderCircle className="spin" size={18} /> : sent ? <ShieldCheck size={18} /> : <Smartphone size={18} />}
             {busy ? t.busy : sent ? t.verifyBtn : t.sendBtn}
           </button>
-          {sent && <button type="button" className="btn-quiet full" onClick={() => { setSent(false); setCode(""); setNotice(""); }}>{t.changeOwner}</button>}
+          {sent && (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginTop: "10px" }}>
+              <button
+                type="button"
+                className="btn-secondary full"
+                onClick={handleResendCode}
+                disabled={busy || resendCooldown > 0}
+                style={{ opacity: resendCooldown > 0 ? 0.7 : 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
+              >
+                <RotateCw size={15} className={busy ? "spin" : ""} />
+                {resendCooldown > 0 ? t.resendWait.replace("{s}", String(resendCooldown)) : t.resendBtn}
+              </button>
+              <button
+                type="button"
+                className="btn-quiet full"
+                onClick={() => { setSent(false); setCode(""); setError(""); setNotice(""); setResendCooldown(0); }}
+              >
+                {t.changeOwner}
+              </button>
+            </div>
+          )}
         </form>
         <div className="auth-secure"><ShieldCheck size={15} /> {t.secureNote}</div>
       </div>

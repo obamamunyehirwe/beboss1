@@ -34,7 +34,11 @@ Deno.serve(async (req: Request) => {
     const username = String(body?.username ?? "").trim().toLowerCase();
     const phone = ownerPhoneE164(String(body?.phone ?? ""));
     if (!/^[a-z0-9._-]{2,80}$/.test(username)) {
-      return json(200, { accepted: true });
+      return json(400, {
+        accepted: false,
+        registered: false,
+        message: "Please enter a valid shop owner username (2-80 characters, alphanumeric)."
+      });
     }
 
     const url = Deno.env.get("SUPABASE_URL") ?? "";
@@ -58,11 +62,14 @@ Deno.serve(async (req: Request) => {
       .eq("id", shopKey)
       .maybeSingle();
 
-    // The response never confirms whether a username or shop exists.
     if (shopError || !shop ||
         String(shop.owner_username ?? "").trim().toLowerCase() !== username ||
         normalizeLast9(String(shop.owner_phone ?? "")) !== normalizeLast9(phone)) {
-      return json(200, { accepted: true });
+      return json(400, {
+        accepted: false,
+        registered: false,
+        message: "This shop username and owner phone number are not registered in BeBoss. Please check your credentials or register your shop first."
+      });
     }
 
     // Limit this phone destination across all usernames. The stored bucket is
@@ -75,7 +82,13 @@ Deno.serve(async (req: Request) => {
       p_max_attempts: 3
     });
     if (throttleError) throw new Error("Owner verification is temporarily unavailable.");
-    if (!attemptId) return json(200, { accepted: true });
+    if (!attemptId) {
+      return json(429, {
+        accepted: false,
+        registered: true,
+        message: "Too many OTP requests sent to this number. Please wait 10 minutes before requesting a new SMS code."
+      });
+    }
 
     const { data: existingUserId, error: lookupError } = await admin.rpc("find_auth_user_by_phone", {
       p_phone: phone
