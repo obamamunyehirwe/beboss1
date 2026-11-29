@@ -323,6 +323,31 @@ select public._assert_android_device_tenant_test('', '__beboss_device_test_shop_
 
 reset role;
 
+-- Reassigning a terminal invalidates the previous owner's credential.
+update beboss_private.android_device_credentials
+set revoked_at = 0,
+    access_expires_at = public.now_ms() + 3600000
+where shop_id = '__beboss_device_test_shop_a__'
+  and device_id = 'DEV-TEST-ANDROID-001';
+
+update public.shop_devices
+set assigned_user_id = 'device-test-reassigned-owner'
+where id = '__beboss_device_test_record_a__'
+  and shop_sync_key = '__beboss_device_test_shop_a__';
+
+do $function$
+begin
+  if not exists (
+    select 1 from beboss_private.android_device_credentials
+    where shop_id = '__beboss_device_test_shop_a__'
+      and device_id = 'DEV-TEST-ANDROID-001'
+      and revoked_at > 0
+  ) then
+    raise exception 'Reassigning a device did not revoke its previous credential.';
+  end if;
+end;
+$function$;
+
 -- Pausing a terminal must explicitly revoke its protected token pair, not
 -- merely rely on the active-device join in the tenant resolver.
 update beboss_private.android_device_credentials
