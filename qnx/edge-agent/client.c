@@ -164,10 +164,13 @@ static int benchmark_msgsend(int connection)
 
         (void)printf(
             "QNX_BENCHMARK protocol=neutrino_msgsnd iterations=%u payload_bytes=%u "
+            "request_bytes=%u reply_bytes=%u "
             "avg_us=%.3f p50_us=%.3f p95_us=%.3f p99_us=%.3f max_us=%.3f "
             "ops_per_sec=%.2f\n",
             BEBOSS_BENCHMARK_ITERATIONS,
             (unsigned)(sizeof(payload) - 1u),
+            (unsigned)(offsetof(beboss_edge_request_t, payload) + sizeof(payload) - 1u),
+            (unsigned)(offsetof(beboss_edge_reply_t, payload) + sizeof(payload) - 1u),
             average_us, p50_us, p95_us, p99_us, max_us, operations_per_second);
         (void)fflush(stdout);
     }
