@@ -33,6 +33,7 @@ class SyncCoordinatorTest {
     private lateinit var database: AppDatabase
     private lateinit var cloudSyncManager: CloudSyncManager
     private lateinit var repository: BeBossRepository
+    private lateinit var owner: User
 
     @Before
     fun setup() {
@@ -51,7 +52,7 @@ class SyncCoordinatorTest {
                 name = "Test Owner"
             )
             database.shopProfileDao().insertOrUpdateProfile(profile)
-            val owner = User.defaultForRole("Test Owner", "test_owner", UserRole.OWNER)
+            owner = User.defaultForRole("Test Owner", "test_owner", UserRole.OWNER)
             database.userDao().insertUser(owner)
         }
     }
