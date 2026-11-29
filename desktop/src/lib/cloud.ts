@@ -238,9 +238,10 @@ async function rotateDesktopDeviceCredential(
   if (existing) return existing;
   const flight = (async () => {
     if (credential.refreshExpiresAt <= Date.now()) {
+      await window.beBossDesktop.secureStore.remove(key).catch(() => false);
       throw new OwnerAuthorizationError("This desktop's device refresh credential has expired. Sign in again to securely re-enroll this terminal.");
     }
-    const response = await fetch(url.replace(/\\/+$/, "") + "/functions/v1/android-device-auth", {
+    const response = await fetch(url.replace(/\/+$/, "") + "/functions/v1/android-device-auth", {
       method: "POST",
       headers: { apikey: publishableKey, "Content-Type": "application/json", Accept: "application/json" },
       cache: "no-store",
@@ -363,6 +364,10 @@ export async function callDesktopApi<T = Record<string, unknown>>(
         );
       }
       if (context.status === 401 || context.status === 403 || isOwnerAuthorizationMessage(responseMessage)) {
+        if (credentialHeaders["X-BeBoss-Device-Token"] &&
+            /device credential|no longer an active owner device/i.test(responseMessage)) {
+          await window.beBossDesktop.secureStore.remove(desktopDeviceCredentialKey(credentials)).catch(() => false);
+        }
         throw new OwnerAuthorizationError(responseMessage || "The owner session is no longer authorized.");
       }
       if (responseMessage) throw new Error(responseMessage);
