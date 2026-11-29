@@ -16,7 +16,7 @@ Supabase currently documents leaked-password protection as a Pro-plan-and-above 
 
 ## Enable through the Management API
 
-A scoped Supabase Personal Access Token is required; it must have `auth_config_write` and `project_admin_write` scopes. This token is not a Supabase service-role key. Do not commit it, add it to `.env` files, or paste it into source control.
+A scoped Supabase Personal Access Token is required; it must have `auth_config_write` and `project_admin_write` permissions for PATCH, plus `auth_config_read` for the script's verification GET. This token is not a Supabase service-role key. Do not commit it, add it to `.env` files, or paste it into source control.
 
 The repository includes `web/scripts/enable-supabase-leaked-password-protection.ps1`. In PowerShell, set the scoped token in the process environment and run:
 
@@ -30,4 +30,4 @@ The script PATCHes `password_hibp_enabled=true`, performs a GET verification, an
 
 ## Current status
 
-This repository/connector session can inspect the production database and apply PostgreSQL migrations, but it does not expose a Supabase Auth configuration write action or a scoped Management API token. Therefore the setting has **not** been changed from this session. Do not mark the release gate complete until the dashboard/API step and owner sign-in regression test have succeeded.
+The connected Supabase organization `bebossapp` is confirmed to be on the **Free** plan. Supabase only includes leaked-password protection on Pro and above, so the current plan itself blocks enabling this feature. The setting has **not** been changed from this session. The organization owner must explicitly approve an upgrade to Pro (or higher), then an authorized operator must enable and verify the setting with a token that has `auth_config_write`, `auth_config_read`, and `project_admin_write`. Do not initiate an upgrade or recurring charge without the owner's approval, and do not mark this release gate complete until the plan, Auth toggle, and owner sign-in regression test have all been verified.
