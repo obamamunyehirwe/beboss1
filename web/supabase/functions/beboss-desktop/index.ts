@@ -430,7 +430,7 @@ async function requireOwner(
   allowEnrollment: boolean
 ) {
   const header = req.headers.get("Authorization") ?? "";
-  if (!header.startsWith("Bearer ")) throw new Error("Sign in with the registered shop-owner phone first.");
+  if (!header.startsWith("Bearer ")) throw new Error("Sign in with the registered shop-owner phone and password first.");
   const token = header.slice(7);
   const userClient = createClient(Deno.env.get("SUPABASE_URL")!, publishableKey, {
     global: { headers: { Authorization: "Bearer " + token } },
@@ -442,7 +442,7 @@ async function requireOwner(
   const phone = ownerPhoneE164(text(input.phone));
   if (authError || !user?.id || !user.phone_confirmed_at ||
       normalizePhone(text(user.phone)) !== normalizePhone(phone)) {
-    throw new Error("The SMS-verified account does not match the registered shop-owner phone.");
+    throw new Error("The authenticated account does not match the registered shop-owner phone.");
   }
 
   const shopId = ownerKey(username, phone);
