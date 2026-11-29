@@ -13,9 +13,8 @@ This document separates repository/backend checks from acceptance work that can 
 - Batch approval requires a complete webhook settlement tuple from Flutterwave, Stripe or MTN MoMo: provider, transaction ID, reference, timestamp, RWF currency and exact amount match. Manual claims are left pending for individual merchant-portal verification.
 - The iPhone supports Android-compatible v3 `.beboss` import/export, server-signed shop-scoped BBSHARE2 packages, owner/manager scope checks, and stock-transfer send/receive/cancel flows. Cancellation requires a reason and restores source stock.
 - Production Supabase was `ACTIVE_HEALTHY`; iOS enrollment and snapshot-sync migrations are present in its migration ledger.
-- Production Edge Functions are active and match the repository sources byte-for-byte: `issue-bb3-unlock` v11 (JWT required), `admin-team` v4 (self-authorized JWT role checks), and `ios-device-auth` v3 (device-credential authorization). The existing gateway webhook v6 and checkout v8 also match `main`.
-- GitHub Actions run `46230786577` confirmed the shared Kotlin module's iOS arm64 test compilation and Release framework link succeeded. The Android cross-check then reached both secure and transition KSP tasks successfully and exposed a missing explicit return in the extracted cloud-sync stage; that return is fixed on `main` in commit `21f6d0c0a0d2d33349d3f36c6791639f2d8c5391`. Run `46231028944` is rechecking both targets.
-- React Native iPhone run `46230835898` passed app TypeScript checking, portable POS tests, CocoaPods installation and asset preparation, and is currently compiling/linking the actual `iphoneos arm64` app. The unsigned-device-artifact step follows the compile/link stage.
+- Production Edge Functions were verified active: `issue-bb3-unlock` v11 (JWT required), `admin-team` v4 (handler-side JWT/admin role checks), and `ios-device-auth` v4 (device-credential authorization and the new `lan_secret` action). The deployed `ios-device-auth` v4 `index.ts` was checked byte-for-byte against `main`. The existing gateway webhook v6 and checkout v8 were also previously source-matched.
+- Shared Kotlin iOS arm64 framework compilation and Android cross-check passed in the recent shared Kotlin workflow. Use the latest GitHub Actions run on `main` for the live React Native iPhone TypeScript, POS tests, CocoaPods and `iphoneos arm64` compile/link result; earlier runs may be cancelled by newer commits.
 
 ## Required before customer production rollout
 
@@ -60,3 +59,12 @@ iOS can suspend background work. Verify upload/retry after relaunch and document
 ## Release decision
 
 The source implementation, live iOS migrations/function and unsigned physical-device build have been verified. **Production distribution is not signed off yet** until Apple signing secrets are configured, a signed IPA is exported, and the physical-device/printer/payment acceptance matrix is completed with evidence.
+
+
+## Additional parity implemented on 29 November 2026
+
+- **Appearance and languages:** English, Kinyarwanda, French and Swahili dictionaries for major POS/shop/settings workflows, English fallback for untranslated and dynamic text, plus System/Light/Dark appearance applied to shop and Master Admin screens. Complete linguistic QA remains required.
+- **iOS background sync:** `react-native-background-fetch` requests a 15-minute minimum interval and uses server-authorized device identity, expected-generation upload, conflict merge/retry, verified download and exact outbox acknowledgement. iOS may defer or skip tasks; it is not a deterministic Android WorkManager schedule and it does not continue after a user force-quits BeBoss. A locked device may defer because the SQLCipher key is Keychain-protected for when-unlocked access.
+- **LAN/Wi-Fi peer sync:** Bonjour DNS-SD `_beboss._tcp` interoperation with Android NSD, TCP 8989 hub host/client, manual IPv4 fallback and the Android-compatible AES-256-GCM/GZIP/HMAC/timestamp/nonce protocol. Server v4 `lan_secret` validates the enrolled device, owner/manager role, branch and shop remote kill switch; the 256-bit secret remains in device-only Keychain. Manager records are branch-scoped. LAN merges never acknowledge the cloud outbox. iOS uses Bonjour/manual IP and does not implement Android's UDP broadcast fallback on port 8990. The iPhone hub stops on app suspension; keep BeBoss open while hosting.
+- **Network printing:** RAW TCP Wi-Fi ESC/POS, commonly port 9100, with configurable host/port and Bonjour `_pdl-datastream._tcp`/`_ipp._tcp` discovery, in addition to compatible BLE ESC/POS GATT printing. Printer model/firmware acceptance is still required.
+- **Local alerts:** sales, low stock, customer payments/debts, sync, daily target, staff/security, purchases and branch transfer events. Android's existing implementation is also local-notification based; this is not remote APNs push.
