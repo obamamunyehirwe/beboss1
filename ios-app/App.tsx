@@ -56,7 +56,8 @@ import {
 import {
   getBeBossNotificationPermission, requestBeBossNotificationPermission,
   registerBeBossRemotePush, subscribeBeBossRemoteNotifications,
-  getPendingBeBossRemoteNotification, sendBeBossLocalNotification, sendBeBossNotificationTest,
+  getPendingBeBossRemoteNotification, finishBeBossRemoteBackgroundSync,
+  sendBeBossLocalNotification, sendBeBossNotificationTest,
   removeBeBossRemotePushRegistration, type BeBossRemoteNotification
 } from './src/services/notifications';
 import { configureIosBackgroundFetch, runEnrolledBackgroundCloudSync, setIosBackgroundSyncEnabled } from './src/services/background-sync';
@@ -223,7 +224,7 @@ function AppRoot(): React.JSX.Element {
       const target = notification.category ? destination[notification.category] : undefined;
       if (target) setScreen(target);
     };
-    const unsubscribe = subscribeBeBossRemoteNotifications(notification => {
+    const processRemoteNotification = (notification: BeBossRemoteNotification) => {
       if (notification.app !== 'BeBoss' || notification.silent !== true || notification.category !== 'sync') return;
       void runEnrolledBackgroundCloudSync().then(result => {
         if (result.state === 'SYNCED') {
@@ -231,11 +232,17 @@ function AppRoot(): React.JSX.Element {
             ...previous, pending: result.remaining ?? previous.pending, failed: 0,
             lastSyncAt: result.updatedAt ?? Date.now()
           }));
+          finishBeBossRemoteBackgroundSync(true);
+        } else {
+          finishBeBossRemoteBackgroundSync(false);
         }
-      }).catch(() => undefined);
-    }, openNotification);
+      }).catch(() => finishBeBossRemoteBackgroundSync(false));
+    };
+    const unsubscribe = subscribeBeBossRemoteNotifications(processRemoteNotification, openNotification);
     void getPendingBeBossRemoteNotification().then(notification => {
-      if (notification) openNotification(notification);
+      if (!notification) return;
+      if (notification.silent === true) processRemoteNotification(notification);
+      else openNotification(notification);
     }).catch(() => undefined);
     return unsubscribe;
   }, []);
