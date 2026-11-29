@@ -306,7 +306,7 @@ pub fn route_escpos_receipt_if_enabled(
     stream.write_all(payload).map_err(|error| format!("Could not send the ESC/POS receipt to QNX: {error}"))?;
     stream.flush().map_err(|error| error.to_string())?;
 
-    let mut reader = BufReader::new(stream);
+    let reader = BufReader::new(stream);
     let mut acknowledgement = String::new();
     reader.take(8192).read_line(&mut acknowledgement)
         .map_err(|error| format!("Could not read the QNX Neutrino receipt acknowledgement: {error}"))?;
