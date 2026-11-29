@@ -182,11 +182,15 @@ export async function signInOwnerWithPassword(credentials: OwnerCredentials, pas
  * The raw password is sent only to Supabase Auth over HTTPS and is never stored
  * in desktop secure storage or the BeBoss business database.
  */
-export async function setOwnerPassword(password: string) {
+export async function setOwnerPassword(password: string, expectedPhone: string) {
   const secret = normalizeDesktopOwnerPassword(password);
+  const expected = normalizeOwnerPhoneE164(expectedPhone);
   const { data: current, error: sessionError } = await authClient.auth.getSession();
-  if (sessionError || !current.session?.user?.phone) {
-    throw new Error("Verify the registered shop-owner phone before setting a desktop password.");
+  const currentPhone = current.session?.user?.phone
+    ? normalizeOwnerPhoneE164(current.session.user.phone)
+    : "";
+  if (sessionError || !current.session?.user || currentPhone !== expected) {
+    throw new Error("The verified owner session does not match the registered shop phone. Verify the phone again before setting a password.");
   }
   const { data, error } = await authClient.auth.updateUser({ password: secret });
   if (error || !data.user) {
