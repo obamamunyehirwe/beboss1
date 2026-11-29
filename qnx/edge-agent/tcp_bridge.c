@@ -77,6 +77,7 @@ static void handle_client(int socket_fd, int edge_connection, uint32_t *sequence
     beboss_edge_reply_t reply;
     char response[BEBOSS_EDGE_PAYLOAD_BYTES + 2u];
     size_t response_length;
+    int accepted = 0;
 
     if (receive_exact(socket_fd, &network_length, sizeof(network_length)) != 1) {
         return;
@@ -124,11 +125,16 @@ static void handle_client(int socket_fd, int edge_connection, uint32_t *sequence
             (void)snprintf(response, sizeof(response),
                            "{\"accepted\":true,\"sequence\":%u,\"agentReply\":%.*s}\n",
                            request.sequence, (int)reply.payload_length, agent_reply);
+            accepted = 1;
         }
     }
 
     response_length = strlen(response);
-    (void)send_exact(socket_fd, response, response_length);
+    if (send_exact(socket_fd, response, response_length) == 0 && accepted) {
+        (void)printf("TCP_RECEIPT_ACCEPTED sequence=%u bytes=%u\n",
+                     request.sequence, payload_length);
+        (void)fflush(stdout);
+    }
 }
 
 int main(void)
