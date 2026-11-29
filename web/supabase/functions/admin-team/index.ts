@@ -59,23 +59,7 @@ async function authorizeMasterAdmin(request: Request) {
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  return { admin, userId: userData.user.id, email: userData.user.email };
-}
-
-async function writeAudit(admin: any, email: string, action: string, target: string, details: string) {
-  const { error } = await admin.from("admin_audit_logs").insert({
-    id: crypto.randomUUID(),
-    admin_email: email,
-    action,
-    target_id: target,
-    details: details.slice(0, 1000),
-    created_at: Date.now(),
-  });
-  if (error) {
-    console.error("[admin-team] Audit insert failed:", error.message);
-    return "The access change was saved, but its audit event could not be recorded. Check the audit log before repeating the action.";
-  }
-  return undefined;
+  return { admin, caller, userId: userData.user.id, email: userData.user.email };
 }
 
 async function findAuthUsers(admin: any, requiredIds?: Set<string>) {
@@ -138,7 +122,13 @@ async function listTeam(admin: any, me: string) {
   return { members, me };
 }
 
-async function grantRole(admin: any, callerId: string, callerEmail: string, emailInput: unknown, roleInput: unknown) {
+async function grantRole(
+  caller: any,
+  admin: any,
+  callerId: string,
+  emailInput: unknown,
+  roleInput: unknown,
+) {
   const email = typeof emailInput === "string" ? emailInput.trim().toLowerCase() : "";
   const role = typeof roleInput === "string" ? roleInput : "";
   if (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -146,6 +136,9 @@ async function grantRole(admin: any, callerId: string, callerEmail: string, emai
   }
   if (!ALLOWED_ROLES.has(role)) throw new HttpError(400, "The selected administrator role is not supported.");
 
+  // Invitations live in Supabase Auth, outside PostgreSQL transactions. No
+  // platform permission is granted until the following authenticated RPC
+  // atomically changes all role/profile/grant rows and persists its audit event.
   const users = await findAuthUsers(admin);
   const existing = [...users.entries()].find(([, user]) => user.email.toLowerCase() === email);
   let userId = existing?.[0] ?? "";
@@ -159,8 +152,6 @@ async function grantRole(admin: any, callerId: string, callerEmail: string, emai
       if (parsed.protocol !== "https:") throw new HttpError(503, "BEBOSS_ADMIN_URL must use HTTPS.");
       invitation = await admin.auth.admin.inviteUserByEmail(email, { redirectTo: parsed.toString() });
     } else {
-      // If no override is configured, Supabase uses the project's Site URL and
-      // Auth redirect allow-list; Vercel does not need a separate invite variable.
       invitation = await admin.auth.admin.inviteUserByEmail(email);
     }
     if (invitation.error) throw new HttpError(502, "Could not invite this team member: " + invitation.error.message);
@@ -169,79 +160,44 @@ async function grantRole(admin: any, callerId: string, callerEmail: string, emai
     invited = true;
   }
 
-  if (role === "SUPER_ADMIN") {
-    const { error: roleError } = await admin.from("user_roles").upsert(
-      { user_id: userId, role: "admin" }, { onConflict: "user_id,role" },
-    );
-    if (roleError) throw new HttpError(503, "Could not grant Master Admin access: " + roleError.message);
-    const { error: supportError } = await admin.from("user_roles").delete().eq("user_id", userId).eq("role", "support");
-    if (supportError) throw new HttpError(503, "Master Admin role was granted, but the support role could not be removed: " + supportError.message);
-    const { error: grantError } = await admin.from("admin_role_grants").delete().eq("user_id", userId);
-    if (grantError) throw new HttpError(503, "Master Admin role was granted, but the delegated role could not be removed: " + grantError.message);
-    const { error: profileError } = await admin.from("admin_profiles").upsert(
-      { user_id: userId, email, full_name: email, role: "SUPER_ADMIN", is_active: true },
-      { onConflict: "user_id" },
-    );
-    if (profileError) throw new HttpError(503, "Could not save the Master Admin profile: " + profileError.message);
-    const auditWarning = await writeAudit(admin, callerEmail, invited ? "INVITE_SUPER_ADMIN" : "GRANT_SUPER_ADMIN", email, "Full Master Admin access granted by " + callerId + ".");
-    return { ok: true, invited, email, role, permissions: ["*"], ...(auditWarning ? { auditWarning } : {}) };
+  const { data: permissions, error } = await caller.rpc("admin_grant_team_role_atomic", {
+    p_user_id: userId,
+    p_email: email,
+    p_role_key: role,
+    p_invited: invited,
+  });
+  if (error) {
+    console.error("[admin-team] Atomic role grant failed:", error.message);
+    const status = error.code === "42501" ? 403 : error.code === "22023" || error.code === "23514" ? 409 : 503;
+    const prefix = invited
+      ? "The invitation was created, but the administrator permission transaction did not commit. No new platform role was granted. Retry the assignment or review the invitation."
+      : "The administrator role transaction did not commit.";
+    throw new HttpError(status, prefix + " " + error.message);
   }
 
-  const permissions = ROLE_PERMISSIONS[role];
-  const [countResult, currentMasterResult] = await Promise.all([
-    admin.from("user_roles").select("user_id", { count: "exact", head: true }).eq("role", "admin"),
-    admin.from("user_roles").select("user_id").eq("user_id", userId).eq("role", "admin").maybeSingle(),
-  ]);
-  if (countResult.error || currentMasterResult.error) throw new HttpError(503, "Could not verify Master Admin safeguards before changing this role.");
-  if (currentMasterResult.data && (countResult.count ?? 0) <= 1) {
-    throw new HttpError(409, "You cannot downgrade the last Master Admin. Promote another Master Admin first.");
-  }
-
-  const { error: staffError } = await admin.from("user_roles").upsert(
-    { user_id: userId, role: "support" }, { onConflict: "user_id,role" },
-  );
-  if (staffError) throw new HttpError(503, "Could not authorize this team member: " + staffError.message);
-  const { error: demoteError } = await admin.from("user_roles").delete().eq("user_id", userId).eq("role", "admin");
-  if (demoteError) throw new HttpError(503, "Delegated role was prepared, but the Master Admin downgrade failed: " + demoteError.message);
-  const { error: profileError } = await admin.from("admin_profiles").upsert(
-    { user_id: userId, email, full_name: email, role, is_active: true }, { onConflict: "user_id" },
-  );
-  if (profileError) throw new HttpError(503, "Could not save the administrator profile: " + profileError.message);
-  const { error: grantError } = await admin.from("admin_role_grants").upsert(
-    { user_id: userId, role_key: role, permissions, is_active: true, granted_by: callerId, granted_at: Date.now(), expires_at: null },
-    { onConflict: "user_id" },
-  );
-  if (grantError) throw new HttpError(503, "Could not save delegated permissions: " + grantError.message);
-  const auditWarning = await writeAudit(admin, callerEmail, invited ? "INVITE_TEAM_MEMBER" : "ASSIGN_ADMIN_ROLE", email, role + ": " + permissions.join(", "));
-  return { ok: true, invited, email, role, permissions, ...(auditWarning ? { auditWarning } : {}) };
+  return {
+    ok: true,
+    invited,
+    email,
+    role,
+    permissions: Array.isArray(permissions) ? permissions : role === "SUPER_ADMIN" ? ["*"] : ROLE_PERMISSIONS[role],
+  };
 }
 
-async function revokeRole(admin: any, callerId: string, callerEmail: string, targetIdInput: unknown) {
+async function revokeRole(caller: any, callerId: string, targetIdInput: unknown) {
   const userId = typeof targetIdInput === "string" ? targetIdInput.trim() : "";
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
     throw new HttpError(400, "A valid administrator user ID is required.");
   }
   if (userId === callerId) throw new HttpError(409, "You cannot revoke your own Master Admin access from this session.");
 
-  const [countResult, rolesResult] = await Promise.all([
-    admin.from("user_roles").select("user_id", { count: "exact", head: true }).eq("role", "admin"),
-    admin.from("user_roles").select("role").eq("user_id", userId),
-  ]);
-  if (countResult.error || rolesResult.error) throw new HttpError(503, "Could not verify the last-Master-Admin safeguard.");
-  const roles = rolesResult.data ?? [];
-  if (roles.some((row: any) => row.role === "admin") && (countResult.count ?? 0) <= 1) {
-    throw new HttpError(409, "You cannot remove the last Master Admin.");
+  const { error } = await caller.rpc("admin_revoke_team_role_atomic", { p_user_id: userId });
+  if (error) {
+    console.error("[admin-team] Atomic role revocation failed:", error.message);
+    const status = error.code === "42501" ? 403 : error.code === "P0002" ? 404 : error.code === "22023" ? 409 : 503;
+    throw new HttpError(status, "The administrator revocation transaction did not commit. " + error.message);
   }
-  if (roles.length === 0) throw new HttpError(404, "No BeBoss administrator role exists for this account.");
-
-  const { error: rolesError } = await admin.from("user_roles").delete().eq("user_id", userId);
-  if (rolesError) throw new HttpError(503, "Could not revoke administrator roles: " + rolesError.message);
-  const { error: grantsError } = await admin.from("admin_role_grants").delete().eq("user_id", userId);
-  if (grantsError) throw new HttpError(503, "Administrator roles were removed, but delegated permissions could not be removed: " + grantsError.message);
-  const { error: profileError } = await admin.from("admin_profiles").update({ is_active: false }).eq("user_id", userId);
-  if (profileError) throw new HttpError(503, "Administrator roles were removed, but the profile could not be deactivated: " + profileError.message);
-  const auditWarning = await writeAudit(admin, callerEmail, "REVOKE_TEAM_ACCESS", userId, "Removed all BeBoss admin-team roles and permissions by " + callerId + ".");
-  return { ok: true, ...(auditWarning ? { auditWarning } : {}) };
+  return { ok: true };
 }
 
 Deno.serve(async (request: Request) => {
@@ -258,8 +214,8 @@ Deno.serve(async (request: Request) => {
     const caller = await authorizeMasterAdmin(request);
     const action = String(body.action ?? "");
     if (action === "list") return json(200, await listTeam(caller.admin, caller.userId));
-    if (action === "grant") return json(200, await grantRole(caller.admin, caller.userId, caller.email, body.email, body.role));
-    if (action === "revoke") return json(200, await revokeRole(caller.admin, caller.userId, caller.email, body.userId));
+    if (action === "grant") return json(200, await grantRole(caller.caller, caller.admin, caller.userId, body.email, body.role));
+    if (action === "revoke") return json(200, await revokeRole(caller.caller, caller.userId, body.userId));
     throw new HttpError(400, "Unsupported administrator-team operation.");
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 500;

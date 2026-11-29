@@ -113,6 +113,7 @@ psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/admin_release_definer_permissio
 echo "Running server-only app secret and bootstrap grant regression tests."
 psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/server_secret_table_grants.sql
 echo "Running atomic Android and desktop release audit regression tests."
+psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/admin_team_atomicity.sql
 psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/admin_release_audit_atomicity.sql
 echo "Running owner OTP destination-throttle regression tests."
 psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/owner_otp_phone_throttle.sql
