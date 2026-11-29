@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, AppState, KeyboardAvoidingView, Linking, Modal, Platform,
+  ActivityIndicator, AppState, KeyboardAvoidingView, Linking, Modal, Platform,
   StatusBar, StyleSheet, useColorScheme
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -46,7 +46,7 @@ import { customerStatementPdf } from './src/core/customer-statement';
 import {
   BeBossText as Text, BeBossTextInput as TextInput, BeBossView as View,
   BeBossPressable as Pressable, BeBossScrollView as ScrollView,
-  setBeBossPresentation, isBeBossDarkTheme
+  setBeBossPresentation, isBeBossDarkTheme, showBeBossAlert
 } from './src/services/presentation';
 import { LANGUAGE_OPTIONS, type BeBossTheme } from './src/services/localization';
 import {
@@ -597,7 +597,7 @@ function AppRoot(): React.JSX.Element {
       setSplitMomo('');
       setPaymentMethod('CASH');
       setModal(null);
-      Alert.alert('Sale completed', sale.receiptNumber + '\nTotal: ' + money(sale.totalAmount, currency) + '\nPaid: ' + money(sale.amountPaid, currency) + '\nBalance: ' + money(sale.totalAmount - sale.amountPaid, currency));
+      showBeBossAlert('Sale completed', sale.receiptNumber + '\nTotal: ' + money(sale.totalAmount, currency) + '\nPaid: ' + money(sale.amountPaid, currency) + '\nBalance: ' + money(sale.totalAmount - sale.amountPaid, currency));
     }, 'Sale committed locally and added to the secure sync outbox.');
     if (!ok) return;
   };
@@ -620,7 +620,7 @@ function AppRoot(): React.JSX.Element {
       }
       setReceiptNumber(sale.receiptNumber);
       setModal(null);
-      Alert.alert('Quick sale completed', sale.receiptNumber + '\nTotal: ' + money(sale.totalAmount, currency) + '\nProfit: ' + money(sale.totalProfit, currency));
+      showBeBossAlert('Quick sale completed', sale.receiptNumber + '\nTotal: ' + money(sale.totalAmount, currency) + '\nProfit: ' + money(sale.totalProfit, currency));
     }, 'Quick custom sale recorded.');
     if (ok) setForm({});
   };
@@ -788,7 +788,7 @@ function AppRoot(): React.JSX.Element {
       setModal(null);
     }, 'Stock transfer created. The receiving branch must confirm receipt.');
   };
-  const receiveTransfer = (transferId: string) => Alert.alert('Stock transfer', 'Choose the inventory action for this in-transit transfer.', [
+  const receiveTransfer = (transferId: string) => showBeBossAlert('Stock transfer', 'Choose the inventory action for this in-transit transfer.', [
     { text: 'Keep in transit', style: 'cancel' },
     { text: 'Cancel and restore source stock', style: 'destructive', onPress: () => {
       Alert.prompt(
@@ -1387,7 +1387,7 @@ function AppRoot(): React.JSX.Element {
     await syncWithLanHubNow({ host: lanIpInput.trim(), port: 8989 });
   };
 
-  const logout = () => Alert.alert('Lock BeBoss', 'Sign out of this iPhone terminal?', [
+  const logout = () => showBeBossAlert('Lock BeBoss', 'Sign out of this iPhone terminal?', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Lock', style: 'destructive', onPress: () => {
       setActor(null); setSnapshot(previous => previous ? { ...previous, currentUser: null } : previous);
@@ -1534,7 +1534,7 @@ function AppRoot(): React.JSX.Element {
                   }, 0), currency)}</Text>
                   <Text style={styles.heldCartAction}>Resume sale</Text>
                 </Pressable>
-                <Pressable onPress={() => Alert.alert('Delete held sale?', held.label, [
+                <Pressable onPress={() => showBeBossAlert('Delete held sale?', held.label, [
                   { text: 'Keep', style: 'cancel' },
                   { text: 'Delete', style: 'destructive', onPress: () => run(async () => { await deleteHeldCart(held.id, actor!); }, 'Held sale deleted.') }
                 ])}><Text style={styles.heldCartDelete}>Remove</Text></Pressable>
@@ -1570,7 +1570,7 @@ function AppRoot(): React.JSX.Element {
             <Text style={styles.price}>{money(product.sellingPrice, currency)}</Text>
             <ActionLink label="Edit" onPress={() => openNewProduct(product)} />
             <ActionLink label="Adjust" onPress={() => openStockAdjustment(product)} />
-            {actor.canDeleteRecords ? <ActionLink label="Archive" danger onPress={() => Alert.alert('Archive product?', product.name + ' will no longer appear at checkout. Sales history is preserved.', [
+            {actor.canDeleteRecords ? <ActionLink label="Archive" danger onPress={() => showBeBossAlert('Archive product?', product.name + ' will no longer appear at checkout. Sales history is preserved.', [
               { text: 'Cancel', style: 'cancel' },
               { text: 'Archive', style: 'destructive', onPress: () => run(async () => deleteProduct(product.id, actor), 'Product archived.') }
             ])} /> : null}
@@ -1630,7 +1630,7 @@ function AppRoot(): React.JSX.Element {
       : 'Hello ' + customer.name + ', thank you for shopping with ' + (profile?.shopName || 'our shop') + '.';
     const internationalPhone = phone.replace(/[\s().-]/g, '');
     const whatsappNumber = internationalPhone.replace(/^\+/, '');
-    Alert.alert('Customer account reminder', 'Review and send the message in your chosen app.', [
+    showBeBossAlert('Customer account reminder', 'Review and send the message in your chosen app.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'WhatsApp',
@@ -1710,7 +1710,7 @@ function AppRoot(): React.JSX.Element {
             <ActionLink label="Receive payment" onPress={() => openPayment(customer)} disabled={customer.debtBalance <= 0 || !actor.canCollectDebt} />
             <ActionLink label="Statement PDF" onPress={() => void shareCustomerStatement(customer)} disabled={!actor.canExportReports || busy} />
             <ActionLink label="Send reminder" onPress={() => sendCustomerDebtReminder(customer)} disabled={!customer.phone} />
-            {actor.canDeleteRecords ? <ActionLink label="Archive customer" danger onPress={() => Alert.alert(
+            {actor.canDeleteRecords ? <ActionLink label="Archive customer" danger onPress={() => showBeBossAlert(
               'Archive customer?', 'The customer and payment history will be retained. The record can be restored later.',
               [
                 { text: 'Keep customer', style: 'cancel' },
@@ -1751,13 +1751,13 @@ function AppRoot(): React.JSX.Element {
         <View key={sale.id} style={styles.card}>
           <SaleRow sale={sale} currency={currency} />
           <Text style={styles.rowSub}>{sale.items.length} lines • {sale.paymentStatus} • {new Date(sale.saleDate).toLocaleString()}</Text>
-          {actor.canDeleteRecords ? <ActionLink label="Reverse sale" danger onPress={() => Alert.alert('Reverse this sale?', 'Stock will be restored and the unpaid customer debt will be reduced. This action is recorded in the audit log.', [
+          {actor.canDeleteRecords ? <ActionLink label="Reverse sale" danger onPress={() => showBeBossAlert('Reverse this sale?', 'Stock will be restored and the unpaid customer debt will be reduced. This action is recorded in the audit log.', [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Reverse sale', style: 'destructive', onPress: () => run(async () => reverseSale(sale.id, actor), 'Sale reversed and inventory restored.') }
           ])} /> : null}
           <ActionLink label="Print receipt" onPress={() => {
             setReceiptNumber(sale.receiptNumber);
-            Alert.alert('Receipt selected', sale.receiptNumber + '. Choose an available configured printer.', [
+            showBeBossAlert('Receipt selected', sale.receiptNumber + '. Choose an available configured printer.', [
               { text: 'Cancel', style: 'cancel' },
               { text: 'Print receipt', onPress: () => { void printReceipt(); } }
             ]);
@@ -2002,7 +2002,7 @@ function AppRoot(): React.JSX.Element {
           <Text style={styles.rowSub}>{purchase.productName} × {purchase.quantityPurchased}</Text>
           <Text style={styles.rowSub}>{purchase.supplierName} • {purchase.paymentStatus}</Text>
           <Text style={styles.price}>{money(purchase.totalPurchaseCost, currency)}</Text>
-          {actor.canDeleteRecords ? <ActionLink label="Delete purchase record" danger onPress={() => Alert.alert(
+          {actor.canDeleteRecords ? <ActionLink label="Delete purchase record" danger onPress={() => showBeBossAlert(
             'Delete purchase record?',
             'This removes the purchase ledger row but does not automatically change current stock. Use a stock adjustment if a physical stock correction is required.',
             [
@@ -2029,7 +2029,7 @@ function AppRoot(): React.JSX.Element {
             <ActionLink label="Edit branch" onPress={() => openBranch(branch)} />
             {branch.isActive ? <ActionLink label="Pause branch" onPress={() => run(async () => { await setBranchOperationalStatus(branch.id, 'PAUSED', actor!); }, 'Branch paused.')} /> : null}
             {!branch.isActive && actor.role === 'OWNER' ? <ActionLink label="Reopen branch" onPress={() => run(async () => { await saveBranch({ id: branch.id, name: branch.name, isActive: true }, actor!); }, 'Branch reactivated.')} /> : null}
-            {!branch.isMainBranch && branch.isActive && actor.role === 'OWNER' ? <ActionLink label="Archive" danger onPress={() => Alert.alert('Archive branch?', 'A branch can only be archived after all assigned staff, active products and in-transit transfers have been cleared.', [
+            {!branch.isMainBranch && branch.isActive && actor.role === 'OWNER' ? <ActionLink label="Archive" danger onPress={() => showBeBossAlert('Archive branch?', 'A branch can only be archived after all assigned staff, active products and in-transit transfers have been cleared.', [
               { text: 'Keep branch', style: 'cancel' },
               { text: 'Archive branch', style: 'destructive', onPress: () => run(async () => archiveBranch(branch.id, actor!), 'Branch archived.') }
             ])} /> : null}
@@ -2765,10 +2765,10 @@ function PrinterControls({ printer }: { printer: ReturnType<typeof useBluetoothP
     <Text style={styles.rowTitle}>{printer.connected ? 'Connected: ' + (printer.connected.name || printer.connected.id) : 'No BLE printer connected'}</Text>
     <Text style={styles.muted}>This build supports BLE printers that expose a compatible ESC/POS GATT service. Bluetooth Classic and Apple MFi/ExternalAccessory printer protocols are not implemented.</Text>
     <View style={styles.inlineActions}>
-      <ButtonSecondary title={printer.scanning ? 'Stop scan' : 'Find BLE printer'} onPress={printer.scanning ? printer.stopScan : () => printer.scan().catch((e: any) => Alert.alert('Bluetooth', e.message))} />
-      <ButtonSecondary title="Test print" onPress={() => printer.printText('BeBoss printer test\nDevice connected\n').then(() => Alert.alert('Printed', 'Test receipt sent.')).catch((e: any) => Alert.alert('Print failed', e.message))} disabled={!printer.connected} />
+      <ButtonSecondary title={printer.scanning ? 'Stop scan' : 'Find BLE printer'} onPress={printer.scanning ? printer.stopScan : () => printer.scan().catch((e: any) => showBeBossAlert('Bluetooth', e.message))} />
+      <ButtonSecondary title="Test print" onPress={() => printer.printText('BeBoss printer test\nDevice connected\n').then(() => showBeBossAlert('Printed', 'Test receipt sent.')).catch((e: any) => showBeBossAlert('Print failed', e.message))} disabled={!printer.connected} />
     </View>
-    {printer.devices.map(item => <Pressable key={item.id} style={styles.compactRow} onPress={() => printer.connect(item.device).then(() => Alert.alert('Printer connected', item.name)).catch((e: any) => Alert.alert('Connection failed', e.message))}>
+    {printer.devices.map(item => <Pressable key={item.id} style={styles.compactRow} onPress={() => printer.connect(item.device).then(() => showBeBossAlert('Printer connected', item.name)).catch((e: any) => showBeBossAlert('Connection failed', e.message))}>
       <Text style={{ flex: 1, color: COLORS.ink }}>{item.name}</Text><Text style={styles.actionLink}>Connect</Text>
     </Pressable>)}
   </View>;
