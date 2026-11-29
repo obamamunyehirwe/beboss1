@@ -36,7 +36,7 @@ const AUTH_COPY: Record<AuthLang, {
     resendSuccess: "A new OTP verification request has been dispatched via SMS to your registered phone.",
     secureNote: "Your session is encrypted by the operating-system keyring.",
     sentNotice: "An SMS verification code request was dispatched to your registered shop-owner phone.",
-    smsTip: "Didn't receive the SMS? Check phone connectivity, verify Africa's Talking SMS credentials / Sandbox settings in Supabase, or click Resend SMS code.",
+    smsTip: "Didn't receive the SMS? Check mobile coverage, confirm the Supabase Auth Phone provider is enabled and configured, or resend the code.",
     language: "Language", backToHome: "Back to welcome"
   },
   RW: {
@@ -57,7 +57,7 @@ const AUTH_COPY: Record<AuthLang, {
     resendSuccess: "Kode nshya yo kwemeza yohererejwe kuri telefone yanditse.",
     secureNote: "Igihe cyawe kirinzwe n'ububiko bw'umutekano wa sisitemu.",
     sentNotice: "Gusaba kode yo kwemeza byohererejwe kuri telefone yanditse y'umukuru w'iduka.",
-    smsTip: "Ntiwakiriye SMS? Emeza ko telefone yakora neza, ugenzure amakuru ya Africa's Talking cyangwa ukande Ohereza tena.",
+    smsTip: "Ntiwakiriye SMS? Emeza ko telefone ifite umurongo, ugenzure ko Supabase Auth Phone provider yateguwe, cyangwa wongere wohereze kode.",
     language: "Ururimi", backToHome: "Subira ku rupapuro rw’ibanze"
   },
   FR: {
@@ -78,7 +78,7 @@ const AUTH_COPY: Record<AuthLang, {
     resendSuccess: "Un nouveau code de vérification SMS a été demandé pour votre téléphone enregistré.",
     secureNote: "Votre session est chiffrée par le coffre-fort du système.",
     sentNotice: "Une demande de code de vérification SMS a été envoyée vers votre numéro enregistré.",
-    smsTip: "SMS non reçu ? Vérifiez que le téléphone capte le réseau, contrôlez la configuration Africa's Talking / Sandbox dans Supabase, ou cliquez sur Renvoyer.",
+    smsTip: "SMS non reçu ? Vérifiez le réseau mobile et la configuration du fournisseur téléphonique Supabase Auth, puis réessayez.",
     language: "Langue", backToHome: "Retour à l’accueil"
   },
   SW: {
@@ -99,7 +99,7 @@ const AUTH_COPY: Record<AuthLang, {
     resendSuccess: "Ombi jipya la namba ya uthibitisho limetumwa kwa SMS kwa simu yako iliyosajiliwa.",
     secureNote: "Kikao chako kimehifadhiwa kwa usalama na hifadhi ya mfumo.",
     sentNotice: "Ombi la namba ya uthibitisho ya SMS limetumwa kwa simu yako iliyosajiliwa.",
-    smsTip: "Hujapokea SMS? Hakikisha simu iko mtandaoni, thibitisha mipangilio ya Africa's Talking / Sandbox kwenye Supabase, au bonyeza Tuma tena.",
+    smsTip: "Hujapokea SMS? Hakikisha simu ina mtandao na mtoa huduma wa SMS wa Supabase Auth amesanidiwa, kisha tuma tena.",
     language: "Lugha", backToHome: "Rudi kwenye ukurasa wa mwanzo"
   }
 };
