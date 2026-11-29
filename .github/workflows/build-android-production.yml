@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   secure-release:
-    name: Build and verify signed secure APK
+    name: Build and verify signed production APK
     runs-on: windows-2022
     timeout-minutes: 90
     env:
@@ -102,10 +102,10 @@ jobs:
       - name: Upload signed production APK and checksum
         uses: actions/upload-artifact@v4
         with:
-          name: BeBoss-Android-Secure-2.6.0-${{ github.run_number }}
+          name: BeBoss-Android-2.6.0-${{ github.run_number }}
           path: |
-            app/build/outputs/apk/secure/release/app-secure-release.apk
-            app/build/outputs/apk/secure/release/app-secure-release.apk.sha256
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/release/app-release.apk.sha256
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
