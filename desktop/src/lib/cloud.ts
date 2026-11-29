@@ -170,7 +170,7 @@ export async function signInOwnerWithPassword(credentials: OwnerCredentials, pas
 
   const signedInPhone = data.user.phone ? normalizeOwnerPhoneE164(data.user.phone) : "";
   if (!data.user.phone_confirmed_at || signedInPhone !== normalized.phone) {
-    await authClient.auth.signOut().catch(() => undefined);
+    await authClient.auth.signOut({ scope: "local" }).catch(() => undefined);
     throw new Error("This account is not confirmed for the registered shop-owner phone. Use the one-time password setup to verify it.");
   }
   return data.session;
@@ -263,7 +263,8 @@ export async function callDesktopApi<T = Record<string, unknown>>(
 }
 
 export async function signOut() {
-  const { error } = await authClient.auth.signOut();
+  // A desktop sign-out must not revoke the owner's Android or other device sessions.
+  const { error } = await authClient.auth.signOut({ scope: "local" });
   if (error) throw new Error(error.message);
 }
 
