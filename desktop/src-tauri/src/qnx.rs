@@ -6,7 +6,7 @@ use std::{
     net::{IpAddr, SocketAddr, TcpStream},
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::Manager;
 use uuid::Uuid;
@@ -328,6 +328,99 @@ fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
 }
+
+
+fn parse_qnx_benchmark_line(line: &str) -> Result<serde_json::Value, String> {
+    let prefix = "QNX_BENCHMARK ";
+    let fields = line.strip_prefix(prefix)
+        .ok_or("The QNX benchmark marker is missing.")?
+        .split_whitespace()
+        .filter_map(|entry| entry.split_once('='))
+        .collect::<std::collections::BTreeMap<_, _>>();
+
+    let get = |key: &str| fields.get(key).copied()
+        .ok_or_else(|| format!("QNX benchmark field '{key}' is missing."));
+    let protocol = get("protocol")?;
+    if protocol != "neutrino_msgsnd" {
+        return Err(format!("Unsupported QNX benchmark protocol '{protocol}'."));
+    }
+
+    let iterations = get("iterations")?.parse::<u64>()
+        .map_err(|_| "QNX benchmark iterations is not an integer.")?;
+    let payload_bytes = get("payload_bytes")?.parse::<u64>()
+        .map_err(|_| "QNX benchmark payload_bytes is not an integer.")?;
+    let avg_us = get("avg_us")?.parse::<f64>()
+        .map_err(|_| "QNX benchmark avg_us is not numeric.")?;
+    let p50_us = get("p50_us")?.parse::<f64>()
+        .map_err(|_| "QNX benchmark p50_us is not numeric.")?;
+    let p95_us = get("p95_us")?.parse::<f64>()
+        .map_err(|_| "QNX benchmark p95_us is not numeric.")?;
+    let p99_us = get("p99_us")?.parse::<f64>()
+        .map_err(|_| "QNX benchmark p99_us is not numeric.")?;
+    let max_us = get("max_us")?.parse::<f64>()
+        .map_err(|_| "QNX benchmark max_us is not numeric.")?;
+    let ops_per_sec = get("ops_per_sec")?.parse::<f64>()
+        .map_err(|_| "QNX benchmark ops_per_sec is not numeric.")?;
+
+    if iterations < 1000 || payload_bytes == 0 || payload_bytes > 16_384 {
+        return Err("QNX benchmark must contain at least 1,000 iterations and a bounded non-empty payload.".into());
+    }
+    if ![avg_us, p50_us, p95_us, p99_us, max_us, ops_per_sec].iter().all(|value| value.is_finite() && *value > 0.0) {
+        return Err("QNX benchmark metrics must be finite, positive measurements.".into());
+    }
+    if p50_us > p95_us || p95_us > p99_us || p99_us > max_us || avg_us > max_us {
+        return Err("QNX benchmark percentile ordering is invalid.".into());
+    }
+
+    Ok(serde_json::json!({
+        "protocol": protocol,
+        "iterations": iterations,
+        "payloadBytes": payload_bytes,
+        "averageMicroseconds": avg_us,
+        "p50Microseconds": p50_us,
+        "p95Microseconds": p95_us,
+        "p99Microseconds": p99_us,
+        "maxMicroseconds": max_us,
+        "operationsPerSecond": ops_per_sec
+    }))
+}
+
+fn validate_qnx_guest_log(log: &str) -> Result<(serde_json::Value, Vec<serde_json::Value>), String> {
+    let required_markers = [
+        ("edge_agent_ready", "READY service=beboss/edge_agent"),
+        ("pos_resource_manager_ready", "READY resource_manager=/dev/beboss/pos0"),
+        ("tcp_bridge_ready", "TCP_READY port=8799"),
+        ("ipc_health_echo", "PASS BeBoss QNX IPC and heartbeat smoke test completed."),
+        ("watchdog_timeout", "WATCHDOG timeout=client-heartbeat"),
+        ("watchdog_recovery", "WATCHDOG recovered=client-heartbeat"),
+        ("watchdog_fault_test", "PASS watchdog_fault_injection silence_ms=4500 expected=timeout,recovery"),
+        ("pos_resource_manager_test", "PASS BeBoss QNX POS resource-manager test completed")
+    ];
+    let missing = required_markers.iter()
+        .filter(|(_, marker)| !log.contains(marker))
+        .map(|(name, _)| *name)
+        .collect::<Vec<_>>();
+    if !missing.is_empty() {
+        return Err(format!(
+            "QNX guest acceptance evidence is incomplete. Missing runtime markers: {}. Keep the guest running until all post-start tests finish, then validate again.",
+            missing.join(", ")
+        ));
+    }
+
+    let benchmark_line = log.lines()
+        .find(|line| line.starts_with("QNX_BENCHMARK "))
+        .ok_or("QNX guest did not emit its Neutrino MsgSend benchmark line.")?;
+    let benchmark = parse_qnx_benchmark_line(benchmark_line)?;
+    let checks = required_markers.iter()
+        .map(|(name, marker)| serde_json::json!({
+            "name": name,
+            "passed": true,
+            "evidence": marker
+        }))
+        .collect::<Vec<_>>();
+    Ok((benchmark, checks))
+}
+
 
 fn sha256_file(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|error| format!("Could not read {}: {error}", path.display()))?;
@@ -1354,6 +1447,77 @@ pub fn qnx_read_qemu_log(
     })
 }
 
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn qnx_validate_qemu_evidence(
+    app: tauri::AppHandle,
+    architecture: String,
+) -> Result<QnxOperationResult, String> {
+    let directory = qemu_image_directory(&app, &architecture)?;
+    let log_path = directory.join("output").join("qemu.out");
+    let log_bytes = fs::read(&log_path)
+        .map_err(|error| format!("Could not read the QNX guest console log at {}: {error}", log_path.display()))?;
+    let log = String::from_utf8_lossy(&log_bytes);
+    let (benchmark, checks) = validate_qnx_guest_log(&log)?;
+    let log_sha256 = sha256_hex(&log_bytes);
+    let verified_at_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| format!("System clock is before UNIX epoch: {error}"))?
+        .as_millis();
+
+    let report = serde_json::json!({
+        "schemaVersion": 1,
+        "project": "BeBoss QNX Development Center",
+        "target": "QNX 8.0 Neutrino guest under QEMU",
+        "targetArchitecture": architecture,
+        "validated": true,
+        "verifiedAtUnixMilliseconds": verified_at_ms,
+        "guestConsole": {
+            "path": log_path.display().to_string(),
+            "sha256": log_sha256,
+            "bytes": log_bytes.len()
+        },
+        "checks": checks,
+        "benchmark": benchmark,
+        "interpretation": {
+            "scope": "Measured Neutrino MsgSend round-trip behavior in this QEMU guest session.",
+            "notAClaim": "QEMU measurements are not target-hardware timing guarantees, safety certification, or a physical printer test."
+        }
+    });
+    let report_json = serde_json::to_string_pretty(&report)
+        .map_err(|error| format!("Could not serialize the QNX acceptance report: {error}"))?;
+    let report_path = directory.join("output").join("beboss-qnx-acceptance-report.json");
+    let temporary_path = report_path.with_extension("json.tmp");
+    fs::write(&temporary_path, &report_json)
+        .map_err(|error| format!("Could not write the QNX acceptance report: {error}"))?;
+    if report_path.exists() {
+        fs::remove_file(&report_path)
+            .map_err(|error| format!("Could not replace the previous QNX acceptance report: {error}"))?;
+    }
+    fs::rename(&temporary_path, &report_path)
+        .map_err(|error| format!("Could not publish the QNX acceptance report: {error}"))?;
+    let report_sha256 = sha256_file(&report_path)?;
+
+    Ok(QnxOperationResult {
+        success: true,
+        message: format!(
+            "QNX guest acceptance passed: {} runtime checks and a {}-iteration Neutrino MsgSend benchmark. The evidence report is saved with the QEMU output.",
+            checks.len(),
+            benchmark.get("iterations").and_then(serde_json::Value::as_u64).unwrap_or_default()
+        ),
+        command: "Validate QNX QEMU guest log and write SHA-256-linked acceptance report".into(),
+        output_path: Some(report_path.display().to_string()),
+        sha256: Some(report_sha256),
+        process_id: None,
+        stdout: format!(
+            "Guest log SHA-256: {log_sha256}\nBenchmark: {}\n",
+            serde_json::to_string(&benchmark).unwrap_or_default()
+        ),
+        stderr: String::new(),
+        manifest_json: Some(report_json),
+    })
+}
+
 #[tauri::command(rename_all = "camelCase")]
 pub fn qnx_stop_qemu(
     app: tauri::AppHandle,
@@ -1383,6 +1547,42 @@ pub fn qnx_stop_qemu(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn qnx_guest_benchmark_parser_accepts_valid_neutrino_measurements() {
+        let line = "QNX_BENCHMARK protocol=neutrino_msgsnd iterations=1000 payload_bytes=37 avg_us=12.500 p50_us=10.000 p95_us=18.000 p99_us=25.000 max_us=30.000 ops_per_sec=80000.00";
+        let parsed = parse_qnx_benchmark_line(line).expect("valid guest benchmark should parse");
+        assert_eq!(parsed["iterations"], 1000);
+        assert_eq!(parsed["protocol"], "neutrino_msgsnd");
+        assert_eq!(parsed["p99Microseconds"], 25.0);
+    }
+
+    #[test]
+    fn qnx_guest_benchmark_parser_rejects_unordered_percentiles() {
+        let line = "QNX_BENCHMARK protocol=neutrino_msgsnd iterations=1000 payload_bytes=37 avg_us=12.500 p50_us=10.000 p95_us=30.000 p99_us=25.000 max_us=20.000 ops_per_sec=80000.00";
+        assert!(parse_qnx_benchmark_line(line).is_err());
+    }
+
+    #[test]
+    fn qnx_acceptance_requires_real_guest_smoke_and_fault_recovery_markers() {
+        let log = [
+            "READY service=beboss/edge_agent",
+            "READY resource_manager=/dev/beboss/pos0",
+            "TCP_READY port=8799",
+            "PASS BeBoss QNX IPC and heartbeat smoke test completed.",
+            "WATCHDOG timeout=client-heartbeat",
+            "WATCHDOG recovered=client-heartbeat",
+            "PASS watchdog_fault_injection silence_ms=4500 expected=timeout,recovery",
+            "PASS BeBoss QNX POS resource-manager test completed",
+            "QNX_BENCHMARK protocol=neutrino_msgsnd iterations=1000 payload_bytes=37 avg_us=12.500 p50_us=10.000 p95_us=18.000 p99_us=25.000 max_us=30.000 ops_per_sec=80000.00"
+        ].join("\n");
+        let (benchmark, checks) = validate_qnx_guest_log(&log)
+            .expect("complete guest evidence should validate");
+        assert_eq!(checks.len(), 8);
+        assert_eq!(benchmark["iterations"], 1000);
+        assert!(validate_qnx_guest_log(&log.replace("WATCHDOG recovered=client-heartbeat", "WATCHDOG recovery absent")).is_err());
+    }
 
     #[test]
     fn maps_supported_qnx_compiler_variants() {
