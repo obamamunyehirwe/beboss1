@@ -38,6 +38,7 @@ test("desktop credential parser rejects malformed, expired and implausible token
   assert.equal(parseDesktopDeviceCredential(JSON.stringify(record({ accessToken: "short" })), SHOP, DEVICE, NOW), null);
   assert.equal(parseDesktopDeviceCredential(JSON.stringify(record({ refreshExpiresAt: NOW - 1 })), SHOP, DEVICE, NOW), null);
   assert.equal(parseDesktopDeviceCredential(JSON.stringify(record({ refreshExpiresAt: NOW + 24 * 60 * 60 * 1000 + 1 })), SHOP, DEVICE, NOW), null);
+  assert.equal(parseDesktopDeviceCredential(JSON.stringify(record({ accessExpiresAt: String(NOW + 60 * 60_000) })), SHOP, DEVICE, NOW), null);
 });
 
 test("desktop credential refresh threshold prevents expiry during a request", () => {
