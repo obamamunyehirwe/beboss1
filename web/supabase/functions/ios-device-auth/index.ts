@@ -1,16 +1,17 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { getSupabaseServiceKey, supabaseServiceFetch } from "../_shared/supabase-admin.ts";
-import { shopShareSignature, verifyAndDecodeToken } from "./_shared/snapshot-integrity.ts";
-import { isCompleteSnapshotGeneration, snapshotDeviceBaseId } from "./_shared/snapshot-generations.ts";
+import { shopShareSignature, verifyAndDecodeToken } from "../_shared/snapshot-integrity.ts";
+import { isCompleteSnapshotGeneration, snapshotDeviceBaseId } from "../_shared/snapshot-generations.ts";
 import {
   createDeviceToken,
   DEVICE_ACCESS_TTL_MS,
   DEVICE_REFRESH_TTL_MS,
   isDeviceToken,
   sha256Hex,
-} from "./_shared/device-credentials.ts";
+} from "../_shared/device-credentials.ts";
 
 type Row = Record<string, unknown>;
+type AdminClient = ReturnType<typeof createClient<any>>;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -67,7 +68,7 @@ async function verifyFreshOwner(
   input: Row,
   url: string,
   publishableKey: string,
-  admin: ReturnType<typeof createClient>
+  admin: AdminClient
 ) {
   const authorization = req.headers.get("Authorization") || "";
   if (!authorization.startsWith("Bearer ")) {
@@ -149,7 +150,7 @@ async function verifyFreshOwner(
   return { userId: user.id, shopId, shopName: text(shop.shop_name), ownerUsername: username };
 }
 
-async function enrollDevice(req: Request, body: Row, config: { url: string; publishableKey: string; serviceKey: string }, admin: ReturnType<typeof createClient>) {
+async function enrollDevice(req: Request, body: Row, config: { url: string; publishableKey: string; serviceKey: string }, admin: AdminClient) {
   const owner = await verifyFreshOwner(req, body, config.url, config.publishableKey, admin);
   const deviceId = text(body.deviceId).trim();
   const deviceName = text(body.deviceName).trim();
@@ -226,7 +227,7 @@ async function enrollDevice(req: Request, body: Row, config: { url: string; publ
   };
 }
 
-async function refreshDevice(body: Row, admin: ReturnType<typeof createClient>) {
+async function refreshDevice(body: Row, admin: AdminClient) {
   const shopId = text(body.shopId).trim();
   const deviceId = text(body.deviceId).trim();
   const refreshToken = body.refreshToken;
@@ -1104,7 +1105,7 @@ Deno.serve(async (req: Request) => {
     if (!url || !serviceKey || !publishableKey) {
       return json(503, { ok: false, message: "The BeBoss iPhone device-auth service is not configured." });
     }
-    const admin = createClient(url, serviceKey, {
+    const admin = createClient<any>(url, serviceKey, {
       global: { fetch: supabaseServiceFetch(serviceKey) },
       auth: { persistSession: false, autoRefreshToken: false },
     });
