@@ -129,7 +129,12 @@ try {
 # Generate a fresh Standard Webhooks secret in memory. It is copied only to
 # Cloudflare Worker secret storage and the Supabase Auth hook configuration.
 $randomBytes = New-Object byte[] 32
-[System.Security.Cryptography.RandomNumberGenerator]::Fill($randomBytes)
+$rng = New-Object System.Security.Cryptography.RNGCryptoServiceProvider
+try {
+    $rng.GetBytes($randomBytes)
+} finally {
+    $rng.Dispose()
+}
 $hookSecret = "v1,whsec_" + [Convert]::ToBase64String($randomBytes)
 
 # Store all provider and signing credentials outside Supabase.
