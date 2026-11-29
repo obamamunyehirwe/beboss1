@@ -8,6 +8,7 @@ import { masterAdminAuthClient } from "../../lib/cloud";
 import { dateTime, downloadCsv, errorText, id, money, n, s } from "../../lib/format";
 import type { Row } from "../../lib/types";
 import { Empty, Modal, PageHeading, StatCard, StatusPill } from "../ui";
+import "./AdminConsolePage.css";
 
 type AdminData = {
   shops: Row[]; payments: Row[]; devices: Row[]; users: Row[]; codes: Row[];
@@ -46,6 +47,14 @@ const TABS: { id: AdminTab; label: string; icon: typeof Activity }[] = [
   { id: "telemetry", label: "Security telemetry", icon: ShieldAlert },
   { id: "team", label: "Admin team", icon: UsersRound },
   { id: "settings", label: "App configuration", icon: Settings }
+];
+
+const ADMIN_NAV_GROUPS: { label: string; items: AdminTab[] }[] = [
+  { label: "Workspace", items: ["overview"] },
+  { label: "Revenue & licensing", items: ["payments", "shops", "codes"] },
+  { label: "Operations", items: ["devices", "activity", "users", "branches"] },
+  { label: "Security", items: ["audit", "telemetry"] },
+  { label: "Platform", items: ["team", "settings"] }
 ];
 
 function normalizePhone(value: unknown) {
@@ -741,9 +750,59 @@ export function AdminConsolePage({ onExit, theme = "dark" }: { onExit?: () => vo
     <footer className="master-admin-auth-footer"><span>© {new Date().getFullYear()} BeBoss POS</span><span>Privileged workspace · No shop-owner role elevation</span></footer>
   </main>;
 
-  return <div className="page-stack">
-    <PageHeading eyebrow="PRIVILEGED WORKSPACE · RLS VERIFIED" title="BeBoss Master Admin" description={"Authenticated as " + adminName + " · " + adminEmail + ". Live cloud records, payment verification and audited shop controls."} action={<div className="heading-actions"><button className="btn-outline" onClick={() => void refreshData()} disabled={loadingData}><RefreshCw size={15} className={loadingData ? "spin" : ""} /> Refresh</button><button className="btn-outline" onClick={() => void signOutAdmin()} disabled={busyKey === "signout"}><LogOut size={15} /> Sign out</button></div>} />
-    <div className="admin-workspace-tabs">{TABS.map((item) => { const Icon = item.icon; return <button key={item.id} type="button" className={tab === item.id ? "admin-workspace-tab active" : "admin-workspace-tab"} onClick={() => { setTab(item.id); setQuery(""); }}><Icon size={15} /> {item.label}{item.id === "payments" && pendingPayments.length > 0 ? <em>{pendingPayments.length}</em> : null}</button>; })}</div>
+  const currentTab = TABS.find((item) => item.id === tab);
+  return <div className="master-admin-shell" data-mode={theme}>
+    <aside className="master-admin-sidebar">
+      <a className="master-admin-brand" href="#master-admin-workspace" aria-label="BeBoss Master Admin home" onClick={(event) => { event.preventDefault(); setTab("overview"); setQuery(""); }}>
+        <img src="/beboss-app-icon.png" alt="" />
+        <span><strong>BeBoss</strong><small>MASTER ADMIN</small></span>
+      </a>
+      <div className="master-admin-sidebar-caption">
+        <span>GLOBAL OPERATIONS</span>
+        <strong>Platform control</strong>
+      </div>
+      <nav className="master-admin-nav" aria-label="Master Admin sections">
+        {ADMIN_NAV_GROUPS.map((group) => <section className="master-admin-nav-group" key={group.label} aria-label={group.label}>
+          <h2>{group.label}</h2>
+          {group.items.map((itemId) => {
+            const item = TABS.find((candidate) => candidate.id === itemId);
+            if (!item) return null;
+            const Icon = item.icon;
+            return <button key={item.id} type="button" className={tab === item.id ? "master-admin-nav-item active" : "master-admin-nav-item"}
+              aria-current={tab === item.id ? "page" : undefined}
+              onClick={() => { setTab(item.id); setQuery(""); }}>
+              <Icon size={17} strokeWidth={1.8} />
+              <span>{item.label}</span>
+              {item.id === "payments" && pendingPayments.length > 0 ? <em>{pendingPayments.length}</em> : null}
+            </button>;
+          })}
+        </section>)}
+      </nav>
+      <div className="master-admin-sidebar-footer">
+        <span className="master-admin-avatar">{(adminName || adminEmail || "A").slice(0, 1).toUpperCase()}</span>
+        <span className="master-admin-identity"><strong>{adminName || "Administrator"}</strong><small>{adminEmail}</small><i><span /> ROLE VERIFIED</i></span>
+        <button type="button" className="master-admin-side-signout" onClick={() => void signOutAdmin()} disabled={busyKey === "signout"} aria-label="Sign out">
+          <LogOut size={16} />
+        </button>
+      </div>
+    </aside>
+    <main className="master-admin-main" id="master-admin-workspace">
+      <header className="master-admin-topbar">
+        <div><span>BE BOSS / PLATFORM</span><strong>{currentTab?.label || "Master Admin"}</strong></div>
+        <div className="master-admin-topbar-right">
+          <span className="master-admin-live"><i /> LIVE CLOUD DATA</span>
+          <button type="button" className="master-admin-topbar-button" onClick={() => void refreshData()} disabled={loadingData}>
+            <RefreshCw size={15} className={loadingData ? "spin" : ""} /> Refresh data
+          </button>
+          <button type="button" className="master-admin-topbar-button master-admin-signout" onClick={() => void signOutAdmin()} disabled={busyKey === "signout"}>
+            <LogOut size={15} /> Sign out
+          </button>
+        </div>
+      </header>
+      <div className="master-admin-content">
+    <PageHeading eyebrow="PRIVILEGED WORKSPACE · ROW-LEVEL SECURITY VERIFIED" title={tab === "overview" ? "Platform overview" : currentTab?.label || "Master Admin"} description={tab === "overview"
+      ? "A live view of BeBoss shops, subscription revenue, connected terminals, payment reviews and platform security."
+      : "Authenticated as " + adminName + " · " + adminEmail + ". Manage live platform records with auditable, role-verified controls."} />
     {error && <div className="global-alert error"><ShieldAlert size={16} /><span>{error}</span><button onClick={() => setError("")}><X size={15} /></button></div>}
     {notice && <div className="global-alert success"><Check size={16} /><span>{notice}</span><button onClick={() => setNotice("")}><X size={15} /></button></div>}
     {loadingData && !data && <div className="panel"><Empty title="Loading live administrator records" description="Connecting to Supabase with the verified Master Admin session." /></div>}
@@ -863,7 +922,36 @@ export function AdminConsolePage({ onExit, theme = "dark" }: { onExit?: () => vo
       <section className="panel"><div className="panel-heading"><div><span className="eyebrow muted">ADMINISTRATOR ACTION REQUIRED</span><h3>Payment verification queue</h3></div><button className="text-btn" onClick={() => setTab("payments")}>Open queue</button></div>
         {pendingPayments.length ? <div className="table-wrap"><table><thead><tr><th>Shop</th><th>Provider</th><th>Claimed amount</th><th>Submitted</th><th>State</th><th /></tr></thead><tbody>{pendingPayments.slice(0, 8).map((payment) => <tr key={s(payment.id)}><td><strong>{s(payment.shop_name)}</strong><small className="cell-sub">@{s(payment.owner_username)}</small></td><td>{s(payment.provider)}</td><td>{money(payment.amount_rwf)}</td><td>{dateTime(payment.created_at)}</td><td><StatusPill value={s(payment.status)} /></td><td><button className="btn-outline" onClick={() => { setDecision({request:payment,mode:"APPROVE"}); setDecisionNote(""); }}>Review payment</button></td></tr>)}</tbody></table></div> : <Empty title="No pending payment claims" description="New subscription claims appear here after shop owners submit payment proof." />}
       </section>
-      <p className="panel-hint">All lists below come from Supabase; they are not demonstration records. Dashboard refresh runs every 30 seconds while this console is open. Actions are checked by Supabase row-level security and written to the administrator audit log.</p>
+      <section className="master-admin-insight-grid">
+        <article className="panel master-admin-insight-panel">
+          <div className="master-admin-insight-heading">
+            <div><span className="eyebrow muted">PRIORITY WORKLIST</span><h3>Needs attention</h3><p>Live subscription, payment and endpoint signals that may need review.</p></div>
+            <ShieldAlert size={19} />
+          </div>
+          <div className="master-admin-attention-list">
+            {pendingPayments.length > 0 ? <button type="button" onClick={() => setTab("payments")}><span className="master-admin-attention-icon warning"><Wallet size={16}/></span><span><strong>{pendingPayments.length} payment claim{pendingPayments.length === 1 ? "" : "s"} awaiting review</strong><small>{money(pendingPayments.reduce((total, row) => total + n(row.amount_rwf), 0))} in the verification queue</small></span><ArrowRight size={16}/></button> : null}
+            {data.shops.filter((shop) => shop.remote_kill_switch === true || ["SUSPENDED", "EXPIRED"].includes(s(shop.subscription_status).toUpperCase())).slice(0, 4).map((shop) => <button type="button" key={s(shop.id)} onClick={() => setTab("shops")}><span className="master-admin-attention-icon danger"><Store size={16}/></span><span><strong>{s(shop.shop_name) || s(shop.owner_username) || "Shop requires review"}</strong><small>{shop.remote_kill_switch === true ? "Remote access block enabled" : "Subscription " + s(shop.subscription_status).toLowerCase()}</small></span><ArrowRight size={16}/></button>)}
+            {data.telemetry.filter((item) => n(item.risk_score) >= 50 || item.is_rooted || item.has_hooking || item.clock_rollback_detected).slice(0, 4).map((item) => <button type="button" key={s(item.id)} onClick={() => setTab("telemetry")}><span className="master-admin-attention-icon danger"><ShieldAlert size={16}/></span><span><strong>{s(item.shop_name) || "Device security alert"}</strong><small>{s(item.device_name) || s(item.device_id)} · risk {n(item.risk_score)}/100</small></span><ArrowRight size={16}/></button>)}
+            {pendingPayments.length === 0 && data.shops.every((shop) => shop.remote_kill_switch !== true && !["SUSPENDED", "EXPIRED"].includes(s(shop.subscription_status).toUpperCase())) && data.telemetry.every((item) => n(item.risk_score) < 50 && !item.is_rooted && !item.has_hooking && !item.clock_rollback_detected) ? <div className="master-admin-attention-clear"><ShieldCheck size={18}/><span><strong>No critical items detected</strong><small>New signals will appear here after the next refresh.</small></span></div> : null}
+          </div>
+        </article>
+        <article className="panel master-admin-insight-panel">
+          <div className="master-admin-insight-heading">
+            <div><span className="eyebrow muted">CLOUD EVENT STREAM</span><h3>Latest activity</h3><p>Recent business and device events reported by connected terminals.</p></div>
+            <Activity size={19} />
+          </div>
+          <div className="master-admin-event-list">
+            {data.activity.slice(0, 7).map((event) => <div className="master-admin-event-row" key={s(event.id)}>
+              <span className="master-admin-event-dot" />
+              <span><strong>{s(event.shop_name) || "BeBoss platform"}</strong><small>{[s(event.entity), s(event.action)].filter(Boolean).join(" · ").replaceAll("_", " ").toLowerCase()}{s(event.detail) ? " — " + s(event.detail) : ""}</small></span>
+              <time>{dateTime(event.created_at)}</time>
+            </div>)}
+            {!data.activity.length ? <Empty title="No cloud events yet" description="Pairing, sync and shop-management events will appear here when devices report activity." icon={Activity}/> : null}
+          </div>
+          <button type="button" className="master-admin-insight-link" onClick={() => setTab("activity")}>Open activity log <ArrowRight size={14}/></button>
+        </article>
+      </section>
+      <p className="panel-hint">All figures and lists are loaded from Supabase, not sample records. Refresh runs automatically every 30 seconds while this console is open. Supabase row-level security protects changes and the administrator audit trail records privileged actions.</p>
     </>}
 
     {tab !== "overview" && tab !== "settings" && tab !== "team" && <div className="panel-heading admin-list-heading"><div><span className="eyebrow muted">LIVE SUPABASE RECORDS</span><h3>{TABS.find((item) => item.id === tab)?.label}</h3></div><div className="heading-actions"><label className="global-search"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter records…" /></label><button className="btn-outline" onClick={() => downloadCsv("beboss-admin-" + tab + "-" + Date.now() + ".csv", exportColumns, exportRows)} disabled={!data || exportRows.length === 0}> <Download size={15} /> Export CSV</button></div></div>}
@@ -971,5 +1059,7 @@ export function AdminConsolePage({ onExit, theme = "dark" }: { onExit?: () => vo
         <div className="form-actions field-wide"><button type="button" className="btn-outline" onClick={()=>setShopDraft(null)} disabled={!!busyKey}>Cancel</button><button className="btn-primary" type="submit" disabled={!!busyKey}>Save shop controls</button></div>
       </form>
     </Modal>}
+      </div>
+    </main>
   </div>;
 }
