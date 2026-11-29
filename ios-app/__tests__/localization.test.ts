@@ -63,11 +63,11 @@ describe('BeBoss localization', () => {
     const labels = new Set<string>();
     for (const file of files) {
       const source = readFileSync(file, 'utf8');
-      for (const match of source.matchAll(/<Text\\b[^>]*>([^<>]*?)<\\/Text>/gs)) {
-        const label = match[1].replace(/\\s+/g, ' ').trim();
+      for (const match of source.matchAll(/<Text\b[^>]*>([^<>]*?)<\/Text>/gs)) {
+        const label = match[1].replace(/\s+/g, ' ').trim();
         if (label && label.length < 180 && !label.includes('{') && /[A-Za-z]/.test(label)) labels.add(label);
       }
-      for (const match of source.matchAll(/\\b(?:title|label|placeholder)=[\\"']([^\\"']+)[\\"']/g)) {
+      for (const match of source.matchAll(/\b(?:title|label|placeholder)=["']([^"']+)["']/g)) {
         if (match[1].length < 160 && /[A-Za-z]/.test(match[1])) labels.add(match[1]);
       }
     }
