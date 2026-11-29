@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, KeyboardAvoidingView, Linking, Modal, Platform,
+  ActivityIndicator, Alert, AppState, KeyboardAvoidingView, Linking, Modal, Platform,
   StatusBar, StyleSheet, useColorScheme
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
