@@ -21,25 +21,25 @@ if (-not (Test-Path -LiteralPath $gradleFile -PathType Leaf)) {
 
 $gradleSource = Get-Content -Raw -LiteralPath $gradleFile
 $applicationIdMatch = [regex]::Match($gradleSource, 'applicationId\s*=\s*"([^"]+)"')
-$secureFlavorMatch = [regex]::Match(
+$defaultConfigMatch = [regex]::Match(
     $gradleSource,
-    'create\("secure"\)\s*\{(?<body>[\s\S]*?)\n\s*\}',
+    'defaultConfig\s*\{(?<body>[\s\S]*?)\n\s*\}',
     [System.Text.RegularExpressions.RegexOptions]::Singleline
 )
-if (-not $applicationIdMatch.Success -or -not $secureFlavorMatch.Success) {
-    throw "Could not read the Android application ID and secure production flavor from Gradle."
+if (-not $applicationIdMatch.Success -or -not $defaultConfigMatch.Success) {
+    throw "Could not read the Android application ID and default production configuration from Gradle."
 }
 $expectedApplicationId = $applicationIdMatch.Groups[1].Value
-$secureFlavor = $secureFlavorMatch.Groups["body"].Value
-$versionCodeMatch = [regex]::Match($secureFlavor, 'versionCode\s*=\s*(\d+)')
-$versionNameMatch = [regex]::Match($secureFlavor, 'versionName\s*=\s*"([^"]+)"')
+$defaultConfig = $defaultConfigMatch.Groups["body"].Value
+$versionCodeMatch = [regex]::Match($defaultConfig, 'versionCode\s*=\s*(\d+)')
+$versionNameMatch = [regex]::Match($defaultConfig, 'versionName\s*=\s*"([^"]+)"')
 if (-not $versionCodeMatch.Success -or -not $versionNameMatch.Success) {
-    throw "The secure production flavor must declare versionCode and versionName."
+    throw "The Android defaultConfig must declare versionCode and versionName."
 }
 $expectedVersionCode = [long]$versionCodeMatch.Groups[1].Value
 $expectedVersionName = $versionNameMatch.Groups[1].Value
 if ($expectedApplicationId -ne "com.beboss.shopmgmt" -or $expectedVersionCode -lt 20) {
-    throw "The configured secure production identity/version does not match the approved BeBoss direct APK channel."
+    throw "The configured Android production identity/version does not match the approved BeBoss direct APK channel."
 }
 
 Push-Location $root
@@ -50,8 +50,8 @@ try {
         ":app:validateSecureMigrationApproval",
         ":app:validateSentryDsnConfiguration",
         ":app:validateAndroidCloudConfiguration",
-        ":app:testSecureDebugUnitTest",
-        ":app:assembleSecureRelease"
+        ":app:testDebugUnitTest",
+        ":app:assembleRelease"
     )
     if (-not $KeepGradleDaemon) { $gradleArgs = @("--no-daemon") + $gradleArgs }
     & $gradleWrapper @gradleArgs
@@ -63,7 +63,7 @@ try {
 }
 
 if ([string]::IsNullOrWhiteSpace($ArtifactPath)) {
-    $ArtifactPath = Join-Path $root "app\build\outputs\apk\secure\release\app-secure-release.apk"
+    $ArtifactPath = Join-Path $root "app\build\outputs\apk\release\app-release.apk"
 } elseif (-not [IO.Path]::IsPathRooted($ArtifactPath)) {
     $ArtifactPath = Join-Path $root $ArtifactPath
 }
@@ -109,7 +109,7 @@ $actualVersionName = $Matches[3]
 if ($actualApplicationId -ne $expectedApplicationId -or
     $actualVersionCode -ne $expectedVersionCode -or
     $actualVersionName -ne $expectedVersionName) {
-    throw "Generated APK metadata does not match the secure Gradle flavor. Expected $expectedApplicationId $expectedVersionName ($expectedVersionCode); found $actualApplicationId $actualVersionName ($actualVersionCode)."
+    throw "Generated APK metadata does not match the Android Gradle defaultConfig. Expected $expectedApplicationId $expectedVersionName ($expectedVersionCode); found $actualApplicationId $actualVersionName ($actualVersionCode)."
 }
 
 $verifyScript = Join-Path $root "scripts\verify-android-release-signing.ps1"
