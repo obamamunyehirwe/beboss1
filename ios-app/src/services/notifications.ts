@@ -11,12 +11,12 @@ let permissionChecked=false;
 let permissionGranted=false;
 export async function getBeBossNotificationPermission():Promise<boolean>{
  const settings=await notifee.getNotificationSettings();
- permissionGranted=[AuthorizationStatus.AUTHORIZED,AuthorizationStatus.PROVISIONAL,AuthorizationStatus.EPHEMERAL].includes(settings.authorizationStatus);
+ permissionGranted=[AuthorizationStatus.AUTHORIZED,AuthorizationStatus.PROVISIONAL].includes(settings.authorizationStatus);
  permissionChecked=true; return permissionGranted;
 }
 export async function requestBeBossNotificationPermission():Promise<boolean>{
  const settings=await notifee.requestPermission({alert:true,badge:true,sound:true,provisional:false});
- permissionGranted=[AuthorizationStatus.AUTHORIZED,AuthorizationStatus.PROVISIONAL,AuthorizationStatus.EPHEMERAL].includes(settings.authorizationStatus);
+ permissionGranted=[AuthorizationStatus.AUTHORIZED,AuthorizationStatus.PROVISIONAL].includes(settings.authorizationStatus);
  permissionChecked=true; return permissionGranted;
 }
 export async function sendBeBossLocalNotification(category:BeBossNotificationCategory,title:string,body:string,id?:string):Promise<boolean>{

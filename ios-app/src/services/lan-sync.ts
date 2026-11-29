@@ -1,4 +1,4 @@
-import { Buffer } from 'buffer';
+import { Buffer } from 'react-native-quick-crypto';
 import * as Keychain from 'react-native-keychain';
 import TcpSocket from 'react-native-tcp-socket';
 import Zeroconf from 'react-native-zeroconf';
@@ -11,7 +11,7 @@ import {
 import { buildIosCloudSnapshot, mergeIosCloudSnapshots } from '../storage/repository';
 
 const PORT = 8989;
-const SERVICE_TYPE = '_beboss._tcp';
+const SERVICE_TYPE = 'beboss';
 const DOMAIN = 'local.';
 const LAN_KEY_SERVICE = 'rw.beboss.ios.lan-secret';
 const MAX_RAW_BYTES = 5 * 1024 * 1024;
@@ -179,7 +179,7 @@ function decryptLanBody(masterSecret: string, body: string, expectedTs: string, 
   const compressed = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
   const plain = Buffer.from(gunzipSync(compressed));
   if (plain.length > MAX_RAW_BYTES) throw new Error('The decrypted LAN snapshot exceeds the 5 MB safety limit.');
-  return plain.toString('utf8');
+  return plain.toString();
 }
 
 type ParsedHttp = { method: string; path: string; headers: Record<string, string>; body: string };
@@ -190,7 +190,7 @@ function parseHttpPacket(packet: Buffer): ParsedHttp | null {
     if (packet.length > 128 * 1024) throw new Error('LAN HTTP headers exceed the safe limit.');
     return null;
   }
-  const headerText = packet.subarray(0, splitAt).toString('ascii');
+  const headerText = packet.subarray(0, splitAt).toString();
   const rows = headerText.split('\r\n');
   const first = rows.shift() || '';
   const [method, path, version] = first.split(' ');
@@ -211,7 +211,7 @@ function parseHttpPacket(packet: Buffer): ParsedHttp | null {
   const bodyStart = splitAt + 4;
   if (packet.length - bodyStart < length) return null;
   if (packet.length - bodyStart > length) throw new Error('Unexpected extra bytes in LAN HTTP request.');
-  return { method, path, headers, body: packet.subarray(bodyStart).toString('utf8') };
+  return { method, path, headers, body: packet.subarray(bodyStart).toString() };
 }
 
 function httpResponse(status: number, body: string, signature?: string): string {
@@ -346,7 +346,7 @@ function toAndroidCompatiblePackage(snapshot: Record<string, any>, actor: Staff)
 function readResponseHead(buffer: Buffer): { length: number; signature: string; status: number; bodyStart: number } | null {
   const splitAt = buffer.indexOf('\r\n\r\n');
   if (splitAt < 0) return null;
-  const rows = buffer.subarray(0, splitAt).toString('ascii').split('\r\n');
+  const rows = buffer.subarray(0, splitAt).toString().split('\r\n');
   const statusLine = rows.shift() || '';
   const statusMatch = statusLine.match(/^HTTP\/1\.[01] (\d{3}) /);
   if (!statusMatch) throw new Error('The BeBoss LAN hub returned an invalid HTTP response.');
@@ -406,7 +406,7 @@ function sendLanHttpRequest(
         if (buffer.length - head.bodyStart > head.length) throw new Error('The LAN hub sent unexpected trailing response data.');
         finish(undefined, {
           status: head.status,
-          body: buffer.subarray(head.bodyStart).toString('utf8'),
+          body: buffer.subarray(head.bodyStart).toString(),
           signature: head.signature
         });
       } catch (error) {
@@ -532,7 +532,8 @@ export async function startIosLanHub(actor: Staff): Promise<BeBossLanHubStatus> 
   activeSecret = secret;
   activeHubActor = actor;
   const local = await buildIosCloudSnapshot(actor);
-  const metadata = local.snapshot.metadata as Record<string, any>;
+  const localSnapshot = local.snapshot as Record<string, any>;
+  const metadata = localSnapshot.metadata as Record<string, any>;
   const shopKey = String(metadata.shopSyncKey || '').trim().toLowerCase();
   if (!shopKey || !/^[a-z0-9._-]{2,80}_\d{9}$/.test(shopKey)) {
     activeSecret = '';
@@ -593,7 +594,7 @@ export async function startIosLanHub(actor: Staff): Promise<BeBossLanHubStatus> 
 
   activeAdvertiser = new (Zeroconf as any)();
   activeAdvertiser.publishService(SERVICE_TYPE, 'tcp', DOMAIN, activeServiceName, PORT, {
-    shopName: String(local.snapshot.shopProfile?.shopName || 'BeBoss'),
+    shopName: String(localSnapshot.shopProfile?.shopName || 'BeBoss'),
     branchName: actor.branchName || 'Master Hub',
     role: actor.role
   });
@@ -601,7 +602,7 @@ export async function startIosLanHub(actor: Staff): Promise<BeBossLanHubStatus> 
     running: true,
     serviceName: activeServiceName,
     port: PORT,
-    shopName: String(local.snapshot.shopProfile?.shopName || 'BeBoss'),
+    shopName: String(localSnapshot.shopProfile?.shopName || 'BeBoss'),
     branchName: actor.branchName || 'Master Hub'
   };
 }
