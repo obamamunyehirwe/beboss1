@@ -435,10 +435,13 @@ fn parse_qnx_benchmark_line(line: &str) -> Result<serde_json::Value, String> {
     let ops_per_sec = get("ops_per_sec")?.parse::<f64>()
         .map_err(|_| "QNX benchmark ops_per_sec is not numeric.")?;
 
+    const REQUEST_HEADER_BYTES: u64 = 16;
+    const REPLY_HEADER_BYTES: u64 = 12;
     if iterations < 1000 || payload_bytes == 0 || payload_bytes > 16_384
-        || request_bytes < payload_bytes || reply_bytes < payload_bytes
+        || request_bytes != REQUEST_HEADER_BYTES + payload_bytes
+        || reply_bytes != REPLY_HEADER_BYTES + payload_bytes
     {
-        return Err("QNX benchmark must contain at least 1,000 iterations, a bounded payload and valid actual message lengths.".into());
+        return Err("QNX benchmark must contain at least 1,000 iterations and exact header-plus-payload Neutrino message lengths.".into());
     }
     if ![avg_us, p50_us, p95_us, p99_us, max_us, ops_per_sec].iter().all(|value| value.is_finite() && *value > 0.0) {
         return Err("QNX benchmark metrics must be finite, positive measurements.".into());
