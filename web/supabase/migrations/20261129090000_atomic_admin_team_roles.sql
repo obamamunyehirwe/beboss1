@@ -22,8 +22,8 @@ declare
   v_admin_count integer;
   v_action text;
 begin
-  if v_actor_id is null or not public.is_beboss_admin() then
-    raise exception 'Forbidden: an active Master Admin session is required.'
+  if v_actor_id is null then
+    raise exception 'Forbidden: an authenticated Master Admin session is required.'
       using errcode = '42501';
   end if;
   if p_user_id is null then
@@ -36,6 +36,12 @@ begin
   -- One global transaction lock makes the last-Master-Admin invariant safe
   -- under two concurrent promotion/demotion/revocation requests.
   perform pg_advisory_xact_lock(19062026, 1);
+  -- Re-check caller authority after waiting for the global lock. Another
+  -- transaction may have revoked this caller while it was queued here.
+  if not public.is_beboss_admin() then
+    raise exception 'Forbidden: this Master Admin session was revoked.'
+      using errcode = '42501';
+  end if;
 
   if p_role_key = 'SUPER_ADMIN' then
     v_permissions := array['*']::text[];
@@ -142,8 +148,8 @@ declare
   v_admin_count integer;
   v_has_role boolean;
 begin
-  if v_actor_id is null or not public.is_beboss_admin() then
-    raise exception 'Forbidden: an active Master Admin session is required.'
+  if v_actor_id is null then
+    raise exception 'Forbidden: an authenticated Master Admin session is required.'
       using errcode = '42501';
   end if;
   if p_user_id is null then
@@ -155,6 +161,12 @@ begin
   end if;
 
   perform pg_advisory_xact_lock(19062026, 1);
+  -- A queued caller may have been removed by the transaction that held this
+  -- lock first, so authority must be evaluated again after acquiring it.
+  if not public.is_beboss_admin() then
+    raise exception 'Forbidden: this Master Admin session was revoked.'
+      using errcode = '42501';
+  end if;
 
   select exists (
     select 1 from public.user_roles

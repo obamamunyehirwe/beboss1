@@ -3,6 +3,22 @@
 begin;
 
 do $test$
+declare
+  v_grant_definition text := pg_get_functiondef('public.admin_grant_team_role_atomic(uuid,text,text,boolean)'::regprocedure);
+  v_revoke_definition text := pg_get_functiondef('public.admin_revoke_team_role_atomic(uuid)'::regprocedure);
+begin
+  if position('perform pg_advisory_xact_lock' in v_grant_definition) = 0
+     or position('perform pg_advisory_xact_lock' in v_grant_definition) > position('if not public.is_beboss_admin()' in v_grant_definition) then
+    raise exception 'The role-grant RPC must acquire the shared lock before rechecking the caller.';
+  end if;
+  if position('perform pg_advisory_xact_lock' in v_revoke_definition) = 0
+     or position('perform pg_advisory_xact_lock' in v_revoke_definition) > position('if not public.is_beboss_admin()' in v_revoke_definition) then
+    raise exception 'The role-revoke RPC must acquire the shared lock before rechecking the caller.';
+  end if;
+end
+$test$;
+
+do $test$
 begin
   if has_function_privilege('anon', 'public.admin_grant_team_role_atomic(uuid,text,text,boolean)', 'EXECUTE')
      or has_function_privilege('anon', 'public.admin_revoke_team_role_atomic(uuid)', 'EXECUTE') then
