@@ -348,21 +348,27 @@ fn ensure_sync_outbox_tenant_column(connection: &Connection) -> Result<(), Strin
     Ok(())
 }
 
-/// Apply local database schema upgrades transactionally. user_version is the
-/// durable migration cursor, so each upgrade runs once and an interrupted DDL
-/// change rolls back with its version marker. Unknown future schemas fail closed.
-fn migrate_local_database_schema(connection: &mut Connection) -> Result<(), String> {
-    let transaction = connection.transaction().map_err(|error| error.to_string())?;
-    let current_version: i64 = transaction
+/// Reject a database produced by a newer desktop before any bootstrap DDL can
+/// alter it. The migration runner calls this again inside its transaction.
+fn ensure_supported_local_database_schema(connection: &Connection) -> Result<i64, String> {
+    let current_version: i64 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|error| format!("Could not read the local database schema version: {error}"))?;
-
     if current_version > LOCAL_DATABASE_SCHEMA_VERSION {
         return Err(format!(
             "This BeBoss Desktop release supports local database schema version {}, but this database is version {}. Update BeBoss Desktop before opening or changing this database.",
             LOCAL_DATABASE_SCHEMA_VERSION, current_version
         ));
     }
+    Ok(current_version)
+}
+
+/// Apply local database schema upgrades transactionally. user_version is the
+/// durable migration cursor, so each upgrade runs once and an interrupted DDL
+/// change rolls back with its version marker. Unknown future schemas fail closed.
+fn migrate_local_database_schema(connection: &mut Connection) -> Result<(), String> {
+    let transaction = connection.transaction().map_err(|error| error.to_string())?;
+    let current_version = ensure_supported_local_database_schema(&transaction)?;
 
     if current_version < 1 {
         // Tenant migration preserves old rows with tenant_id='' rather than
@@ -399,6 +405,7 @@ fn open_database(app:&tauri::AppHandle)->Result<Connection,String>{
    }
   }
  }else{open_keyed_database(&path,&key_seed)?};
+ ensure_supported_local_database_schema(&connection)?;
  connection.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
