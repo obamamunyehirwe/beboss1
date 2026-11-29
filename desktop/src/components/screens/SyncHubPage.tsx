@@ -30,6 +30,7 @@ export function SyncHubPage({ cloud, deviceId, offline, snapshot, shopSyncKey, o
   const [lanNotice, setLanNotice] = useState("");
   const [outbox, setOutbox] = useState(0);
   const [unassignedOutbox, setUnassignedOutbox] = useState(0);
+  const [queueStatusVerified, setQueueStatusVerified] = useState(false);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
@@ -37,19 +38,24 @@ export function SyncHubPage({ cloud, deviceId, offline, snapshot, shopSyncKey, o
   const [fleetQuery, setFleetQuery] = useState("");
 
   const loadStatus = useCallback(async () => {
-    setLoading(true); setError("");
+    setLoading(true);
+    setQueueStatusVerified(false);
+    setError("");
     try {
       if (!shopSyncKey) throw new Error("The active shop identity is unavailable; local queue records were not read.");
+      // All reads must succeed before this UI can claim the queue is empty.
       const [count, list, unassigned] = await Promise.all([
-        window.beBossDesktop.local.outboxCount(shopSyncKey).catch(() => 0),
-        window.beBossDesktop.local.pending(shopSyncKey).catch(() => [] as Pending[]),
-        window.beBossDesktop.local.unassignedOutboxCount().catch(() => 0)
+        window.beBossDesktop.local.outboxCount(shopSyncKey),
+        window.beBossDesktop.local.pending(shopSyncKey),
+        window.beBossDesktop.local.unassignedOutboxCount()
       ]);
       setOutbox(n(count));
       setPending(Array.isArray(list) ? list : []);
       setUnassignedOutbox(n(unassigned));
+      setQueueStatusVerified(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not read the local sync queue.");
+      setQueueStatusVerified(false);
+      setError(e instanceof Error ? e.message : "Could not verify the local sync queue. No zero-pending status is assumed.");
     } finally { setLoading(false); }
   }, [shopSyncKey]);
 
@@ -225,8 +231,8 @@ export function SyncHubPage({ cloud, deviceId, offline, snapshot, shopSyncKey, o
       action={<button className="btn-primary" disabled={syncing} onClick={syncNow}>{syncing ? <LoaderCircle className="spin" size={16} /> : <RefreshCw size={16} />}Sync now</button>} />
 
     <div className="stat-grid four">
-      <StatCard label="Connection" value={offline ? "Offline cache" : outbox > 0 ? "Upload pending" : cloud.verifiedChunks > 0 ? "Verified" : "Online"} sub={offline ? "Changes remain in the local queue" : outbox > 0 ? "Local transactions are waiting to upload" : cloud.verifiedChunks > 0 ? "A signed snapshot is verified" : "Online; no verified snapshot is available yet"} icon={offline ? WifiOff : Wifi} tone={offline || outbox > 0 ? "orange" : cloud.verifiedChunks > 0 ? "green" : "blue"} />
-      <StatCard label="Outbox pending" value={String(outbox)} sub={outbox ? "Transactions awaiting upload" : "No queued local transactions"} icon={CloudUpload} tone={outbox ? "orange" : "blue"} />
+      <StatCard label="Connection" value={!queueStatusVerified ? "Unknown" : offline ? "Offline cache" : outbox > 0 ? "Upload pending" : cloud.verifiedChunks > 0 ? "Verified" : "Online"} sub={!queueStatusVerified ? "Local queue could not be verified. Retry before assuming this terminal is clear." : offline ? "Changes remain in the local queue" : outbox > 0 ? "Local transactions are waiting to upload" : cloud.verifiedChunks > 0 ? "A signed snapshot is verified" : "Online; no verified snapshot is available yet"} icon={!queueStatusVerified || offline ? WifiOff : Wifi} tone={!queueStatusVerified || offline || outbox > 0 ? "orange" : cloud.verifiedChunks > 0 ? "green" : "blue"} />
+      <StatCard label="Outbox pending" value={queueStatusVerified ? String(outbox) : "—"} sub={!queueStatusVerified ? "Queue count unavailable; database read must succeed" : outbox ? "Transactions awaiting upload" : "No queued local transactions"} icon={CloudUpload} tone={!queueStatusVerified || outbox ? "orange" : "blue"} />
       <StatCard label="Verified chunks" value={String(cloud.verifiedChunks || 0)} sub="Signed snapshot integrity" icon={ShieldCheck} tone="purple" />
       <StatCard label="Last cloud sync" value={cloud.snapshotUpdatedAt ? "Synced" : "Never"} sub={lastSync} icon={CloudDownload} tone="blue" />
     </div>
@@ -275,7 +281,7 @@ export function SyncHubPage({ cloud, deviceId, offline, snapshot, shopSyncKey, o
       <p className="panel-hint">Health thresholds: recently synced within 15 minutes; delayed up to 2 hours; stale after 2 hours. “Never synced” means the cloud device registry has no successful-sync timestamp yet.</p>
     </section>
 
-    {unassignedOutbox > 0 && <div className="global-alert error" role="alert">
+    {queueStatusVerified && unassignedOutbox > 0 && <div className="global-alert error" role="alert">
       <AlertTriangle size={16} />
       <span>{unassignedOutbox.toLocaleString()} older offline transaction(s) were created before BeBoss added shop-scoped local storage. They have been quarantined and will not be uploaded to this account automatically. Contact BeBoss support or export a trusted recovery backup to identify their original shop before migration.</span>
     </div>}
@@ -319,7 +325,8 @@ export function SyncHubPage({ cloud, deviceId, offline, snapshot, shopSyncKey, o
 
     <section className="panel span-2">
       <div className="panel-heading"><div><span className="eyebrow muted">OFFLINE QUEUE</span><h3>Pending transactions</h3></div><button className="btn-outline small" disabled={loading} onClick={() => void loadStatus()}><RefreshCw size={14} className={loading ? "spin" : ""} />Refresh status</button></div>
-      {pending.length === 0 ? <div className="empty-state compact"><span><CheckCircle2 size={22} /></span><strong>No pending transactions</strong><p>This terminal currently has no queued local changes. Check the last verified cloud snapshot above to confirm the remote state.</p></div>
+      {!queueStatusVerified ? <div className="empty-state compact"><span><AlertTriangle size={22} /></span><strong>Local queue status is not verified</strong><p>BeBoss could not confirm the encrypted outbox and pending records. Retry the status check before assuming that all changes have synchronized.</p></div>
+        : pending.length === 0 ? <div className="empty-state compact"><span><CheckCircle2 size={22} /></span><strong>No pending transactions</strong><p>This terminal currently has no queued local changes. Check the last verified cloud snapshot above to confirm the remote state.</p></div>
         : <div className="table-wrap"><table><thead><tr><th>Operation</th><th>Queued</th><th>Version (HLC)</th><th className="right">Action</th></tr></thead><tbody>
           {pending.map((item) => <tr key={s(item.id) || s(item.hlc)}><td className="strong">{opLabel(s(item.payload?.__op || item.payload?.operation || ""))}</td><td><span className="status-pill warn">QUEUED</span></td><td className="mono">{s(item.hlc)}</td><td className="right"><button className="btn-outline small" disabled={syncing} onClick={syncNow}><CloudUpload size={13} />Upload</button></td></tr>)}
         </tbody></table></div>}
