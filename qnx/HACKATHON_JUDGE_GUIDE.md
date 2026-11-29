@@ -37,6 +37,7 @@ The guest implementation uses:
 9. The POS resource-manager test client performs POSIX `open`, `write`, `lseek` and `read` against `/dev/beboss/pos0`.
 10. From the desktop QNX workbench, enable the saved guest receipt route and send the built-in TEST ONLY diagnostic receipt through the host TCP client. The QNX bridge must log `TCP_RECEIPT_ACCEPTED` after its Neutrino agent acknowledgement.
 11. BeBoss Desktop validates the complete QEMU guest log and writes `beboss-qnx-acceptance-report.json`, including the guest-log SHA-256 and measured benchmark values.
+12. Select **Export judge evidence bundle**. BeBoss revalidates the current guest-log hash, source-to-binary build attestation and staging manifest, then creates a TAR.GZ containing the guest log, reports, five compiled programs, hashes, sources and reproduction documents, with a per-file SHA-256 index.
 
 ## Reproduce the guest acceptance sequence
 
@@ -88,7 +89,7 @@ The watchdog test deliberately induces a 4.5-second heartbeat gap. The guest edg
 ## Relevant source files
 
 - `desktop/src/components/screens/QnxDevelopmentPage.tsx` — desktop QNX workbench UI.
-- `desktop/src-tauri/src/qnx.rs` — SDK probe, qcc build, image staging, QEMU commands, log validation and acceptance report.
+- `desktop/src-tauri/src/qnx.rs` — SDK probe, qcc build, source-to-binary attestation, image staging, QEMU commands, log validation, receipt checksum verification, acceptance report and judge evidence archive.
 - `desktop/src-tauri/src/main.rs` — registered native Tauri commands and receipt routing.
 - `qnx/edge-agent/protocol.h` — shared message protocol.
 - `qnx/edge-agent/main.c` — Neutrino edge-agent, receipt acknowledgement and watchdog.
