@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { showBeBossAlert } from './presentation';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { BeBossText as Text, showBeBossAlert } from './presentation';
 import { Camera, useCameraPermission } from 'react-native-vision-camera';
 import { CodeScanner } from 'react-native-vision-camera-barcode-scanner';
 import { BleManager, Device } from 'react-native-ble-plx';
