@@ -1943,7 +1943,14 @@ Deno.serve(async (req: Request) => {
     if (desktopRequest && action !== "register_desktop" && action !== "device_enroll") {
       const hasAnyDeviceCredential = !!req.headers.get("X-BeBoss-Device-ID") || !!req.headers.get("X-BeBoss-Device-Token");
       if (hasAnyDeviceCredential || owner.shop.legacy_sync_disabled === true || !req.headers.get("X-BeBoss-Client")) {
-        await requireDesktopDeviceCredential(req, admin, config.publishableKey, owner);
+        try {
+          await requireDesktopDeviceCredential(req, admin, config.publishableKey, owner);
+        } catch (credentialError) {
+          const message = credentialError instanceof Error
+            ? credentialError.message
+            : "The desktop device credential is invalid or revoked.";
+          return json(403, { ok: false, message });
+        }
       }
       // Compatibility window: pre-enrollment desktop releases continue to work
       // while this shop has not completed its owner-approved device cutover.
