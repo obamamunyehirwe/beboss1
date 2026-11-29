@@ -48,5 +48,3 @@ verify_jwt = false
 [functions.ios-device-auth]
 verify_jwt = false
 
-[functions.send-auth-sms]
-verify_jwt = false
