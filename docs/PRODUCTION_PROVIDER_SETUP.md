@@ -18,7 +18,7 @@ The app's `request-desktop-owner-otp` Edge Function validates the registered sho
 
 ### Retire the legacy SMS hook and remove its Edge Function secrets
 
-The repository includes `scripts/retire-africastalking-otp.ps1`. It uses the Supabase Management API to disable and detach only the legacy Send SMS Auth Hook, then delete only the five legacy Edge Function secret names used by the old adapter. It reads back the hosted Auth configuration and secret-name inventory before reporting success. It never prints or stores secret values and leaves unrelated BeBoss secrets untouched.
+The repository includes `scripts/retire-africastalking-otp.ps1`. It uses the Supabase Management API to disable and detach only the legacy Send SMS Auth Hook, then delete only the five legacy Edge Function secret names used by the old adapter. It reads back the hosted Auth configuration and secret-name inventory before reporting success. It never prints or stores secret values and leaves unrelated BeBoss secrets untouched. It also disables Supabase anonymous Auth sign-ins (the BeBoss codebase has no anonymous sign-in flow) and independently attempts to enable leaked-password protection; that feature requires Supabase Pro or above, and a plan restriction is reported as a warning without blocking the SMS retirement.
 
 Create a scoped Supabase Personal Access Token for this project with:
 - Auth configuration read/write and project admin write permissions
@@ -34,7 +34,7 @@ $env:SUPABASE_ACCESS_TOKEN = [System.Net.NetworkCredential]::new("", $secureToke
 Remove-Item Env:SUPABASE_ACCESS_TOKEN
 ```
 
-The dry run lists the exact secret names that would be deleted and changes nothing. The execution disables `hook_send_sms_enabled`, clears the hook URI and signing secret, deletes only `AFRICASTALKING_ENV`, `AFRICASTALKING_USERNAME`, `AFRICASTALKING_API_KEY`, `AFRICASTALKING_FROM`, and `SEND_SMS_HOOK_SECRET`, then verifies both changes. The deletion is permanent; do not run it if you still use those values for another integration.
+The dry run lists the exact secret names that would be deleted and changes nothing. The execution disables `hook_send_sms_enabled`, clears the hook URI and signing secret, deletes only `AFRICASTALKING_ENV`, `AFRICASTALKING_USERNAME`, `AFRICASTALKING_API_KEY`, `AFRICASTALKING_FROM`, and `SEND_SMS_HOOK_SECRET`, then verifies both changes. It then disables anonymous Auth sign-ins and reads the setting back. Leaked-password protection is enabled and verified when the project plan supports it. The secret deletion is permanent; do not run it if you still use those values for another integration.
 
 The script does not configure an SMS vendor account. A real SMS provider must be configured separately under Supabase Dashboard → Authentication → Providers → Phone. The provider and Phone sign-in status are displayed by the script so a missing gateway is not mistaken for successful SMS readiness.
 
