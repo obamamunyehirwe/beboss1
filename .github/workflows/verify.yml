@@ -396,58 +396,34 @@ jobs:
           gradle-version: "9.6.0"
           validate-wrappers: false
 
-      - name: Inspect generated Android BuildConfig before compilation
+      - name: Generate and inspect Android debug BuildConfig
         run: |
-          gradle :app:generateSecureDebugBuildConfig :app:generateTransitionDebugBuildConfig --stacktrace
-          echo "----- Locating flavor-specific generated BuildConfig.java files -----"
-          mapfile -t configs < <(find app/build/generated -type f -name BuildConfig.java)
-          printf '%s\n' "${configs[@]}"
-          if [ "${#configs[@]}" -ne 2 ]; then
-            echo "Expected exactly two generated BuildConfig.java files (secure and transition), found ${#configs[@]}."
+          gradle :app:generateDebugBuildConfig --stacktrace
+          config_file="$(find app/build/generated -type f -name BuildConfig.java | head -n 1)"
+          if [ -z "$config_file" ] || [ ! -f "$config_file" ]; then
+            echo "The Android debug BuildConfig.java file was not generated."
             exit 1
           fi
-          secure_config=""
-          transition_config=""
-          for config_file in "${configs[@]}"; do
-            if grep -Fq 'BEBOSS_SECURITY_PEPPER' "$config_file"; then
-              transition_config="$config_file"
-            else
-              secure_config="$config_file"
-            fi
-          done
-          if [ -z "$secure_config" ] || [ -z "$transition_config" ]; then
-            echo "Could not identify both secure and transition Android BuildConfig files."
-            exit 1
-          fi
-          echo "Secure variant: $secure_config"
-          echo "Transition variant: $transition_config"
-          sed -n '1,45p' "$secure_config"
+          echo "Android debug BuildConfig: $config_file"
+          sed -n '1,45p' "$config_file"
 
       - name: Verify server-only credentials are not embedded in Android
         shell: bash
         run: |
-          config="$(find app/build/generated -type f -name BuildConfig.java | while read -r file; do if ! grep -Fq 'BEBOSS_SECURITY_PEPPER' "$file"; then printf '%s\n' "$file"; fi; done | head -n 1)"
-          transition="$(find app/build/generated -type f -name BuildConfig.java | while read -r file; do if grep -Fq 'BEBOSS_SECURITY_PEPPER' "$file"; then printf '%s\n' "$file"; fi; done | head -n 1)"
-          if [ -z "$config" ] || [ -z "$transition" ]; then
-            echo "Both secret-free secure and migration-only transition BuildConfig files are required."
+          config_file="$(find app/build/generated -type f -name BuildConfig.java | head -n 1)"
+          if [ -z "$config_file" ] || [ ! -f "$config_file" ]; then
+            echo "Cannot verify Android credentials because BuildConfig.java is missing."
             exit 1
           fi
-          if grep -Eq 'AFRICASTALKING_|AIRTEL_MONEY_|MTN_MOMO_|SEND_SMS_HOOK_SECRET|FLW_SECRET_KEY|STRIPE_SECRET_KEY|SUPABASE_SERVICE_ROLE_KEY|BEBOSS_DATASHARE_HMAC_SECRET|BEBOSS_SECURITY_PEPPER' "$config"; then
-            echo "The final secure Android variant embedded a server credential or migration-only compatibility secret."
+          if grep -Eq 'AFRICASTALKING_|AIRTEL_MONEY_|MTN_MOMO_|SEND_SMS_HOOK_SECRET|FLW_SECRET_KEY|STRIPE_SECRET_KEY|SUPABASE_SERVICE_ROLE_KEY|BEBOSS_DATASHARE_HMAC_SECRET|BEBOSS_SECURITY_PEPPER' "$config_file"; then
+            echo "Android BuildConfig contains a server credential or deprecated migration-only secret."
             exit 1
           fi
-          if ! grep -Fq 'BEBOSS_SECURITY_PEPPER' "$transition"; then
-            echo "The one-time transition Android variant is missing its protected legacy credential pepper."
-            exit 1
-          fi
-          if grep -Fq 'BEBOSS_DATASHARE_HMAC_SECRET' "$transition"; then
-            echo "The Android transition variant must not embed the old global DataShare key."
-            exit 1
-          fi
-          if grep -Fq ' = ;' "$config"; then
+          if grep -Fq ' = ;' "$config_file"; then
             echo "Android BuildConfig contains an invalid empty Java constant."
             exit 1
           fi
+          echo "Android BuildConfig contains no server-only credential or legacy DataShare/credential secret."
 
       - name: Validate standalone Android signing helper scripts
         shell: pwsh
@@ -461,7 +437,7 @@ jobs:
         run: |
           for attempt in 1 2 3; do
             echo "Android unit-test attempt ${attempt}/3"
-            if gradle :app:testSecureDebugUnitTest :app:testTransitionDebugUnitTest --stacktrace; then
+            if gradle :app:testDebugUnitTest --stacktrace; then
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then
@@ -483,7 +459,7 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio
           disable-animations: true
-          script: gradle :app:connectedSecureDebugAndroidTest --stacktrace
+          script: gradle :app:connectedDebugAndroidTest --stacktrace
 
       # Always run the remaining independent release-safety and compile checks
       # even when a hosted Android emulator fails to start.
@@ -512,4 +488,4 @@ jobs:
 
       - name: Compile Android debug variant for CI validation only
         if: ${{ always() && !cancelled() }}
-        run: gradle :app:assembleSecureDebug :app:assembleTransitionDebug --stacktrace
+        run: gradle :app:assembleDebug --stacktrace
