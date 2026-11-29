@@ -46,7 +46,7 @@ describe('Master Admin executive PDF export', () => {
       paymentRequests: [{ id: 'p1', status: 'PENDING_VERIFICATION', shop_name: 'Test Shop', owner_username: 'owner', amount_rwf: 5000, provider: 'MTN_MOMO', created_at: 1795880000000 }],
       shops: [{ id: 's1', shop_name: 'Test Shop', owner_username: 'owner', subscription_status: 'ACTIVE', subscription_expires_at: Date.now() + 86400000, monthly_fee_rwf: 5000, branch_count: 1, worker_count: 1, device_count: 1 }],
       devices: [], shopUsers: [], unlockCodes: [], branchSnapshots: [], auditLogs: [], telemetry: [], cloudActivity: [],
-      paymentConfig: null, refreshedAt: Date.now()
+      refreshedAt: Date.now()
     }), 'base64').toString('ascii');
     expect(pdf.startsWith('%PDF-1.4')).toBe(true);
     expect(pdf).toContain('BEBOSS RETAIL - EXECUTIVE ADMIN REPORT');
