@@ -1,5 +1,6 @@
 import { createClient, type Session } from "@supabase/supabase-js";
 import { buildDesktopActionBody } from "./cloud-request";
+import { normalizeDesktopOwnerCredentials, normalizeDesktopOwnerPassword, normalizeOwnerPhoneE164 } from "./owner-auth";
 
 const url = import.meta.env.VITE_SUPABASE_URL?.trim();
 const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
@@ -152,6 +153,47 @@ export type DesktopAction =
   | "verify_branch_share"
   | "lan_pairing_credentials";
 
+export async function signInOwnerWithPassword(credentials: OwnerCredentials, password: string) {
+  const normalized = normalizeDesktopOwnerCredentials(credentials.username, credentials.phone);
+  const secret = normalizeDesktopOwnerPassword(password);
+  const { data, error } = await authClient.auth.signInWithPassword({
+    phone: normalized.phone,
+    password: secret
+  });
+  if (error || !data.session || !data.user) {
+    const detail = error?.message?.toLowerCase() ?? "";
+    if (detail.includes("invalid login") || detail.includes("invalid credentials")) {
+      throw new Error("The shop username, registered phone or password is incorrect. For first-time desktop access, use the one-time password setup.");
+    }
+    throw new Error(error?.message || "Supabase Auth did not return an owner session.");
+  }
+
+  const signedInPhone = data.user.phone ? normalizeOwnerPhoneE164(data.user.phone) : "";
+  if (!data.user.phone_confirmed_at || signedInPhone !== normalized.phone) {
+    await authClient.auth.signOut().catch(() => undefined);
+    throw new Error("This account is not confirmed for the registered shop-owner phone. Use the one-time password setup to verify it.");
+  }
+  return data.session;
+}
+
+/**
+ * Link a password to the phone-authenticated owner account. This is used only
+ * after the one-time SMS setup flow; normal desktop sign-ins never request OTP.
+ * The raw password is sent only to Supabase Auth over HTTPS and is never stored
+ * in desktop secure storage or the BeBoss business database.
+ */
+export async function setOwnerPassword(password: string) {
+  const secret = normalizeDesktopOwnerPassword(password);
+  const { data: current, error: sessionError } = await authClient.auth.getSession();
+  if (sessionError || !current.session?.user?.phone) {
+    throw new Error("Verify the registered shop-owner phone before setting a desktop password.");
+  }
+  const { data, error } = await authClient.auth.updateUser({ password: secret });
+  if (error || !data.user) {
+    throw new Error(error?.message || "Supabase Auth could not save the desktop password.");
+  }
+}
+
 export async function requestOwnerOtp(credentials: OwnerCredentials) {
   const response = await fetch(url + "/functions/v1/request-desktop-owner-otp", {
     method: "POST",
@@ -184,7 +226,7 @@ export async function callDesktopApi<T = Record<string, unknown>>(
 ): Promise<T> {
   const { data: sessionData } = await authClient.auth.getSession();
   const session = sessionData.session;
-  if (!session?.access_token) throw new OwnerAuthorizationError("Your owner session has expired. Verify your phone again.");
+  if (!session?.access_token) throw new OwnerAuthorizationError("Your owner session has expired. Sign in with your registered username, phone and password.");
 
   const { data, error } = await authClient.functions.invoke("beboss-desktop", {
     body: buildDesktopActionBody(action, credentials, payload)
@@ -226,13 +268,7 @@ export function currentSession(): Promise<Session | null> {
 }
 
 export function toOwnerPhoneE164(value: string) {
-  const digits = value.replace(/\D/g, "");
-  const local =
-    digits.length === 9 ? digits :
-    digits.startsWith("250") && digits.length === 12 ? digits.slice(3) :
-    digits.startsWith("0") && digits.length === 10 ? digits.slice(1) : "";
-  if (!/^7\d{8}$/.test(local)) throw new Error("Enter the Rwanda mobile number registered to the BeBoss shop.");
-  return "+250" + local;
+  return normalizeOwnerPhoneE164(value);
 }
 
 export function ownerTenantKey(username: string, phone: string) {
