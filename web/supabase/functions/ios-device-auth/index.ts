@@ -11,6 +11,12 @@ import {
 } from "../_shared/device-credentials.ts";
 
 type Row = Record<string, unknown>;
+
+function toOwnedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
 type AdminClient = ReturnType<typeof createClient<any>>;
 
 const corsHeaders = {
@@ -1092,6 +1098,291 @@ async function handleIosSnapshotAction(
   };
 }
 
+
+type ApnsEnvironment = "sandbox" | "production";
+type ApnsTarget = {
+  id: string;
+  device_id: string;
+  branch_id: string;
+  apns_token: string;
+  environment: ApnsEnvironment;
+};
+type ApnsMessage = {
+  category: string;
+  title?: string;
+  body?: string;
+  eventId: string;
+  silent?: boolean;
+};
+
+function apnsSettings() {
+  const key = (Deno.env.get("APNS_AUTH_KEY_P8") || "").replace(/\\n/g, "\n").trim();
+  const keyId = (Deno.env.get("APNS_KEY_ID") || "").trim();
+  const teamId = (Deno.env.get("APNS_TEAM_ID") || "").trim();
+  const topic = (Deno.env.get("APNS_TOPIC") || "rw.beboss.ios").trim();
+  return { key, keyId, teamId, topic, configured: !!key && !!keyId && !!teamId && !!topic };
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+  }
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+function decodePrivateKeyPem(pem: string): Uint8Array {
+  const base64 = pem.replace(/-----BEGIN PRIVATE KEY-----/g, "")
+    .replace(/-----END PRIVATE KEY-----/g, "").replace(/\s/g, "");
+  if (!base64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
+    throw new Error("The APNs signing key is not a valid PKCS#8 PEM value.");
+  }
+  const binary = atob(base64);
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+
+function joseEcdsaSignature(signature: Uint8Array): Uint8Array {
+  // Web Crypto normally returns the 64-byte IEEE-P1363 form. Also accept DER
+  // so the APNs JWT remains portable across supported Edge runtimes.
+  if (signature.length === 64) return signature;
+  let offset = 0;
+  if (signature[offset++] !== 0x30) throw new Error("The APNs ECDSA signature format is invalid.");
+  let sequenceLength = signature[offset++];
+  if (sequenceLength & 0x80) {
+    const count = sequenceLength & 0x7f;
+    sequenceLength = 0;
+    for (let index = 0; index < count; index++) sequenceLength = (sequenceLength << 8) | signature[offset++];
+  }
+  if (offset + sequenceLength > signature.length) throw new Error("The APNs ECDSA signature is truncated.");
+  const readInteger = (): Uint8Array => {
+    if (signature[offset++] !== 0x02) throw new Error("The APNs ECDSA signature integer is invalid.");
+    const length = signature[offset++];
+    let value = signature.slice(offset, offset + length);
+    offset += length;
+    while (value.length > 32 && value[0] === 0) value = value.slice(1);
+    if (value.length > 32) throw new Error("The APNs ECDSA signature integer is too large.");
+    const padded = new Uint8Array(32);
+    padded.set(value, 32 - value.length);
+    return padded;
+  };
+  const r = readInteger();
+  const s = readInteger();
+  const output = new Uint8Array(64);
+  output.set(r, 0);
+  output.set(s, 32);
+  return output;
+}
+
+let cachedApnsProviderToken = "";
+let cachedApnsProviderTokenAt = 0;
+async function getApnsProviderToken(): Promise<string> {
+  const settings = apnsSettings();
+  if (!settings.configured) throw new Error("APNs signing secrets are not configured on BeBoss Cloud.");
+  const now = Math.floor(Date.now() / 1000);
+  if (cachedApnsProviderToken && now - cachedApnsProviderTokenAt < 50 * 60) return cachedApnsProviderToken;
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    toOwnedArrayBuffer(decodePrivateKeyPem(settings.key)),
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["sign"]
+  );
+  const header = bytesToBase64Url(new TextEncoder().encode(JSON.stringify({ alg: "ES256", kid: settings.keyId })));
+  const claims = bytesToBase64Url(new TextEncoder().encode(JSON.stringify({ iss: settings.teamId, iat: now })));
+  const unsigned = header + "." + claims;
+  const signature = new Uint8Array(await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" },
+    key,
+    new TextEncoder().encode(unsigned)
+  ));
+  cachedApnsProviderToken = unsigned + "." + bytesToBase64Url(joseEcdsaSignature(signature));
+  cachedApnsProviderTokenAt = now;
+  return cachedApnsProviderToken;
+}
+
+function apnsPayload(message: ApnsMessage): Row {
+  const aps: Row = message.silent
+    ? { "content-available": 1 }
+    : {
+        alert: {
+          title: (message.title || "BeBoss").slice(0, 100),
+          body: (message.body || "Your shop has an update.").slice(0, 240)
+        },
+        sound: "default",
+        "thread-id": "beboss-" + message.category
+      };
+  return {
+    aps,
+    app: "BeBoss",
+    category: message.category,
+    eventId: message.eventId,
+    silent: message.silent === true
+  };
+}
+
+async function deliverApns(
+  admin: any,
+  target: ApnsTarget,
+  message: ApnsMessage,
+  providerToken: string
+): Promise<{ delivered: boolean; status: number; reason: string }> {
+  const settings = apnsSettings();
+  const host = target.environment === "sandbox"
+    ? "https://api.sandbox.push.apple.com"
+    : "https://api.push.apple.com";
+  const headers: Record<string, string> = {
+    "authorization": "bearer " + providerToken,
+    "apns-topic": settings.topic,
+    "apns-push-type": message.silent ? "background" : "alert",
+    "apns-priority": message.silent ? "5" : "10",
+    "apns-expiration": message.silent ? "0" : String(Math.floor(Date.now() / 1000) + 3600),
+    "content-type": "application/json"
+  };
+  if (!message.silent) headers["apns-collapse-id"] = ("BeBoss-" + message.eventId).slice(0, 64);
+  const response = await fetch(host + "/3/device/" + encodeURIComponent(target.apns_token), {
+    method: "POST",
+    headers,
+    body: JSON.stringify(apnsPayload(message))
+  });
+  const responseText = await response.text();
+  if (response.status === 410) {
+    await admin.from("ios_push_tokens").update({
+      is_active: false,
+      updated_at: new Date().toISOString()
+    }).eq("id", target.id);
+    return { delivered: false, status: response.status, reason: "APNs reported an unregistered device token." };
+  }
+  if (!response.ok) {
+    return { delivered: false, status: response.status, reason: responseText.slice(0, 300) || "APNs rejected the notification." };
+  }
+  return { delivered: true, status: response.status, reason: "" };
+}
+
+async function registerIosPushToken(
+  req: Request, url: string, publishableKey: string, admin: any, body: Row
+): Promise<Row> {
+  const device = await authorizeIosDevice(req, url, publishableKey);
+  const token = text(body.token).trim().toLowerCase();
+  const environment = text(body.environment).trim().toLowerCase();
+  if (!/^(?:[a-f0-9]{64,256})$/.test(token) || token.length % 2 !== 0 ||
+      (environment !== "sandbox" && environment !== "production")) {
+    throw new Error("The APNs device token or APNs environment is invalid.");
+  }
+  const tokenHash = await sha256Hex(token);
+  const now = new Date().toISOString();
+  const { error } = await admin.from("ios_push_tokens").upsert({
+    shop_id: device.shopId,
+    device_id: device.deviceId,
+    user_id: device.assignedUserId,
+    branch_id: device.branchId,
+    apns_token: token,
+    token_hash: tokenHash,
+    environment,
+    is_active: true,
+    last_seen_at: now,
+    updated_at: now
+  }, { onConflict: "shop_id,device_id" });
+  if (error) throw new Error("The APNs token could not be registered securely: " + error.message);
+  return {
+    ok: true,
+    registered: true,
+    apnsConfigured: apnsSettings().configured,
+    environment
+  };
+}
+
+async function removeIosPushToken(
+  req: Request, url: string, publishableKey: string, admin: any
+): Promise<Row> {
+  const device = await authorizeIosDevice(req, url, publishableKey);
+  const { error } = await admin.from("ios_push_tokens")
+    .delete().eq("shop_id", device.shopId).eq("device_id", device.deviceId);
+  if (error) throw new Error("The APNs registration could not be removed: " + error.message);
+  return { ok: true, removed: true };
+}
+
+async function sendIosPushBroadcast(
+  req: Request, url: string, publishableKey: string, admin: any, body: Row
+): Promise<Row> {
+  const device = await authorizeIosDevice(req, url, publishableKey);
+  const category = text(body.category).trim();
+  const allowed = new Set(["sales", "inventory", "debts", "sync", "targets", "security", "transfers"]);
+  if (!allowed.has(category)) throw new Error("The BeBoss notification category is not supported.");
+  if (device.role === "CASHIER" && category !== "sales") {
+    throw new Error("Cashier devices may only broadcast sale notifications.");
+  }
+  if (device.role !== "OWNER" && !device.branchId) {
+    throw new Error("A branch assignment is required to broadcast shop notifications.");
+  }
+  const title = text(body.title).trim().slice(0, 100);
+  const content = text(body.body).trim().slice(0, 240);
+  if (!title || !content) throw new Error("A notification title and message are required.");
+  const eventId = text(body.eventId).trim().slice(0, 64) || crypto.randomUUID();
+  let query = admin.from("ios_push_tokens")
+    .select("id,device_id,branch_id,apns_token,environment")
+    .eq("shop_id", device.shopId).eq("is_active", true)
+    .neq("device_id", device.deviceId).limit(100);
+  if (device.role !== "OWNER") query = query.eq("branch_id", device.branchId);
+  const { data, error } = await query;
+  if (error) throw new Error("Registered iPhone notification targets could not be loaded: " + error.message);
+  const targets = (Array.isArray(data) ? data : []) as ApnsTarget[];
+  if (!apnsSettings().configured) {
+    return { ok: true, configured: false, targetCount: targets.length, deliveredCount: 0, message: "APNs credentials are not configured on BeBoss Cloud yet." };
+  }
+  const providerToken = await getApnsProviderToken();
+  const results = await Promise.all(targets.map(target => deliverApns(admin, target, {
+    category, title, body: content, eventId
+  }, providerToken).catch(error => ({
+    delivered: false, status: 0, reason: error instanceof Error ? error.message : "APNs delivery failed."
+  }))));
+  return {
+    ok: true,
+    configured: true,
+    targetCount: targets.length,
+    deliveredCount: results.filter(result => result.delivered).length,
+    failedCount: results.filter(result => !result.delivered).length
+  };
+}
+
+async function sendIosSyncWakeup(
+  req: Request, url: string, publishableKey: string, admin: any
+): Promise<void> {
+  if (!apnsSettings().configured) return;
+  const device = await authorizeIosDevice(req, url, publishableKey);
+  const now = Date.now();
+  const cutoff = now - 20 * 60 * 1000;
+  let query = admin.from("ios_push_tokens")
+    .select("id,device_id,branch_id,apns_token,environment,last_sync_wakeup_at")
+    .eq("shop_id", device.shopId).eq("is_active", true)
+    .neq("device_id", device.deviceId)
+    .lt("last_sync_wakeup_at", cutoff).limit(100);
+  if (device.role !== "OWNER" && device.branchId) query = query.eq("branch_id", device.branchId);
+  const { data, error } = await query;
+  if (error) throw new Error("The iOS sync wake-up targets could not be loaded: " + error.message);
+  const targets = (Array.isArray(data) ? data : []) as ApnsTarget[];
+  if (!targets.length) return;
+  const providerToken = await getApnsProviderToken();
+  await Promise.all(targets.map(async target => {
+    // Atomically claim this device's 20-minute wake-up window so concurrent
+    // terminal uploads do not flood APNs with silent pushes.
+    const claim = await admin.from("ios_push_tokens")
+      .update({ last_sync_wakeup_at: now })
+      .eq("id", target.id)
+      .lt("last_sync_wakeup_at", cutoff)
+      .select("id")
+      .maybeSingle();
+    if (claim.error || !claim.data) return;
+    await deliverApns(admin, target, {
+      category: "sync",
+      eventId: "sync-" + crypto.randomUUID(),
+      silent: true
+    }, providerToken).catch(error => {
+      console.warn("[BeBoss APNs sync wake-up]", error instanceof Error ? error.message : "delivery failed");
+      return { delivered: false, status: 0, reason: "delivery failed" };
+    });
+  }));
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json(405, { ok: false, message: "Method not allowed." });
@@ -1120,6 +1411,15 @@ Deno.serve(async (req: Request) => {
     if (body.action === "lan_secret") {
       return json(200, await getIosLanSecret(req, url, publishableKey, admin));
     }
+    if (body.action === "push_register") {
+      return json(200, await registerIosPushToken(req, url, publishableKey, admin, body));
+    }
+    if (body.action === "push_remove") {
+      return json(200, await removeIosPushToken(req, url, publishableKey, admin));
+    }
+    if (body.action === "push_broadcast") {
+      return json(200, await sendIosPushBroadcast(req, url, publishableKey, admin, body));
+    }
     if (body.action === "sync_status" || body.action === "sync_download" || body.action === "sync_upload" ||
         body.action === "share_export" || body.action === "share_import" ||
         body.action === "share_export_file" || body.action === "share_import_raw") {
@@ -1128,6 +1428,13 @@ Deno.serve(async (req: Request) => {
         return json(413, { ok: false, message: "The iPhone snapshot request exceeds the safe upload size." });
       }
       const result = await handleIosSnapshotAction(text(body.action), req, body, { url, serviceKey, publishableKey }, admin);
+      if (body.action === "sync_upload" && result.accepted === true) {
+        try {
+          await sendIosSyncWakeup(req, url, publishableKey, admin);
+        } catch (pushError) {
+          console.warn("[BeBoss APNs sync wake-up]", pushError instanceof Error ? pushError.message : "delivery skipped");
+        }
+      }
       return json(200, result);
     }
     return json(400, { ok: false, message: "Unsupported iPhone device-auth operation." });
