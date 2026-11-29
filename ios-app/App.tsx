@@ -55,9 +55,11 @@ import {
 } from './src/services/lan-sync';
 import {
   getBeBossNotificationPermission, requestBeBossNotificationPermission,
-  sendBeBossLocalNotification, sendBeBossNotificationTest
+  registerBeBossRemotePush, subscribeBeBossRemoteNotifications,
+  getPendingBeBossRemoteNotification, sendBeBossLocalNotification, sendBeBossNotificationTest,
+  removeBeBossRemotePushRegistration, type BeBossRemoteNotification
 } from './src/services/notifications';
-import { configureIosBackgroundFetch, setIosBackgroundSyncEnabled } from './src/services/background-sync';
+import { configureIosBackgroundFetch, runEnrolledBackgroundCloudSync, setIosBackgroundSyncEnabled } from './src/services/background-sync';
 
 type Screen = 'dashboard' | 'pos' | 'inventory' | 'customers' | 'sales' | 'reports' | 'purchases' | 'branches' | 'staff' | 'sync' | 'subscription' | 'settings' | 'admin';
 type ModalName = 'product' | 'adjust' | 'customer' | 'payment' | 'checkout' | 'quickSale' | 'purchase' | 'branch' | 'transfer' | 'staff' | 'settings' | 'scanner' | 'backup' | null;
@@ -145,6 +147,7 @@ function AppRoot(): React.JSX.Element {
   const [lanHubStatus, setLanHubStatus] = useState<BeBossLanHubStatus | null>(null);
   const [lanIpInput, setLanIpInput] = useState('');
   const [notificationPermission, setNotificationPermission] = useState(false);
+  const [remotePushStatus, setRemotePushStatus] = useState('Not registered');
   const [wifiPrinterHostInput, setWifiPrinterHostInput] = useState('');
   const [wifiPrinterPortInput, setWifiPrinterPortInput] = useState('9100');
   const [discoveredWifiPrinters, setDiscoveredWifiPrinters] = useState<DiscoveredWifiPrinter[]>([]);
@@ -188,6 +191,53 @@ function AppRoot(): React.JSX.Element {
       mounted = false;
       void setIosBackgroundSyncEnabled(false);
     };
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !iosDeviceEnrolled || !notificationPermission) return;
+    let mounted = true;
+    setRemotePushStatus('Registering with Apple Push Notification service…');
+    void registerBeBossRemotePush().then(result => {
+      if (!mounted) return;
+      if (!result?.registered) {
+        setRemotePushStatus('Waiting for Apple device token');
+      } else if (result.apnsConfigured) {
+        setRemotePushStatus('Registered · server delivery configured');
+      } else {
+        setRemotePushStatus('Registered · Apple server key required');
+      }
+    }).catch((caught: any) => {
+      if (mounted) setRemotePushStatus(caught?.message || 'Remote registration failed');
+    });
+    return () => { mounted = false; };
+  }, [iosDeviceEnrolled, notificationPermission]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const openNotification = (notification: BeBossRemoteNotification) => {
+      if (notification.app !== 'BeBoss') return;
+      const destination: Partial<Record<string, Screen>> = {
+        sales: 'sales', inventory: 'inventory', debts: 'customers', sync: 'sync',
+        targets: 'reports', security: 'settings', transfers: 'branches'
+      };
+      const target = notification.category ? destination[notification.category] : undefined;
+      if (target) setScreen(target);
+    };
+    const unsubscribe = subscribeBeBossRemoteNotifications(notification => {
+      if (notification.app !== 'BeBoss' || notification.silent !== true || notification.category !== 'sync') return;
+      void runEnrolledBackgroundCloudSync().then(result => {
+        if (result.state === 'SYNCED') {
+          setDiagnostics(previous => ({
+            ...previous, pending: result.remaining ?? previous.pending, failed: 0,
+            lastSyncAt: result.updatedAt ?? Date.now()
+          }));
+        }
+      }).catch(() => undefined);
+    }, openNotification);
+    void getPendingBeBossRemoteNotification().then(notification => {
+      if (notification) openNotification(notification);
+    }).catch(() => undefined);
+    return unsubscribe;
   }, []);
 
   useEffect(() => {
@@ -2205,15 +2255,34 @@ function AppRoot(): React.JSX.Element {
         { label: 'System', value: 'SYSTEM' }, { label: 'Light', value: 'LIGHT' }, { label: 'Dark', value: 'DARK' }
       ]} value={devicePreferences.theme} onChange={value => { void updateDevicePreferences({ theme: value as BeBossTheme }); }} />
       <SectionHeader title="Notifications" />
-      <Text style={styles.muted}>Local iPhone alerts mirror Android’s on-device sales, inventory, debt, sync, target, transfer and security alerts. These are local notifications; remote APNs push is not configured.</Text>
+      <Text style={styles.muted}>BeBoss uses local alerts on this iPhone and APNs for remote notifications to other enrolled iPhones in the same shop or authorized branch. Background sync wake-ups remain best-effort and depend on iOS scheduling.</Text>
       <Metric label="iPhone notification permission" value={notificationPermission ? 'Allowed' : 'Not allowed'} tone={notificationPermission ? 'green' : 'amber'} />
+      <Metric label="Remote Apple push registration" value={remotePushStatus} tone={remotePushStatus.includes('configured') ? 'green' : 'amber'} />
       <ButtonSecondary title="Enable notifications" onPress={async () => {
         const granted = await requestBeBossNotificationPermission();
         setNotificationPermission(granted);
         await updateDevicePreferences({ notificationsEnabled: granted });
+        if (granted && Platform.OS === 'ios' && iosDeviceEnrolled) {
+          try {
+            const push = await registerBeBossRemotePush();
+            setRemotePushStatus(!push?.registered ? 'Waiting for Apple device token' :
+              push.apnsConfigured ? 'Registered · server delivery configured' : 'Registered · Apple server key required');
+          } catch (caught: any) {
+            setRemotePushStatus(caught?.message || 'Remote registration failed');
+          }
+        }
         setNotice(granted ? 'BeBoss notifications are enabled on this iPhone.' : 'iOS notification permission was not granted. Change it in iPhone Settings to receive alerts.');
       }} />
       <ButtonSecondary title="Test notification" onPress={() => { void sendBeBossNotificationTest(); }} disabled={!devicePreferences.notificationsEnabled} />
+      {iosDeviceEnrolled && <ButtonSecondary title="Remove remote push registration" onPress={async () => {
+        try {
+          await removeBeBossRemotePushRegistration();
+          setRemotePushStatus('Not registered');
+          setNotice('This iPhone was removed from remote push delivery. Local alerts are unchanged.');
+        } catch (caught: any) {
+          setError(caught?.message || 'Remote push registration could not be removed.');
+        }
+      }} />}
       <SectionHeader title="Background synchronization" />
       <Text style={styles.muted}>Automatic cloud synchronization uses iOS Background Fetch. iOS controls scheduling and can defer work. BeBoss also retries on launch, foreground return and network recovery. It is not a guaranteed 15-minute timer and cannot run after the user force-quits the app.</Text>
       <SelectChips label="Automatic background cloud sync" values={[
