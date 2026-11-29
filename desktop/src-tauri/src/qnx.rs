@@ -1,3 +1,4 @@
+use flate2::{write::GzEncoder, Compression};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -17,6 +18,8 @@ const EDGE_PROTOCOL_HEADER: &str = include_str!("../../../qnx/edge-agent/protoco
 const POS_RESMGR_SOURCE: &str = include_str!("../../../qnx/edge-agent/pos_resmgr.c");
 const POS_RESMGR_TEST_SOURCE: &str = include_str!("../../../qnx/edge-agent/pos_resmgr_test.c");
 const POS_TCP_BRIDGE_SOURCE: &str = include_str!("../../../qnx/edge-agent/tcp_bridge.c");
+const QNX_README_SOURCE: &str = include_str!("../../../qnx/README.md");
+const QNX_JUDGE_GUIDE_SOURCE: &str = include_str!("../../../qnx/HACKATHON_JUDGE_GUIDE.md");
 const QNX_COMPILER_PROBE_SOURCE: &str =
     "#include <sys/neutrino.h>\nint main(void) { return 0; }\n";
 const QNX_POS_TCP_PORT: u16 = 8799;
@@ -1820,6 +1823,90 @@ pub fn qnx_read_qemu_log(
 }
 
 
+fn write_tar_octal(field: &mut [u8], value: u64) -> Result<(), String> {
+    if field.len() < 2 {
+        return Err("TAR numeric header field is too small.".into());
+    }
+    let encoded = format!("{:0width$o}\0", value, width = field.len() - 1);
+    if encoded.len() > field.len() {
+        return Err("Evidence file is too large for the TAR header format.".into());
+    }
+    field.fill(0);
+    field[..encoded.len()].copy_from_slice(encoded.as_bytes());
+    Ok(())
+}
+
+fn append_tar_entry(archive: &mut Vec<u8>, name: &str, data: &[u8]) -> Result<(), String> {
+    if name.is_empty()
+        || name.starts_with('/')
+        || name.contains('\\')
+        || name.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+        || name.as_bytes().len() > 100
+    {
+        return Err(format!("Unsafe or unsupported evidence archive path: {name}"));
+    }
+
+    let mut header = [0u8; 512];
+    header[..name.len()].copy_from_slice(name.as_bytes());
+    write_tar_octal(&mut header[100..108], 0o644)?;
+    write_tar_octal(&mut header[108..116], 0)?;
+    write_tar_octal(&mut header[116..124], 0)?;
+    write_tar_octal(&mut header[124..136], data.len() as u64)?;
+    write_tar_octal(&mut header[136..148], 0)?;
+    header[148..156].fill(b' ');
+    header[156] = b'0';
+    header[257..263].copy_from_slice(b"ustar\0");
+    header[263..265].copy_from_slice(b"00");
+
+    let checksum = header.iter().map(|byte| u64::from(*byte)).sum::<u64>();
+    let checksum_text = format!("{checksum:06o}\0 ");
+    if checksum_text.len() != 8 {
+        return Err("Could not encode the evidence archive TAR checksum.".into());
+    }
+    header[148..156].copy_from_slice(checksum_text.as_bytes());
+
+    archive.extend_from_slice(&header);
+    archive.extend_from_slice(data);
+    let padding = (512 - (data.len() % 512)) % 512;
+    if padding > 0 {
+        archive.resize(archive.len() + padding, 0);
+    }
+    Ok(())
+}
+
+fn add_evidence_file(
+    entries: &mut Vec<(String, Vec<u8>)>,
+    archive_path: &str,
+    source_path: &Path,
+) -> Result<(), String> {
+    let bytes = fs::read(source_path)
+        .map_err(|error| format!("Could not read evidence file {}: {error}", source_path.display()))?;
+    entries.push((archive_path.to_string(), bytes));
+    Ok(())
+}
+
+fn add_evidence_source(
+    entries: &mut Vec<(String, Vec<u8>)>,
+    archive_path: &str,
+    content: &str,
+) {
+    entries.push((archive_path.to_string(), content.as_bytes().to_vec()));
+}
+
+fn build_evidence_tar_gz(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
+    let mut tar_bytes = Vec::new();
+    for (name, data) in entries {
+        append_tar_entry(&mut tar_bytes, name, data)?;
+    }
+    tar_bytes.extend_from_slice(&[0u8; 1024]);
+
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(&tar_bytes)
+        .map_err(|error| format!("Could not compress the QNX evidence archive: {error}"))?;
+    encoder.finish()
+        .map_err(|error| format!("Could not finish the QNX evidence archive: {error}"))
+}
+
 #[tauri::command(rename_all = "camelCase")]
 pub fn qnx_validate_qemu_evidence(
     app: tauri::AppHandle,
@@ -1887,6 +1974,127 @@ pub fn qnx_validate_qemu_evidence(
         ),
         stderr: String::new(),
         manifest_json: Some(report_json),
+    })
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn qnx_export_evidence_bundle(
+    app: tauri::AppHandle,
+    architecture: String,
+) -> Result<QnxOperationResult, String> {
+    let qemu_directory = qemu_image_directory(&app, &architecture)?;
+    let output_directory = qemu_directory.join("output");
+    let guest_log_path = output_directory.join("qemu.out");
+    let acceptance_path = output_directory.join("beboss-qnx-acceptance-report.json");
+    let acceptance_bytes = fs::read(&acceptance_path)
+        .map_err(|error| format!("Validate QNX acceptance before exporting evidence: {error}"))?;
+    let acceptance: serde_json::Value = serde_json::from_slice(&acceptance_bytes)
+        .map_err(|error| format!("The QNX acceptance report is invalid JSON: {error}"))?;
+    if acceptance.get("validated").and_then(serde_json::Value::as_bool) != Some(true)
+        || acceptance.get("targetArchitecture").and_then(serde_json::Value::as_str) != Some(architecture.as_str())
+    {
+        return Err("The QNX acceptance report is not valid for the selected target architecture.".into());
+    }
+
+    let guest_log = fs::read(&guest_log_path)
+        .map_err(|error| format!("The current QNX guest console log is unavailable: {error}"))?;
+    let guest_log_sha256 = sha256_hex(&guest_log);
+    let accepted_log_sha256 = acceptance
+        .get("guestConsole")
+        .and_then(|value| value.get("sha256"))
+        .and_then(serde_json::Value::as_str)
+        .ok_or("The QNX acceptance report does not contain a guest-console SHA-256.")?;
+    if accepted_log_sha256 != guest_log_sha256 {
+        return Err("The QNX guest console changed after acceptance validation. Validate the current log again before exporting.".into());
+    }
+
+    let build_directory = edge_build_directory(&app)?;
+    let (build_report_sha256, _) = validate_qnx_build_report(&build_directory, &architecture)?;
+    let (stage_manifest_sha256, stage_manifest_text) =
+        validate_qemu_stage(&qemu_directory, &build_directory, &architecture)?;
+
+    let stage_directory = qemu_directory.join("local").join("beboss-edge");
+    let snippets_directory = qemu_directory.join("local").join("snippets");
+    let mut entries = Vec::<(String, Vec<u8>)>::new();
+
+    add_evidence_file(&mut entries, "runtime/qemu.out", &guest_log_path)?;
+    add_evidence_file(&mut entries, "runtime/acceptance-report.json", &acceptance_path)?;
+    add_evidence_file(&mut entries, "build/build-report.json", &build_directory.join("beboss-qnx-build-report.json"))?;
+    add_evidence_file(&mut entries, "build/build-report.json.sha256", &build_directory.join("beboss-qnx-build-report.json.sha256"))?;
+    add_evidence_file(&mut entries, "build/qnx-edge-agent", &build_directory.join(format!("beboss-qnx-edge-agent-{architecture}")))?;
+    add_evidence_file(&mut entries, "build/qnx-edge-agent.sha256", &build_directory.join(format!("beboss-qnx-edge-agent-{architecture}.sha256")))?;
+    add_evidence_file(&mut entries, "build/qnx-ipc-client", &build_directory.join(format!("beboss-qnx-ipc-client-{architecture}")))?;
+    add_evidence_file(&mut entries, "build/qnx-ipc-client.sha256", &build_directory.join(format!("beboss-qnx-ipc-client-{architecture}.sha256")))?;
+    add_evidence_file(&mut entries, "build/qnx-pos-resmgr", &build_directory.join(format!("beboss-qnx-pos-resmgr-{architecture}")))?;
+    add_evidence_file(&mut entries, "build/qnx-pos-resmgr.sha256", &build_directory.join(format!("beboss-qnx-pos-resmgr-{architecture}.sha256")))?;
+    add_evidence_file(&mut entries, "build/qnx-pos-resmgr-test", &build_directory.join(format!("beboss-qnx-pos-resmgr-test-{architecture}")))?;
+    add_evidence_file(&mut entries, "build/qnx-pos-resmgr-test.sha256", &build_directory.join(format!("beboss-qnx-pos-resmgr-test-{architecture}.sha256")))?;
+    add_evidence_file(&mut entries, "build/qnx-tcp-pos-bridge", &build_directory.join(format!("beboss-qnx-tcp-pos-bridge-{architecture}")))?;
+    add_evidence_file(&mut entries, "build/qnx-tcp-pos-bridge.sha256", &build_directory.join(format!("beboss-qnx-tcp-pos-bridge-{architecture}.sha256")))?;
+    add_evidence_file(&mut entries, "staging/manifest.json", &stage_directory.join("manifest.json"))?;
+    add_evidence_file(&mut entries, "staging/manifest.sha256", &stage_directory.join("manifest.sha256"))?;
+    add_evidence_file(&mut entries, "staging/ifs_files.beboss", &snippets_directory.join("ifs_files.beboss"))?;
+    add_evidence_file(&mut entries, "staging/post_start.beboss", &snippets_directory.join("post_start.beboss"))?;
+
+    add_evidence_source(&mut entries, "source/protocol.h", EDGE_PROTOCOL_HEADER);
+    add_evidence_source(&mut entries, "source/edge-agent.c", EDGE_AGENT_SOURCE);
+    add_evidence_source(&mut entries, "source/ipc-client.c", EDGE_CLIENT_SOURCE);
+    add_evidence_source(&mut entries, "source/pos-resmgr.c", POS_RESMGR_SOURCE);
+    add_evidence_source(&mut entries, "source/pos-resmgr-test.c", POS_RESMGR_TEST_SOURCE);
+    add_evidence_source(&mut entries, "source/tcp-bridge.c", POS_TCP_BRIDGE_SOURCE);
+    add_evidence_source(&mut entries, "docs/qnx-readme.md", QNX_README_SOURCE);
+    add_evidence_source(&mut entries, "docs/hackathon-judge-guide.md", QNX_JUDGE_GUIDE_SOURCE);
+
+    let file_index = entries.iter().map(|(name, bytes)| serde_json::json!({
+        "path": name,
+        "sizeBytes": bytes.len(),
+        "sha256": sha256_hex(bytes)
+    })).collect::<Vec<_>>();
+    let index_json = serde_json::to_vec_pretty(&serde_json::json!({
+        "schemaVersion": 1,
+        "project": "BeBoss QNX Development Center",
+        "targetOs": "QNX SDP 8.0 / Neutrino",
+        "targetArchitecture": architecture,
+        "validated": true,
+        "guestConsoleSha256": guest_log_sha256,
+        "buildReportSha256": build_report_sha256,
+        "stagingManifestSha256": stage_manifest_sha256,
+        "files": file_index,
+        "limits": [
+            "QEMU measurements are not target-hardware timing guarantees.",
+            "The POS diagnostic test is TEST ONLY and does not certify physical printer output.",
+            "This bundle does not claim safety certification or a production QNX network boundary."
+        ]
+    })).map_err(|error| format!("Could not serialize the QNX evidence file index: {error}"))?;
+    entries.push(("bundle-manifest.json".into(), index_json));
+
+    let archive = build_evidence_tar_gz(&entries)?;
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| format!("System clock is before UNIX epoch: {error}"))?
+        .as_secs();
+    let archive_name = format!("beboss-qnx-evidence-{architecture}-{timestamp}.tar.gz");
+    let archive_path = output_directory.join(&archive_name);
+    let temporary_path = archive_path.with_extension("tar.gz.tmp");
+    fs::write(&temporary_path, &archive)
+        .map_err(|error| format!("Could not write the QNX evidence archive: {error}"))?;
+    fs::rename(&temporary_path, &archive_path)
+        .map_err(|error| format!("Could not publish the QNX evidence archive: {error}"))?;
+    let archive_sha256 = sha256_file(&archive_path)?;
+
+    Ok(QnxOperationResult {
+        success: true,
+        message: format!(
+            "Exported {} files into a SHA-256-indexed QNX judge evidence bundle. The archive includes the current validated guest log, source-matched build/staging artifacts and reproduction guide.",
+            entries.len()
+        ),
+        command: "Export validated QNX build, guest-runtime and source evidence as TAR.GZ".into(),
+        output_path: Some(archive_path.display().to_string()),
+        sha256: Some(archive_sha256),
+        process_id: None,
+        stdout: format!("Guest console SHA-256: {guest_log_sha256}\nBuild report SHA-256: {build_report_sha256}\nStaging manifest SHA-256: {stage_manifest_sha256}\n"),
+        stderr: String::new(),
+        manifest_json: Some(String::from_utf8_lossy(&index_json).to_string()),
     })
 }
 
@@ -2107,6 +2315,33 @@ mod tests {
     #[test]
     fn fnv1a32_matches_the_standard_hello_vector() {
         assert_eq!(fnv1a32_hex(b"hello"), "4f9f2cab");
+    }
+
+    #[test]
+    fn evidence_tar_entry_has_valid_checksum_and_block_padding() {
+        let mut archive = Vec::new();
+        append_tar_entry(&mut archive, "runtime/qemu.out", b"guest evidence")
+            .expect("safe evidence path should be archived");
+        assert_eq!(archive.len(), 512 + 512);
+        let header = &archive[..512];
+        let recorded = std::str::from_utf8(&header[148..154])
+            .expect("tar checksum should be ASCII");
+        let recorded_value = u64::from_str_radix(recorded, 8)
+            .expect("tar checksum should be octal");
+        let computed_value = header.iter().enumerate().map(|(index, byte)| {
+            if (148..156).contains(&index) { u64::from(b' ') } else { u64::from(*byte) }
+        }).sum::<u64>();
+        assert_eq!(recorded_value, computed_value);
+        assert_eq!(&archive[512..526], b"guest evidence");
+        assert!(archive[526..].iter().all(|byte| *byte == 0));
+    }
+
+    #[test]
+    fn evidence_tar_rejects_parent_and_absolute_paths() {
+        let mut archive = Vec::new();
+        assert!(append_tar_entry(&mut archive, "../secret", b"x").is_err());
+        assert!(append_tar_entry(&mut archive, "/etc/passwd", b"x").is_err());
+        assert!(append_tar_entry(&mut archive, "runtime/../secret", b"x").is_err());
     }
 
     #[test]
