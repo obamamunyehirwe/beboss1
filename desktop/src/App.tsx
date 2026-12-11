@@ -434,7 +434,7 @@ function NativeDesktopApp() {
   }, [startupReady, setupRequired, preferencesReady]);
 
   useEffect(() => {
-    if (!owner || !offline || !preferences.autoSync) return;
+    if (staffSession || !owner || !offline || !preferences.autoSync) return;
     const retrySync = () => { if (navigator.onLine && !busy) void bootstrap(owner, false); };
     window.addEventListener("online", retrySync);
     const retryTimer = window.setInterval(retrySync, 30_000);
@@ -442,7 +442,7 @@ function NativeDesktopApp() {
   }, [owner, offline, preferences.autoSync, busy]);
 
   useEffect(() => {
-    if (!owner || offline || !preferences.autoSync) return;
+    if (staffSession || !owner || offline || !preferences.autoSync) return;
     const shopSyncKey = s(cloud?.shop?.id);
     if (!shopSyncKey) return;
 
@@ -485,7 +485,7 @@ function NativeDesktopApp() {
   }, [owner, offline, preferences.autoSync, cloud?.shop?.id, deviceId]);
 
   useEffect(() => {
-    if (!owner || offline || !preferences.autoSync) return;
+    if (staffSession || !owner || offline || !preferences.autoSync) return;
     const ownerKey = owner.username.trim().toLowerCase() + ":" + owner.phone.replace(/\\D/g, "");
     if (syncProbeRef.current.ownerKey !== ownerKey) {
       syncProbeRef.current = {
@@ -540,7 +540,7 @@ function NativeDesktopApp() {
   }, [owner, offline, preferences.autoSync, busy, cloud?.snapshotUpdatedAt]);
 
   useEffect(() => {
-    if (!owner || offline || !preferences.autoSync || preferences.refreshMinutes === 0) return;
+    if (staffSession || !owner || offline || !preferences.autoSync || preferences.refreshMinutes === 0) return;
     const timer = window.setInterval(() => {
       if (navigator.onLine && !busy) void bootstrap(owner, false);
     }, preferences.refreshMinutes * 60_000);
@@ -718,14 +718,31 @@ function NativeDesktopApp() {
         throw new Error("The shop has no complete signed cloud snapshot yet. Ask the business owner to synchronize the primary BeBoss terminal before joining this desktop.");
       }
       const latest = response.session;
-      const normalized = ensureSnapshot(rawSnapshot);
-      const nextCloud = staffCloudState(latest, normalized, Number(response.data.latestUpdatedAt) || 0, Number(response.data.snapshotCount) || 0);
+      let normalized = ensureSnapshot(rawSnapshot);
+      let snapshotUpdatedAt = Number(response.data.latestUpdatedAt) || 0;
+      const pending = await window.beBossDesktop.local.pending(latest.shopId);
+      if (pending.length) {
+        for (const queued of pending) {
+          normalized = mergeSnapshots(normalized, ensureSnapshot(queued.payload as Snapshot)).snapshot as Snapshot;
+        }
+        normalized.metadata = { ...normalized.metadata, schemaVersion: 3, timestamp: Math.max(Date.now(), n(normalized.metadata?.timestamp)), exportedBy: "BeBoss Desktop · Branch Staff" };
+        const uploaded = await callDesktopStaffAction(latest, "sync_upload", {
+          deviceId: latest.deviceId, expectedUpdatedAt: snapshotUpdatedAt, snapshot: normalized
+        });
+        if (uploaded.data.accepted !== true) {
+          throw new Error(s(uploaded.data.message) || "Newer branch data exists in BeBoss Cloud. The encrypted desktop outbox was preserved; refresh again to reconcile.");
+        }
+        await window.beBossDesktop.local.acknowledge(latest.shopId, pending.map((item) => item.id));
+        snapshotUpdatedAt = n(uploaded.data.uploadedAt || uploaded.data.latestUpdatedAt) || Date.now();
+        setStaffSession(uploaded.session);
+      }
+      const nextCloud = staffCloudState(latest, normalized, snapshotUpdatedAt, Number(response.data.snapshotCount) || 0);
       setStaffSession(latest);
       setCloud(nextCloud);
       setOffline(false);
       const identity = { username: latest.assignedUsername, phone: latest.assignedPhone || latest.ownerPhone };
       setOwner(identity);
-      setView(latest.role === "CASHIER" ? "checkout" : "overview");
+      setView(latest.role === "CASHIER" ? "checkout" : (view === "staff" ? "staff" : "overview"));
       await window.beBossDesktop.local.saveBaseline(
         latest.shopId, normalized as unknown as Record<string, unknown>, nextCloud.snapshotUpdatedAt
       ).catch((error) => console.warn("[BeBoss desktop staff] Local baseline update failed.", error));
@@ -971,7 +988,9 @@ function NativeDesktopApp() {
         if (navigator.onLine) {
           // A single bounded retry: bootstrap reloads the latest signed snapshot and
           // merges the encrypted outbox using HLC/version/tombstone rules.
-          const reconciled = await bootstrap(owner, false);
+          const reconciled = staffSession
+            ? await refreshStaffWorkspace(staffSession, false).then(() => true).catch(() => false)
+            : await bootstrap(owner, false);
           const remaining = await window.beBossDesktop.local.pending(shopSyncKey);
           if (reconciled && !remaining.some((item) => item.id === localTransaction.id)) {
             setNotice("Concurrent phone/desktop changes were merged and the transaction was accepted by BeBoss Cloud.");
@@ -990,6 +1009,7 @@ function NativeDesktopApp() {
   }
 
   async function prepareDesktopLanPairing(): Promise<string> {
+    if (staffSession) throw new Error("LAN owner-pairing controls are reserved for the business owner.");
     if (!owner || !cloud) throw new Error("Sign in to the registered shop owner before pairing the desktop LAN.");
     const shopSyncKey = s(cloud.shop?.id);
     if (!shopSyncKey) throw new Error("The current shop identity is unavailable.");
@@ -1008,6 +1028,7 @@ function NativeDesktopApp() {
   }
 
   async function mergeLanSnapshot(remoteSnapshot: Snapshot) {
+    if (staffSession) throw new Error("Whole-shop LAN recovery is reserved for the business owner.");
     if (!owner || !cloud) throw new Error("Sign in to the registered shop owner before importing phone data.");
     const shopSyncKey = s(cloud.shop?.id);
     if (!shopSyncKey) throw new Error("The current shop identity is unavailable. The phone data was not imported.");
@@ -1131,7 +1152,7 @@ function NativeDesktopApp() {
 
   useEffect(() => {
     const shopSyncKey = s(cloud?.shop?.id);
-    if (!owner || !cloud || !shopSyncKey || offline || showAuth || !isTauri()) {
+    if (staffSession || !owner || !cloud || !shopSyncKey || offline || showAuth || !isTauri()) {
       if (!owner) autoPhoneSyncStartedRef.current = "";
       return;
     }
@@ -1378,8 +1399,11 @@ function NativeDesktopApp() {
   async function logout() {
     setBusy(true);
     try {
-      await signOut();
-      await window.beBossDesktop.secureStore.remove("owner-identity");
+      if (!staffSession) {
+        await signOut();
+        await window.beBossDesktop.secureStore.remove("owner-identity");
+      }
+      setStaffSession(null);
       setOwner(null); setCloud(null); setOffline(false); setView("welcome"); setShowAuth(false); setError(""); setNotice("");
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
