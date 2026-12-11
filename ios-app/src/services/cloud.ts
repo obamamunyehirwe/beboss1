@@ -68,6 +68,31 @@ export const supabase = cloudConfigured
     })
   : null;
 
+export type IosPublicReleaseConfiguration = {
+  version: string;
+  build: string;
+  storeUrl: string;
+  releaseNotes: string;
+};
+
+/** Public app_config fields advertised by the BeBoss admin after Apple publication. */
+export async function fetchIosPublicReleaseConfiguration(): Promise<IosPublicReleaseConfiguration | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from('app_config')
+    .select('ios_app_version,ios_app_build,ios_app_store_url,ios_release_notes')
+    .eq('id', 'global')
+    .maybeSingle();
+  if (error) throw new Error('The public iOS release configuration could not be read: ' + error.message);
+  if (!data) return null;
+  return {
+    version: String(data.ios_app_version ?? '').trim(),
+    build: String(data.ios_app_build ?? '').trim(),
+    storeUrl: String(data.ios_app_store_url ?? '').trim(),
+    releaseNotes: String(data.ios_release_notes ?? '').trim().slice(0, 3000),
+  };
+}
+
 let lifecycleSubscription: { remove: () => void } | null = null;
 
 export function startCloudSessionLifecycle(): void {
