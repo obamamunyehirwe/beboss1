@@ -434,6 +434,23 @@ function NativeDesktopApp() {
   }, [startupReady, setupRequired, preferencesReady]);
 
   useEffect(() => {
+    if (!staffSession || !offline || !preferences.autoSync) return;
+    const retryStaffSync = () => {
+      if (navigator.onLine && !busy) {
+        void refreshStaffWorkspace(staffSession, true).catch((error) => {
+          console.warn("[BeBoss desktop staff] Background branch sync will retry.", error);
+        });
+      }
+    };
+    window.addEventListener("online", retryStaffSync);
+    const timer = window.setInterval(retryStaffSync, 30_000);
+    return () => {
+      window.removeEventListener("online", retryStaffSync);
+      window.clearInterval(timer);
+    };
+  }, [staffSession, offline, preferences.autoSync, busy]);
+
+  useEffect(() => {
     if (staffSession || !owner || !offline || !preferences.autoSync) return;
     const retrySync = () => { if (navigator.onLine && !busy) void bootstrap(owner, false); };
     window.addEventListener("online", retrySync);
@@ -717,7 +734,7 @@ function NativeDesktopApp() {
       if (!rawSnapshot || !isDesktopStaffSnapshot(rawSnapshot)) {
         throw new Error("The shop has no complete signed cloud snapshot yet. Ask the business owner to synchronize the primary BeBoss terminal before joining this desktop.");
       }
-      const latest = response.session;
+      let latest = response.session;
       let normalized = ensureSnapshot(rawSnapshot);
       let snapshotUpdatedAt = Number(response.data.latestUpdatedAt) || 0;
       const pending = await window.beBossDesktop.local.pending(latest.shopId);
@@ -734,7 +751,7 @@ function NativeDesktopApp() {
         }
         await window.beBossDesktop.local.acknowledge(latest.shopId, pending.map((item) => item.id));
         snapshotUpdatedAt = n(uploaded.data.uploadedAt || uploaded.data.latestUpdatedAt) || Date.now();
-        setStaffSession(uploaded.session);
+        latest = uploaded.session;
       }
       const nextCloud = staffCloudState(latest, normalized, snapshotUpdatedAt, Number(response.data.snapshotCount) || 0);
       setStaffSession(latest);
@@ -1262,6 +1279,93 @@ function NativeDesktopApp() {
     } finally { setBusy(false); }
   }
 
+  async function createBranchCashierInvite(input: { fullName: string; username: string; phone: string; deviceName?: string }): Promise<Row> {
+    if (!staffSession || staffSession.role !== "MANAGER" || !cloud?.snapshot || offline) {
+      throw new Error("Only an online, enrolled branch manager can create a Cashier and issue a one-time invitation.");
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const issued = await createDesktopBranchCashierInvite(staffSession, input);
+      const data = issued.data;
+      const staff = data.staff as Row | undefined;
+      const device = data.device as Row | undefined;
+      if (data.ok !== true || !staff?.userId || !s(data.invitation?.joinCode)) {
+        throw new Error("The server did not return a complete worker and device invitation.");
+      }
+      const nextSnapshot = structuredClone(cloud.snapshot);
+      const user = {
+        id: s(staff.userId), name: s(staff.fullName), username: s(staff.username),
+        phone: s(staff.phone), role: "CASHIER", branchId: staffSession.branchId,
+        branchName: staffSession.branchName, isActive: true, updatedAt: Date.now(),
+        canSellPOS: true, canApplyDiscounts: false, canManageInventory: false,
+        canViewCostAndProfit: false, canViewAnalytics: false, canManageCustomers: true,
+        canCollectDebt: false, canDeleteRecords: false, canExportReports: false,
+        canManageCollaborators: false, canManageShopSettings: false, canExportImportData: false
+      };
+      nextSnapshot.users = [...rows(nextSnapshot.users).filter((row) => s(row.id) !== user.id), user];
+      nextSnapshot.metadata = { ...nextSnapshot.metadata, timestamp: Date.now(), exportedBy: staffSession.assignedUsername };
+      const staffDirectoryRow = {
+        user_id: user.id, full_name: user.name, username: user.username, phone: user.phone,
+        role: "CASHIER", assigned_branch_id: staffSession.branchId,
+        assigned_branch_name: staffSession.branchName, is_active: true, updated_at: Date.now()
+      };
+      const currentIdentity = { username: staffSession.assignedUsername, phone: staffSession.assignedPhone || staffSession.ownerPhone };
+      const queued = await window.beBossDesktop.local.queue(
+        staffSession.shopId, "STAFF_INVITE_CREATED", nextSnapshot, deviceId,
+        cloud.snapshotUpdatedAt, false, n(cloud.shop.subscription_expires_at),
+        s(cloud.shop.subscription_status).toUpperCase()
+      ).catch((error) => {
+        console.warn("[BeBoss desktop] Could not queue the new staff mirror locally.", error);
+        return null;
+      });
+      const optimisticCloud = {
+        ...cloud,
+        snapshot: nextSnapshot,
+        staff: [...rows(cloud.staff).filter((row) => s(row.user_id) !== user.id), staffDirectoryRow],
+        devices: [...rows(cloud.devices), {
+          id: s(device?.deviceRecordId), device_id: "", device_name: s(device?.deviceName),
+          assigned_user_id: user.id, assigned_username: user.username,
+          assigned_user_name: user.name, role: "CASHIER", branch_id: staffSession.branchId,
+          branch_name: staffSession.branchName, is_active: true, monthly_fee_addon_rwf: 1000
+        }]
+      };
+      setStaffSession(issued.session);
+      setCloud(optimisticCloud);
+      let synced = false;
+      if (queued) {
+        try {
+          const uploaded = await callDesktopStaffAction(issued.session, "sync_upload", {
+            deviceId: issued.session.deviceId,
+            expectedUpdatedAt: cloud.snapshotUpdatedAt,
+            snapshot: queued.payload
+          });
+          setStaffSession(uploaded.session);
+          if (uploaded.data.accepted === true) {
+            await window.beBossDesktop.local.acknowledge(staffSession.shopId, [queued.id]);
+            const latestAt = n(uploaded.data.uploadedAt || uploaded.data.latestUpdatedAt) || Date.now();
+            const updated = { ...optimisticCloud, snapshotUpdatedAt: latestAt };
+            setCloud(updated);
+            await window.beBossDesktop.local.saveBaseline(
+              staffSession.shopId, nextSnapshot as unknown as Record<string, unknown>, latestAt
+            ).catch(() => undefined);
+            await saveCache(currentIdentity, updated);
+            synced = true;
+          }
+        } catch (syncError) {
+          console.warn("[BeBoss desktop] Staff account was created but its snapshot mirror remains queued.", syncError);
+        }
+      }
+      setNotice(synced
+        ? "Cashier created and the branch staff directory was synchronized. Give the one-time code to the worker; the business owner retains billing and device oversight."
+        : "The Cashier and one-time device invitation were created in BeBoss Cloud. The staff-directory snapshot remains in the encrypted desktop outbox and will retry on the next successful sync.");
+      return { ...data, snapshotSynced: synced };
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function openAnnouncementAction(urlValue: string) {
     const url = urlValue.trim();
     const internal: Record<string, NavKey> = {
@@ -1473,7 +1577,8 @@ function NativeDesktopApp() {
       </>;
     }
     return <>
-      <AuthScreen onAuthenticated={authenticated} onBack={() => { setShowAuth(false); setError(""); }} theme={effectiveTheme} />
+      <AuthScreen onAuthenticated={authenticated} onStaffAuthenticated={authenticatedStaff}
+        onBack={() => { setShowAuth(false); setError(""); }} theme={effectiveTheme} />
       {busy && <div className="global-loading"><LoaderCircle className="spin" size={26} /><span>Connecting to BeBoss Cloud…</span></div>}
       {error && <div className="login-error">{error}<button onClick={() => setError("")}><X size={15} /></button></div>}
     </>;
@@ -1481,7 +1586,12 @@ function NativeDesktopApp() {
 
   const snapshot = ensureSnapshot(cloud.snapshot);
   const checkoutStorageKey = "checkout:" + desktopStorageScope(s(cloud.shop.id) || owner.username);
-  const pageTitle = NAV.find((item) => item.id === view)?.label ?? "Overview";
+  const visibleNav = staffSession
+    ? NAV.filter((item) => (staffSession.role === "MANAGER"
+      ? ["welcome", "overview", "checkout", "products", "sales", "customers", "purchases", "reports", "staff", "transfers"].includes(item.id)
+      : ["welcome", "overview", "checkout", "sales", "customers"].includes(item.id)))
+    : NAV;
+  const pageTitle = visibleNav.find((item) => item.id === view)?.label ?? "Overview";
   const products = rows(snapshot?.products).filter((p) => p.isDeleted !== true);
   const sales = rows(snapshot?.sales).sort((a, b) => n(b.saleDate) - n(a.saleDate));
   const customers = rows(snapshot?.customers).filter((c) => c.isDeleted !== true);
@@ -1508,7 +1618,7 @@ function NativeDesktopApp() {
       <nav className="side-nav" aria-label="Primary navigation">
         {["Workspace", "Operations", "Intelligence", "Organization", "Administration"].map((group) => <div className="nav-group" key={group}>
           <span className="nav-label">{group}</span>
-          {NAV.filter((item) => item.group === group).map((item) => {
+          {visibleNav.filter((item) => item.group === group).map((item) => {
             const Icon = item.icon;
             return <button key={item.id} className={"nav-link " + (view === item.id ? "selected" : "")} aria-current={view === item.id ? "page" : undefined} onClick={() => { setView(item.id); setMenuOpen(false); }}>
               <Icon size={17} /><span>{item.label}</span>
@@ -1519,8 +1629,8 @@ function NativeDesktopApp() {
       </nav>
       <div className="sidebar-bottom">
         <div className="support-card"><span><Zap size={15} /></span><strong>BeBoss sync</strong><small>{offline ? "Offline · local changes queued" : cloud.verifiedChunks ? "Snapshot integrity verified" : "No signed snapshot uploaded yet"}</small></div>
-        <button className="nav-link" onClick={() => setView("settings")}><Settings size={17} /><span>Workspace preferences</span></button>
-        <button className="profile-row" onClick={logout}><span className="profile-avatar">{owner.username.slice(0, 1).toUpperCase()}</span><span><strong>{owner.username}</strong><small>Shop owner</small></span><LogOut size={16} /></button>
+        {!staffSession && <button className="nav-link" onClick={() => setView("settings")}><Settings size={17} /><span>Shop settings</span></button>}
+        <button className="profile-row" onClick={logout}><span className="profile-avatar">{owner.username.slice(0, 1).toUpperCase()}</span><span><strong>{owner.username}</strong><small>{staffSession ? (staffSession.role + " · " + staffSession.branchName) : "Shop owner"}</small></span><LogOut size={16} /></button>
       </div>
     </aside>
 
@@ -1544,7 +1654,7 @@ function NativeDesktopApp() {
           <button className="icon-btn topbar-refresh" onClick={refresh} title="Refresh workspace data" aria-label="Refresh workspace data"><RefreshCw size={17} className={busy ? "spin" : ""} /></button>
           <button className="icon-btn" onClick={() => void checkForDesktopUpdate(true)} disabled={checkingDesktopUpdate} title="Check for desktop updates" aria-label="Check for desktop updates"><Download size={17} className={checkingDesktopUpdate ? "spin" : ""} /></button>
           <NotificationBell />
-          <button className="icon-btn" onClick={() => setView("billing")} title="Announcements and billing" aria-label="Open announcements and billing"><Bell size={17} /></button>
+          {!staffSession && <button className="icon-btn" onClick={() => setView("billing")} title="Announcements and billing" aria-label="Open announcements and billing"><Bell size={17} /></button>}
         </div>
       </header>
 
@@ -1571,7 +1681,9 @@ function NativeDesktopApp() {
         {view === "reports" && <ReportsPage snapshot={snapshot} />}
         {view === "finance" && <FinanceControlPage cloud={cloud} snapshot={snapshot} onAction={callAction} offline={offline} />}
         {view === "branches" && <BranchesPage cloud={cloud} snapshot={snapshot} onAction={callAction} onRefresh={refreshManagement} offline={offline} />}
-        {view === "staff" && <StaffPage cloud={cloud} snapshot={snapshot} onSaveStaff={saveStaffAccess} offline={offline} />}
+        {view === "staff" && <StaffPage cloud={cloud} snapshot={snapshot} onSaveStaff={saveStaffAccess} offline={offline}
+          canInviteBranchCashier={staffSession?.role === "MANAGER"} managerBranchName={staffSession?.branchName || ""}
+          onCreateStaffInvite={staffSession?.role === "MANAGER" ? createBranchCashierInvite : undefined} />}
         {view === "devices" && <DevicesPage cloud={cloud} onAction={callAction} onRefresh={refreshManagement} offline={offline} currentDeviceId={"DESKTOP:" + deviceId} />}
         {view === "transfers" && <TransfersPage cloud={cloud} snapshot={snapshot} onAction={callAction} onRefresh={refreshManagement} offline={offline} />}
         {view === "billing" && <BillingPage cloud={cloud} onNavigate={setView} onCheckout={async (payload) => {
