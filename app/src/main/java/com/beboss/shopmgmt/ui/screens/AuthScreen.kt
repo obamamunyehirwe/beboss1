@@ -1031,7 +1031,7 @@ fun ShopRegistrationScreen(
 
                         OutlinedTextField(
                             value = joinOwnerUsername,
-                            onValueChange = { joinOwnerUsername = it; errorMessage = null; onClearError(); resetJoinOtpState() },
+                            onValueChange = { joinOwnerUsername = it; errorMessage = null; onClearError() },
                             label = { Text(Localization.get("reg_username_label", language), fontFamily = GopherFontFamily) },
                             placeholder = { Text(Localization.get("auth_join_owner_placeholder", language)) },
                             leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = OrangePrimary) },
@@ -1052,7 +1052,7 @@ fun ShopRegistrationScreen(
 
                         OutlinedTextField(
                             value = joinOwnerPhone,
-                            onValueChange = { joinOwnerPhone = it; errorMessage = null; onClearError(); resetJoinOtpState() },
+                            onValueChange = { joinOwnerPhone = it; errorMessage = null; onClearError() },
                             label = { Text(Localization.get("reg_phone_label", language), fontFamily = GopherFontFamily) },
                             placeholder = { Text("+250 788 123 456") },
                             leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null, tint = OrangePrimary) },
