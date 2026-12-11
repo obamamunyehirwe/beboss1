@@ -29,12 +29,20 @@ if (nsis?.installerHooks) {
       requireCheck(hooks.includes(`!macro NSIS_HOOK_${macro}`), `Missing NSIS lifecycle macro: ${macro}`);
     }
     requireCheck(hooks.includes("taskkill.exe") && !/taskkill\.exe[^\n]*\/F/i.test(hooks), "Upgrade/uninstall should request a graceful app close rather than force-kill the live session.");
+    requireCheck(/Get-Process\s+-Name\s+BeBoss[\s\S]*Start-Sleep\s+-Milliseconds\s+250/.test(hooks), "The installer must wait for BeBoss to close and abort safely if it remains running.");
     requireCheck(/existing installation/i.test(hooks) && /in-place upgrade/i.test(hooks), "The installer must explicitly detect and handle an existing installation.");
     requireCheck(/encrypted local database[\s\S]*preserved/i.test(hooks), "The upgrade confirmation must explain that protected encrypted shop data is retained.");
     requireCheck(/MUI_FINISHPAGE_RUN/.test(hooks) && /Launch BeBoss Desktop/.test(hooks), "The finish page must offer a direct first launch.");
     requireCheck(!/^\s*(?:Delete|RMDir)\s+.*\$(?:APPDATA|LOCALAPPDATA|PROFILE)/im.test(hooks), "NSIS must never delete the user's application-data directories.");
     requireCheck(!/^\s*(?:Delete|RMDir)\s+.*(?:beboss-local\.sqlite|pending-outbox|dpapi-key|recovery)/im.test(hooks), "NSIS must never delete the encrypted database, pending queue, DPAPI key backup or recovery archives.");
   }
+}
+
+const nativeHostPath = resolve("src-tauri/src/main.rs");
+requireCheck(existsSync(nativeHostPath), "The Tauri native host source is missing.");
+if (existsSync(nativeHostPath)) {
+  const nativeHost = readFileSync(nativeHostPath, "utf8");
+  requireCheck(nativeHost.includes("install_desktop_update") && nativeHost.includes("Get-AuthenticodeSignature") && nativeHost.includes("Sha256::digest"), "Windows in-app updates must verify the official release URL, Authenticode signature and SHA-256 checksum before launching the installer.");
 }
 
 if (failures.length) {

@@ -64,6 +64,13 @@ window.beBossDesktop = Object.freeze({
     if (!isNativeDesktopRuntime()) throw new Error(NATIVE_RUNTIME_REQUIRED);
     await openUrl(url.toString());
   },
+  installDesktopUpdate: (input: { downloadUrl: string; fileName: string; sha256: string; sizeBytes: number }) =>
+    nativeInvoke<void>("install_desktop_update", {
+      downloadUrl: input.downloadUrl,
+      fileName: input.fileName,
+      expectedSha256: input.sha256,
+      expectedSizeBytes: input.sizeBytes
+    }),
   systemDiagnostics: () => nativeInvoke<any>("system_diagnostics"),
   networkPing: (targetHost?: string) => nativeInvoke<any>("network_ping", { targetHost }),
   printEscposThermal: (payload: any) => nativeInvoke<any>("print_escpos_thermal", { payload }),

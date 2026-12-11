@@ -150,6 +150,7 @@ function NativeDesktopApp() {
   const [desktopUpdateError, setDesktopUpdateError] = useState("");
   const [dismissedDesktopUpdateVersion, setDismissedDesktopUpdateVersion] = useState("");
   const [checkingDesktopUpdate, setCheckingDesktopUpdate] = useState(false);
+  const [startingDesktopUpdate, setStartingDesktopUpdate] = useState(false);
   const [deviceId, setDeviceId] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -226,6 +227,34 @@ function NativeDesktopApp() {
       setCheckingDesktopUpdate(false);
     }
   }, [dismissedDesktopUpdateVersion]);
+
+  async function startDesktopUpdate(offer: DesktopUpdateOffer) {
+    setStartingDesktopUpdate(true);
+    setDesktopUpdateError("");
+    try {
+      if (offer.platform === "windows") {
+        await window.beBossDesktop.installDesktopUpdate({
+          downloadUrl: offer.downloadUrl,
+          fileName: offer.fileName,
+          sha256: offer.sha256,
+          sizeBytes: offer.sizeBytes
+        });
+        setDesktopUpdateOffer(null);
+        setNotice(
+          "The signed BeBoss Desktop " + offer.version + " installer was downloaded, integrity-checked and started. Follow the installer prompts to update this installation in place. Do not uninstall BeBoss; your encrypted shop data, credentials and pending sync work are preserved."
+        );
+      } else {
+        await window.beBossDesktop.openExternal(offer.downloadUrl);
+        setNotice(
+          "The signed BeBoss Desktop " + offer.version + " package was opened for download. Install it over the existing application; do not uninstall first."
+        );
+      }
+    } catch (error) {
+      setDesktopUpdateError(errorText(error));
+    } finally {
+      setStartingDesktopUpdate(false);
+    }
+  }
 
   async function saveCache(credentials: OwnerCredentials, data: CloudState) {
     try {
@@ -1677,9 +1706,9 @@ function NativeDesktopApp() {
         {desktopUpdateError && <div className="global-alert error"><AlertTriangle size={16} /><span>{desktopUpdateError}</span><button onClick={() => setDesktopUpdateError("")}><X size={15} /></button></div>}
         {desktopUpdateOffer && <div className="global-alert success desktop-update-banner" role="status">
           <Download size={17} />
-          <span><strong>BeBoss Desktop {desktopUpdateOffer.version} is available.</strong> {desktopUpdateOffer.releaseNotes || "A newer signed desktop installer is ready."} Download and run the installer over this installation; your encrypted shop database, protected credentials and pending sync queue are preserved.</span>
-          <button type="button" onClick={() => void window.beBossDesktop.openExternal(desktopUpdateOffer.downloadUrl).catch((error) => setDesktopUpdateError(errorText(error)))}>Download update</button>
-          <button type="button" aria-label="Later: dismiss desktop update" title="Later" onClick={() => { setDismissedDesktopUpdateVersion(desktopUpdateOffer.version); setDesktopUpdateOffer(null); }}><X size={15} /></button>
+          <span><strong>BeBoss Desktop {desktopUpdateOffer.version} is available.</strong> {desktopUpdateOffer.releaseNotes || "A newer signed desktop installer is ready."} {desktopUpdateOffer.platform === "windows" ? "The app downloads the signed installer, verifies its publisher signature and SHA-256 checksum, then starts an in-place upgrade. Do not uninstall BeBoss; protected business data and pending sync work are kept." : "Download the signed platform package and install it over the existing application. Do not uninstall first."}</span>
+          <button type="button" disabled={startingDesktopUpdate} onClick={() => void startDesktopUpdate(desktopUpdateOffer)}>{startingDesktopUpdate ? "Preparing update…" : desktopUpdateOffer.platform === "windows" ? "Install update" : "Download update"}</button>
+          <button type="button" disabled={startingDesktopUpdate} aria-label="Later: dismiss desktop update" title="Later" onClick={() => { setDismissedDesktopUpdateVersion(desktopUpdateOffer.version); setDesktopUpdateOffer(null); }}><X size={15} /></button>
         </div>}
         {offline && <div className="offline-banner"><AlertTriangle size={17} /><span>Offline-first mode. Sales and stock changes are saved in an encrypted SQLite transaction queue and will sync when the connection returns.</span></div>}
         {!snapshot && <LoginHint />}

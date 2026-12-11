@@ -36,7 +36,14 @@
     ; the installer does not forcibly terminate the user's active session.
     nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /IM BeBoss.exe /T'
     Pop $1
-    Sleep 1200
+    ; Wait for a graceful close before replacing a loaded executable. If the app
+    ; is blocked or the user has unsaved work, stop safely and let them retry.
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$deadline = (Get-Date).AddSeconds(15); while (Get-Process -Name BeBoss -ErrorAction SilentlyContinue) { if ((Get-Date) -ge $deadline) { exit 1 }; Start-Sleep -Milliseconds 250 }; exit 0"'
+    Pop $1
+    ${If} $1 != 0
+      MessageBox MB_ICONEXCLAMATION|MB_OK "BeBoss Desktop is still running. Close it manually, then run the update installer again. No application files or shop data have been changed."
+      Abort
+    ${EndIf}
     Goto beboss_preinstall_done
   beboss_fresh_install:
     DetailPrint "Fresh per-user installation selected."

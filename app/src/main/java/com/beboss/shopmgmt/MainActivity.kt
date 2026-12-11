@@ -131,7 +131,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        AndroidDeviceCredentialStore.initialize(applicationContext)
+        // AndroidDeviceCredentialStore is initialized once by BeBossApplication inside
+        // its guarded startup boundary. Keep activity startup focused on the recoverable
+        // database/UI bootstrap instead of repeating application initialization.
         // ClockGuard is initialized by BeBossApplication inside its guarded startup boundary.
         // Enterprise hardening: FLAG_SECURE, screenshot prevention and touch filtering apply to
         // release builds. Debug builds keep virtual-display rendering enabled so emulator previews

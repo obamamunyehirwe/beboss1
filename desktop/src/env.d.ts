@@ -152,6 +152,7 @@ declare global {
         acknowledge(shopSyncKey: string, ids: string[]): Promise<boolean>;
       };
       openExternal(url: string): Promise<void>;
+      installDesktopUpdate(input: { downloadUrl: string; fileName: string; sha256: string; sizeBytes: number }): Promise<void>;
       printReceipt(lines: string[]): Promise<void>;
       systemDiagnostics(): Promise<SystemDiagnostics>;
       networkPing(targetHost?: string): Promise<NetworkPingResult>;
