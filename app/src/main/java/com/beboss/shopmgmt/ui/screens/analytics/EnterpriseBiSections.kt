@@ -126,18 +126,20 @@ fun BranchComparisonSection(
                             }
                         }
 
-                        Text(
-                            "Performance rating · ${m.performanceScore}/100 · ${performanceRatingLabel(m.performanceScore)}",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (m.performanceScore >= 75) ProfitGreen else WarningAmber
-                        )
-                        LinearProgressIndicator(
-                            progress = { (m.performanceScore / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().height(5.dp),
-                            color = if (m.performanceScore >= 75) ProfitGreen else WarningAmber,
-                            trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                        )
+                        if (canViewProfit) {
+                            Text(
+                                "Performance rating · ${m.performanceScore}/100 · ${performanceRatingLabel(m.performanceScore)}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (m.performanceScore >= 75) ProfitGreen else WarningAmber
+                            )
+                            LinearProgressIndicator(
+                                progress = { (m.performanceScore / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(5.dp),
+                                color = if (m.performanceScore >= 75) ProfitGreen else WarningAmber,
+                                trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -231,12 +233,14 @@ fun StaffLeaderboardSection(
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(
-                            "Performance rating · ${staff.performanceScore}/100 · ${performanceRatingLabel(staff.performanceScore)}",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (staff.performanceScore >= 75) ProfitGreen else WarningAmber
-                        )
+                        if (canViewProfit) {
+                            Text(
+                                "Performance rating · ${staff.performanceScore}/100 · ${performanceRatingLabel(staff.performanceScore)}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (staff.performanceScore >= 75) ProfitGreen else WarningAmber
+                            )
+                        }
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(

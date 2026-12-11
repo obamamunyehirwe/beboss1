@@ -1910,8 +1910,10 @@ function AppRoot(): React.JSX.Element {
                 </View>
                 <Text style={styles.price}>{money(item.revenue, currency)}</Text>
               </View>
-              <Text style={styles.rowSub}>Performance rating · {item.performanceScore}/100 · {item.performanceScore >= 90 ? 'Excellent' : item.performanceScore >= 75 ? 'Strong' : item.performanceScore >= 60 ? 'Developing' : 'Needs attention'}</Text>
-              <View style={styles.trendTrack}><View style={[styles.trendBar, { width: item.performanceScore + '%' }]} /></View>
+              {actor.canViewCostAndProfit ? <>
+                <Text style={styles.rowSub}>Performance rating · {item.performanceScore}/100 · {item.performanceScore >= 90 ? 'Excellent' : item.performanceScore >= 75 ? 'Strong' : item.performanceScore >= 60 ? 'Developing' : 'Needs attention'}</Text>
+                <View style={styles.trendTrack}><View style={[styles.trendBar, { width: item.performanceScore + '%' }]} /></View>
+              </> : null}
               {item.dailyTargetRwf > 0 || item.monthlyTargetRwf > 0 ? <>
                 <Text style={styles.rowSub}>Target progress {item.targetProgressPercent.toFixed(1)}%</Text>
                 <View style={styles.trendTrack}><View style={[styles.trendBar, { width: Math.min(100, item.targetProgressPercent) + '%' }]} /></View>
@@ -1940,7 +1942,7 @@ function AppRoot(): React.JSX.Element {
             <View style={{ flex: 1 }}>
               <Text style={styles.rowTitle}>{item.cashierName} · {item.branchName}</Text>
               <Text style={styles.rowSub}>{item.salesCount} sales · average order {money(item.averageOrderValue, currency)} · discounts {money(item.totalDiscountsGiven, currency)}</Text>
-              <Text style={styles.rowSub}>Performance rating · {item.performanceScore}/100 · {item.performanceScore >= 90 ? 'Excellent' : item.performanceScore >= 75 ? 'Strong' : item.performanceScore >= 60 ? 'Developing' : 'Needs attention'}</Text>
+              {actor.canViewCostAndProfit ? <Text style={styles.rowSub}>Performance rating · {item.performanceScore}/100 · {item.performanceScore >= 90 ? 'Excellent' : item.performanceScore >= 75 ? 'Strong' : item.performanceScore >= 60 ? 'Developing' : 'Needs attention'}</Text> : null}
             </View>
             <Text style={styles.price}>{money(item.revenue, currency)}</Text>
           </View>
