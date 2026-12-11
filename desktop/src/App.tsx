@@ -1644,6 +1644,15 @@ function NativeDesktopApp() {
     />;
   }
 
+  if (staffSession && !visibleNav.some((item) => item.id === view)) {
+    return <div className="setup-loading">
+      <ShieldAlert size={24} />
+      <strong>Access restricted</strong>
+      <span>Your {staffSession.role.toLowerCase()} account can only open the modules assigned to your {staffSession.branchName} branch.</span>
+      <button className="btn-primary" onClick={() => setView(staffSession.role === "CASHIER" ? "checkout" : "overview")}>Return to your workspace</button>
+    </div>;
+  }
+
   if ((!owner || !cloud) && view === "masterAdmin") {
     return <AdminConsolePage theme={effectiveTheme} onExit={() => setView("welcome")} />;
   }
