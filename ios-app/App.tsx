@@ -61,8 +61,12 @@ import {
   removeBeBossRemotePushRegistration, type BeBossRemoteNotification
 } from './src/services/notifications';
 import { configureIosBackgroundFetch, runEnrolledBackgroundCloudSync, setIosBackgroundSyncEnabled } from './src/services/background-sync';
+import { parseIosAppStoreUpdate, type IosAppStoreUpdate } from './src/services/app-update';
 
 type Screen = 'dashboard' | 'pos' | 'inventory' | 'customers' | 'sales' | 'reports' | 'purchases' | 'branches' | 'staff' | 'sync' | 'subscription' | 'settings' | 'admin';
+const IOS_APP_BUNDLE_IDENTIFIER = 'rw.beboss.ios';
+// Keep this aligned with MARKETING_VERSION in ios/BeBoss.xcodeproj/project.pbxproj.
+const IOS_INSTALLED_VERSION = '1.0.0';
 type ModalName = 'product' | 'adjust' | 'customer' | 'payment' | 'checkout' | 'quickSale' | 'purchase' | 'branch' | 'transfer' | 'staff' | 'settings' | 'scanner' | 'backup' | null;
 
 const money = (value: number, symbol = 'RWF') =>
@@ -83,6 +87,48 @@ function AppRoot(): React.JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [iosStoreUpdate, setIosStoreUpdate] = useState<IosAppStoreUpdate | null>(null);
+  const [iosUpdateChecking, setIosUpdateChecking] = useState(false);
+  const [iosUpdateStatus, setIosUpdateStatus] = useState('Update checks run automatically when BeBoss opens or returns online.');
+  const [dismissedIosStoreVersion, setDismissedIosStoreVersion] = useState('');
+  const lastIosUpdateCheckAtRef = useRef(0);
+  const iosUpdateCheckInFlightRef = useRef(false);
+
+  const checkForIosStoreUpdate = useCallback(async (force = false) => {
+    const intervalMs = 6 * 60 * 60 * 1000;
+    if (iosUpdateCheckInFlightRef.current) return;
+    if (!force && Date.now() - lastIosUpdateCheckAtRef.current < intervalMs) return;
+
+    iosUpdateCheckInFlightRef.current = true;
+    lastIosUpdateCheckAtRef.current = Date.now();
+    setIosUpdateChecking(true);
+    setIosUpdateStatus('Checking the official BeBoss App Store listing…');
+    try {
+      const lookupUrl = 'https://itunes.apple.com/lookup?bundleId=' +
+        encodeURIComponent(IOS_APP_BUNDLE_IDENTIFIER) + '&country=rw';
+      const response = await fetch(lookupUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' }
+      });
+      if (!response.ok) throw new Error('The App Store lookup returned HTTP ' + response.status + '.');
+      const payload = await response.json();
+      const offer = parseIosAppStoreUpdate(payload, IOS_APP_BUNDLE_IDENTIFIER, IOS_INSTALLED_VERSION);
+      if (offer && offer.version !== dismissedIosStoreVersion) {
+        setIosStoreUpdate(offer);
+        setIosUpdateStatus('BeBoss ' + offer.version + ' is available in the Rwanda App Store.');
+      } else {
+        setIosStoreUpdate(null);
+        setIosUpdateStatus('BeBoss is up to date with the latest public iPhone release.');
+      }
+    } catch (caught: any) {
+      // A temporary lookup failure never blocks POS, local records or cloud sync.
+      lastIosUpdateCheckAtRef.current = Date.now() - (intervalMs - 60_000);
+      setIosUpdateStatus(caught?.message || 'The App Store update check could not complete. Your shop data is unchanged.');
+    } finally {
+      iosUpdateCheckInFlightRef.current = false;
+      setIosUpdateChecking(false);
+    }
+  }, [dismissedIosStoreVersion]);
   const [registered, setRegistered] = useState(false);
   const [joinExistingMode, setJoinExistingMode] = useState(false);
   const [profileForm, setProfileForm] = useState(initialProfileForm);
@@ -262,6 +308,20 @@ function AppRoot(): React.JSX.Element {
   useEffect(() => {
     void setIosBackgroundSyncEnabled(devicePreferences.backgroundSyncEnabled).catch(() => undefined);
   }, [devicePreferences.backgroundSyncEnabled]);
+
+  useEffect(() => {
+    void checkForIosStoreUpdate(false);
+    const appStateSubscription = AppState.addEventListener('change', nextState => {
+      if (nextState === 'active') void checkForIosStoreUpdate(false);
+    });
+    const networkSubscription = NetInfo.addEventListener(state => {
+      if (state.isConnected) void checkForIosStoreUpdate(false);
+    });
+    return () => {
+      appStateSubscription.remove();
+      networkSubscription();
+    };
+  }, [checkForIosStoreUpdate]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', nextState => {
@@ -2523,7 +2583,9 @@ function AppRoot(): React.JSX.Element {
         if (!result.healthy) throw new Error('Database maintenance completed, but the integrity check did not pass: ' + result.integrity);
       }, 'Safe database optimization completed; business records were retained.')} disabled={busy} />
       <SectionHeader title="Terminal" />
-      <Text style={styles.muted}>iPhone app version 1.0.0 · Device-local encrypted SQLCipher store · iOS {Platform.Version}</Text>
+      <Text style={styles.muted}>iPhone app version {IOS_INSTALLED_VERSION} · Device-local encrypted SQLCipher store · iOS {Platform.Version}</Text>
+      <ButtonSecondary title={iosUpdateChecking ? "Checking for updates…" : "Check for app updates"} onPress={() => void checkForIosStoreUpdate(true)} disabled={iosUpdateChecking} />
+      <Text style={styles.muted}>{iosUpdateStatus}</Text>
       <ButtonSecondary title="Lock terminal" onPress={logout} />
       <ButtonSecondary title="Sign out of cloud session" onPress={() => signOutCloud().then(() => { setCloudAuthenticated(false); setNotice('Cloud session signed out.'); }).catch((e: any) => setError(e.message))} />
     </View>
@@ -2556,8 +2618,40 @@ function AppRoot(): React.JSX.Element {
           <Text style={styles.brandName}>BeBoss</Text>
           <Text numberOfLines={1} style={styles.brandShop}>{profile.shopName} · {actor.role}</Text>
         </View>
+        <Pressable onPress={() => void checkForIosStoreUpdate(true)} style={styles.updateCheckButton} accessibilityRole="button" accessibilityLabel="Check for BeBoss updates">
+          <Text style={styles.updateCheckText}>{iosUpdateChecking ? 'Checking' : 'Updates'}</Text>
+        </Pressable>
         <Pressable onPress={logout} style={styles.avatar}><Text style={styles.avatarText}>{actor.name.slice(0, 1).toUpperCase()}</Text></Pressable>
       </View>
+      {iosStoreUpdate ? (
+        <View style={styles.updateBanner} accessibilityRole="summary">
+          <View style={styles.updateCopy}>
+            <Text style={styles.updateTitle}>BeBoss {iosStoreUpdate.version} is ready</Text>
+            <Text style={styles.updateDescription}>
+              Update from the App Store. Your encrypted shop database and Keychain credentials stay on this iPhone.
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => void Linking.openURL(iosStoreUpdate.trackViewUrl).catch((caught: any) => setError(caught?.message || 'Could not open the App Store listing.'))}
+            style={styles.updateAction}
+            accessibilityRole="button"
+            accessibilityLabel="Open BeBoss in the App Store"
+          >
+            <Text style={styles.updateActionText}>Update</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              setDismissedIosStoreVersion(iosStoreUpdate.version);
+              setIosStoreUpdate(null);
+            }}
+            style={styles.updateLaterAction}
+            accessibilityRole="button"
+            accessibilityLabel="Later, dismiss this update"
+          >
+            <Text style={styles.updateLaterText}>Later</Text>
+          </Pressable>
+        </View>
+      ) : null}
       <View style={styles.messageArea}><Message error={error} notice={notice} onDismiss={() => { setError(''); setNotice(''); }} /></View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled">
         {content}
@@ -2938,6 +3032,16 @@ const styles = StyleSheet.create({
   avatarText: { color: '#fff', fontWeight: '800' },
   messageArea: { paddingHorizontal: 14 },
   pageContent: { paddingHorizontal: 16, paddingBottom: 28 },
+  updateCheckButton: { backgroundColor: COLORS.orangeSoft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderColor: COLORS.orange },
+  updateCheckText: { color: COLORS.orange, fontSize: 10, fontWeight: '900' },
+  updateBanner: { marginHorizontal: 14, marginBottom: 8, padding: 11, borderRadius: 15, backgroundColor: COLORS.orangeSoft, borderWidth: 1, borderColor: COLORS.orange, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  updateCopy: { flex: 1, minWidth: 160 },
+  updateTitle: { color: COLORS.ink, fontSize: 12, fontWeight: '900' },
+  updateDescription: { color: COLORS.sub, fontSize: 10, lineHeight: 15, marginTop: 3 },
+  updateAction: { backgroundColor: COLORS.orange, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 9 },
+  updateActionText: { color: '#fff', fontSize: 10, fontWeight: '900' },
+  updateLaterAction: { paddingHorizontal: 5, paddingVertical: 8 },
+  updateLaterText: { color: COLORS.sub, fontSize: 10, fontWeight: '800' },
   greeting: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 12, paddingBottom: 16 },
   eyebrow: { color: COLORS.orange, fontSize: 10, fontWeight: '900', letterSpacing: 1.4 },
   pageTitle: { fontSize: 24, fontWeight: '900', color: COLORS.ink, letterSpacing: -0.8, marginTop: 4 },
