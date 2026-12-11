@@ -53,6 +53,13 @@ import com.beboss.shopmgmt.ui.theme.WarningAmberLight
 import com.beboss.shopmgmt.util.ReceiptGenerator
 import java.util.Locale
 
+private fun performanceRatingLabel(score: Int): String = when {
+    score >= 90 -> "Excellent"
+    score >= 75 -> "Strong"
+    score >= 60 -> "Developing"
+    else -> "Needs attention"
+}
+
 @Composable
 fun BranchComparisonSection(
     metrics: List<BranchPerformanceMetric>,
@@ -119,6 +126,18 @@ fun BranchComparisonSection(
                             }
                         }
 
+                        Text(
+                            "Performance rating · ${m.performanceScore}/100 · ${performanceRatingLabel(m.performanceScore)}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (m.performanceScore >= 75) ProfitGreen else WarningAmber
+                        )
+                        LinearProgressIndicator(
+                            progress = { (m.performanceScore / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(5.dp),
+                            color = if (m.performanceScore >= 75) ProfitGreen else WarningAmber,
+                            trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -192,7 +211,7 @@ fun StaffLeaderboardSection(
                 Text("Cashier & Staff Performance", fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
 
-            metrics.take(8).forEachIndexed { idx, staff ->
+            metrics.forEachIndexed { idx, staff ->
                 if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -208,9 +227,15 @@ fun StaffLeaderboardSection(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            "${staff.salesCount} receipts • Avg ${ReceiptGenerator.formatMoney(staff.avgOrderValue, currencySymbol)}",
+                            "${staff.branchName} · ${staff.salesCount} receipts · Avg ${ReceiptGenerator.formatMoney(staff.avgOrderValue, currencySymbol)}",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "Performance rating · ${staff.performanceScore}/100 · ${performanceRatingLabel(staff.performanceScore)}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (staff.performanceScore >= 75) ProfitGreen else WarningAmber
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
