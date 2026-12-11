@@ -61,7 +61,8 @@ import {
   removeBeBossRemotePushRegistration, type BeBossRemoteNotification
 } from './src/services/notifications';
 import { configureIosBackgroundFetch, runEnrolledBackgroundCloudSync, setIosBackgroundSyncEnabled } from './src/services/background-sync';
-import { parseIosAppStoreUpdate, type IosAppStoreUpdate } from './src/services/app-update';
+import { fetchIosPublicReleaseConfiguration } from './src/services/cloud';
+import { applyIosAdminReleaseMetadata, parseIosAppStoreUpdate, type IosAppStoreUpdate } from './src/services/app-update';
 
 type Screen = 'dashboard' | 'pos' | 'inventory' | 'customers' | 'sales' | 'reports' | 'purchases' | 'branches' | 'staff' | 'sync' | 'subscription' | 'settings' | 'admin';
 const IOS_APP_BUNDLE_IDENTIFIER = 'rw.beboss.ios';
@@ -107,10 +108,15 @@ function AppRoot(): React.JSX.Element {
       // Apple's public Search API returns App Store software results; filter by
       // the immutable bundle identifier rather than trusting a name-only match.
       const lookupUrl = 'https://itunes.apple.com/search?term=BeBoss&entity=software&country=rw&limit=50';
-      const response = await fetch(lookupUrl, {
-        method: 'GET',
-        headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' }
-      });
+      const [response, adminRelease] = await Promise.all([
+        fetch(lookupUrl, {
+          method: 'GET',
+          headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' }
+        }),
+        // App Store discovery remains available if an older backend has not
+        // applied the optional admin metadata migration yet.
+        fetchIosPublicReleaseConfiguration().catch(() => null),
+      ]);
       if (!response.ok) throw new Error('The App Store search returned HTTP ' + response.status + '.');
       const payload = await response.json();
       const results = payload && typeof payload === 'object' && Array.isArray(payload.results) ? payload.results : [];
@@ -120,11 +126,19 @@ function AppRoot(): React.JSX.Element {
         setIosUpdateStatus(translateBeBossCurrent('The BeBoss iPhone app is not yet listed in the Rwanda App Store. Public updates will appear here after publication.'));
         return;
       }
-      const offer = parseIosAppStoreUpdate(payload, IOS_APP_BUNDLE_IDENTIFIER, IOS_INSTALLED_VERSION);
+      const appleOffer = parseIosAppStoreUpdate(payload, IOS_APP_BUNDLE_IDENTIFIER, IOS_INSTALLED_VERSION);
+      const offer = appleOffer
+        ? applyIosAdminReleaseMetadata(appleOffer, adminRelease)
+        : null;
+      if (appleOffer && adminRelease?.version && adminRelease.storeUrl && !offer) {
+        setIosStoreUpdate(null);
+        setIosUpdateStatus(translateBeBossCurrent('The iPhone update details do not match the published App Store listing.'));
+        return;
+      }
       if (offer && (force || offer.version !== dismissedIosStoreVersion)) {
         if (force) setDismissedIosStoreVersion('');
         setIosStoreUpdate(offer);
-        setIosUpdateStatus(translateBeBossCurrent('A BeBoss iPhone update is available. You chose Later; open Updates when ready.'));
+        setIosUpdateStatus(translateBeBossCurrent('A BeBoss iPhone update is available.'));
       } else if (offer) {
         setIosStoreUpdate(null);
         setIosUpdateStatus(translateBeBossCurrent('A BeBoss iPhone update is available. You chose Later; open Updates when ready.'));
