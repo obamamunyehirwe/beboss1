@@ -1709,8 +1709,12 @@ function NativeDesktopApp() {
         {desktopUpdateError && <div className="global-alert error"><AlertTriangle size={16} /><span>{desktopUpdateError}</span><button onClick={() => setDesktopUpdateError("")}><X size={15} /></button></div>}
         {desktopUpdateOffer && <div className="global-alert success desktop-update-banner" role="status">
           <Download size={17} />
-          <span><strong>BeBoss Desktop {desktopUpdateOffer.version} is available.</strong> {desktopUpdateOffer.releaseNotes || "A newer signed desktop installer is ready."} {desktopUpdateOffer.platform === "windows" ? "The app downloads the signed installer, verifies its publisher signature and SHA-256 checksum, then starts an in-place upgrade. Do not uninstall BeBoss; protected business data and pending sync work are kept." : "Download the signed platform package and install it over the existing application. Do not uninstall first."}</span>
-          <button type="button" disabled={startingDesktopUpdate} onClick={() => void startDesktopUpdate(desktopUpdateOffer)}>{startingDesktopUpdate ? "Preparing update…" : desktopUpdateOffer.platform === "windows" ? "Install update" : "Download update"}</button>
+          <span><strong>BeBoss Desktop {desktopUpdateOffer.version} is available.</strong> {desktopUpdateOffer.releaseNotes || "A verified platform update is ready."} {desktopUpdateOffer.platform === "windows"
+            ? "BeBoss verifies the Windows publisher signature and SHA-256 before starting an in-place installer upgrade. Your existing app data and pending sync work stay in place."
+            : desktopUpdateOffer.platform === "macos"
+              ? "BeBoss verifies the DMG SHA-256 and macOS Gatekeeper assessment before opening it. Replace the existing app in Applications; do not uninstall or remove app data."
+              : "BeBoss verifies the AppImage size and SHA-256, then stages an atomic replacement of the currently running AppImage after you close BeBoss. Your app data and pending sync work stay in place."}</span>
+          <button type="button" disabled={startingDesktopUpdate} onClick={() => void startDesktopUpdate(desktopUpdateOffer)}>{startingDesktopUpdate ? "Preparing update…" : "Update now"}</button>
           <button type="button" disabled={startingDesktopUpdate} aria-label="Later: dismiss desktop update" title="Later" onClick={() => { setDismissedDesktopUpdateVersion(desktopUpdateOffer.version); setDesktopUpdateOffer(null); }}><X size={15} /></button>
         </div>}
         {offline && <div className="offline-banner"><AlertTriangle size={17} /><span>Offline-first mode. Sales and stock changes are saved in an encrypted SQLite transaction queue and will sync when the connection returns.</span></div>}
