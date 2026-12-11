@@ -153,7 +153,7 @@ async function enrollDevice(req: Request, body: Row, config: { url: string; publ
   const deviceId = text(body.deviceId).trim();
   const deviceName = text(body.deviceName).trim();
   const joinCode = text(body.joinCode).trim().toUpperCase();
-  if (!/^(?:IOS|ANDROID|DESKTOP):[0-9a-fA-F-]{36}$/.test(deviceId) ||
+  if (!/^(?:(?:IOS|DESKTOP):[0-9a-fA-F-]{36}|ANDROID:[0-9a-fA-F-]{36}|DEV-[0-9A-Fa-f]{8})$/.test(deviceId) ||
       !deviceName || deviceName.length > 120 ||
       !/^[A-Z0-9-]{8,100}$/.test(joinCode)) {
     throw new Error("The iPhone ID, device name or owner-issued join code is invalid.");
@@ -236,7 +236,7 @@ async function enrollDeviceFromInvitation(
   const deviceId = text(body.deviceId).trim();
   const deviceName = text(body.deviceName).trim().slice(0, 120);
   const joinCode = text(body.joinCode).trim().toUpperCase();
-  if (!/^(?:IOS|ANDROID|DESKTOP):[0-9a-fA-F-]{36}$/.test(deviceId) || !deviceName ||
+  if (!/^(?:(?:IOS|DESKTOP):[0-9a-fA-F-]{36}|ANDROID:[0-9a-fA-F-]{36}|DEV-[0-9A-Fa-f]{8})$/.test(deviceId) || !deviceName ||
       !/^[A-Z0-9-]{8,100}$/.test(joinCode)) {
     throw new Error("The iPhone identity, shop details or single-use invitation code is invalid.");
   }
@@ -481,7 +481,7 @@ async function refreshDevice(body: Row, admin: ReturnType<typeof createClient>) 
   const shopId = text(body.shopId).trim();
   const deviceId = text(body.deviceId).trim();
   const refreshToken = body.refreshToken;
-  if (!shopId || shopId.length > 120 || !/^(?:IOS|ANDROID|DESKTOP):[0-9a-fA-F-]{36}$/.test(deviceId) || !isDeviceToken(refreshToken)) {
+  if (!shopId || shopId.length > 120 || !/^(?:(?:IOS|DESKTOP):[0-9a-fA-F-]{36}|ANDROID:[0-9a-fA-F-]{36}|DEV-[0-9A-Fa-f]{8})$/.test(deviceId) || !isDeviceToken(refreshToken)) {
     throw new Error("The iPhone refresh credential is invalid. Re-enroll this terminal with its owner invitation.");
   }
   const accessToken = createDeviceToken();
@@ -552,7 +552,7 @@ async function authorizeIosDevice(
 ): Promise<IosDeviceContext> {
   const deviceId = text(req.headers.get("X-BeBoss-Device-ID")).trim();
   const accessToken = text(req.headers.get("X-BeBoss-Device-Token")).trim();
-  if (!/^(?:IOS|ANDROID|DESKTOP):[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(deviceId) ||
+  if (!/^(?:(?:IOS|DESKTOP):[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|ANDROID:[0-9a-fA-F-]{36}|DEV-[0-9A-Fa-f]{8})$/.test(deviceId) ||
       !isDeviceToken(accessToken)) {
     throw new Error("A valid enrolled iPhone device credential is required.");
   }
@@ -1406,7 +1406,8 @@ async function handleIosSnapshotAction(
     nonce: crypto.randomUUID().replaceAll("-", ""),
     exportedBy: device.ownerUsername,
     exportedByRole: device.role,
-    devicePlatform: device.deviceId.split(":")[0]
+    devicePlatform: device.deviceId.startsWith("DEV-") || device.deviceId.startsWith("ANDROID:")
+      ? "ANDROID" : device.deviceId.split(":")[0]
   };
   for (const user of arrayRows(merged.users)) {
     delete user.pinHash;
