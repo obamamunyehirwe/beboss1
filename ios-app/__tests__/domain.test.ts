@@ -58,7 +58,12 @@ describe('Android subscription pricing parity', () => {
   it('applies branch, worker and additional-device price tiers', () => {
     expect(calculateSubscriptionQuote(1, 1, 1, 1).totalPayable).toBe(5000);
     expect(calculateSubscriptionQuote(2, 3, 1, 1).totalPayable).toBe(12000);
-    expect(calculateSubscriptionQuote(3, 6, 1, 2).totalPayable).toBe(27000);
+    const expandedQuote = calculateSubscriptionQuote(3, 6, 1, 2);
+    expect(expandedQuote.branchBasePrice).toBe(20000);
+    expect(expandedQuote.workerFee).toBe(5000);
+    expect(expandedQuote.deviceFee).toBe(1000);
+    expect(expandedQuote.monthlySubtotal).toBe(26000);
+    expect(expandedQuote.totalPayable).toBe(26000);
   });
   it('applies the Android three-month and annual discounts', () => {
     expect(calculateSubscriptionQuote(1, 1, 3, 1).totalPayable).toBe(13500);

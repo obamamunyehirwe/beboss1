@@ -104,7 +104,8 @@ data class BranchPerformanceMetric(
     val stockValueRwf: Long,
     val dailyTargetRwf: Long,
     val monthlyTargetRwf: Long,
-    val targetProgressPercent: Double
+    val targetProgressPercent: Double,
+    val performanceScore: Int = 0
 )
 
 data class StaffPerformanceMetric(
@@ -114,7 +115,10 @@ data class StaffPerformanceMetric(
     val revenue: Double,
     val profit: Double,
     val avgOrderValue: Double,
-    val totalDiscountsGiven: Double
+    val totalDiscountsGiven: Double,
+    val branchId: String = "main_branch",
+    val branchName: String = "Main branch",
+    val performanceScore: Int = 0
 )
 
 data class CustomerAgingEntry(

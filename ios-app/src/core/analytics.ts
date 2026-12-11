@@ -1,13 +1,15 @@
-import { Branch, Customer, Product, Sale } from './types';
+import { Branch, Customer, Product, Sale, Staff } from './types';
 
 export type BranchPerformanceMetric = {
   branchId: string; branchName: string; branchCode: string; operationalStatus: string;
   revenue: number; cost: number; netProfit: number; marginPercent: number; salesCount: number;
   stockValueRwf: number; dailyTargetRwf: number; monthlyTargetRwf: number; targetProgressPercent: number;
+  performanceScore: number;
 };
 export type StaffPerformanceMetric = {
-  cashierId: string; cashierName: string; salesCount: number; revenue: number;
-  profit: number; averageOrderValue: number; totalDiscountsGiven: number;
+  cashierId: string; cashierName: string; branchId: string; branchName: string;
+  salesCount: number; revenue: number; profit: number; averageOrderValue: number;
+  totalDiscountsGiven: number; performanceScore: number;
 };
 export type CustomerAgingEntry = {
   customerId: string; customerName: string; phone: string; debtBalance: number; creditLimit: number;
@@ -41,7 +43,8 @@ export function computeBranchPerformance(
   branches: Branch[], sales: Sale[], products: Product[], period: AnalyticsPeriod, nowMs = Date.now()
 ): BranchPerformanceMetric[] {
   const start = periodStart(period, nowMs);
-  return branches.filter(branch => branch.isActive).map(branch => {
+  // Include inactive branches in historical reports; operationalStatus conveys current state.
+  return branches.map(branch => {
     const branchSales = sales.filter(sale => sale.saleDate >= start && sale.saleDate <= nowMs && sale.branchId === branch.id);
     const branchProducts = products.filter(product => !product.isDeleted && product.branchId === branch.id);
     const revenue = branchSales.reduce((sum, sale) => sum + sale.totalAmount, 0);
@@ -52,38 +55,77 @@ export function computeBranchPerformance(
     const monthly = Number(branch.monthlyTargetRwf || 0);
     const target = period === 'TODAY' ? daily : period === 'THIS_WEEK' ? daily * 7
       : period === 'THIS_MONTH' ? (monthly > 0 ? monthly : daily * 30) : monthly;
+    const marginPercent = revenue > 0 ? profit / revenue * 100 : 0;
+    const targetProgressPercent = target > 0 ? Math.max(0, revenue / target * 100) : 0;
+    const targetScore = period === 'ALL_TIME' || target <= 0 ? 50 : Math.min(100, Math.max(0, targetProgressPercent));
+    const marginScore = Math.min(100, Math.max(0, marginPercent / 30 * 100));
     return {
       branchId: branch.id, branchName: branch.name, branchCode: branch.code,
       operationalStatus: branch.operationalStatus, revenue, cost, netProfit: profit,
-      marginPercent: revenue > 0 ? profit / revenue * 100 : 0,
-      salesCount: branchSales.length,
+      marginPercent, salesCount: branchSales.length,
       stockValueRwf: liveStock > 0 ? liveStock : Number(branch.stockValueRwf || 0),
-      dailyTargetRwf: daily, monthlyTargetRwf: monthly,
-      targetProgressPercent: target > 0 ? Math.max(0, revenue / target * 100) : 0
+      dailyTargetRwf: daily, monthlyTargetRwf: monthly, targetProgressPercent,
+      performanceScore: branchSales.length > 0 ? Math.round(0.6 * targetScore + 0.4 * marginScore) : 0
     };
   }).sort((a, b) => b.revenue - a.revenue);
 }
 
-export function computeStaffPerformance(sales: Sale[], period: AnalyticsPeriod, branchId = 'ALL', nowMs = Date.now()): StaffPerformanceMetric[] {
+export function computeStaffPerformance(
+  sales: Sale[], period: AnalyticsPeriod, branchId = 'ALL', nowMs = Date.now(),
+  branches: Branch[] = [], workers: Staff[] = []
+): StaffPerformanceMetric[] {
   const start = periodStart(period, nowMs);
   const groups = new Map<string, Sale[]>();
   sales.filter(sale => sale.saleDate >= start && sale.saleDate <= nowMs &&
     (branchId === 'ALL' || !branchId || sale.branchId === branchId)).forEach(sale => {
       const name = sale.cashierName.trim() || 'Shop Operator';
       const id = sale.cashierId.trim() || name.toLowerCase();
-      const key = id + '\u001f' + name;
+      const saleBranchId = sale.branchId || 'main_branch';
+      const key = saleBranchId + '\u001f' + id + '\u001f' + name;
       groups.set(key, [...(groups.get(key) || []), sale]);
     });
-  return Array.from(groups.entries()).map(([key, rows]) => {
-    const [cashierId, cashierName] = key.split('\u001f');
+  for (const worker of workers) {
+    if (!worker.isActive || worker.role === 'OWNER') continue;
+    const workerBranchId = worker.branchId || 'unassigned';
+    if (branchId !== 'ALL' && branchId && workerBranchId !== branchId) continue;
+    const workerName = worker.name.trim() || worker.username.trim() || 'Staff member';
+    const key = workerBranchId + '\u001f' + worker.id + '\u001f' + workerName;
+    if (!groups.has(key)) groups.set(key, []);
+  }
+  const branchNames = new Map(branches.map(branch => [branch.id, branch.name]));
+  const aggregates = Array.from(groups.entries()).map(([key, rows]) => {
+    const [saleBranchId, cashierId, cashierName] = key.split('\u001f');
     const revenue = rows.reduce((sum, sale) => sum + sale.totalAmount, 0);
+    const rosterWorker = workers.find(worker => worker.id === cashierId);
     return {
-      cashierId, cashierName, salesCount: rows.length, revenue,
+      cashierId, cashierName, branchId: saleBranchId,
+      branchName: branchNames.get(saleBranchId) || (saleBranchId === 'main_branch' ? 'Main branch' :
+        saleBranchId === 'unassigned' ? 'Unassigned / all branches' : rosterWorker?.branchName || 'Branch'),
+      salesCount: rows.length, revenue,
       profit: rows.reduce((sum, sale) => sum + sale.totalProfit, 0),
-      averageOrderValue: revenue / rows.length,
+      averageOrderValue: revenue / Math.max(1, rows.length),
       totalDiscountsGiven: rows.reduce((sum, sale) => sum + sale.discountAmount, 0)
     };
+  });
+  const peersByBranch = new Map<string, typeof aggregates>();
+  for (const row of aggregates) {
+    peersByBranch.set(row.branchId, [...(peersByBranch.get(row.branchId) || []), row]);
+  }
+  return aggregates.map(row => {
+    const peers = peersByBranch.get(row.branchId) || [row];
+    const maxSales = Math.max(1, ...peers.map(peer => peer.salesCount));
+    const maxAverageOrder = Math.max(1, ...peers.map(peer => peer.averageOrderValue));
+    const salesScore = row.salesCount / maxSales * 100;
+    const orderScore = row.averageOrderValue / maxAverageOrder * 100;
+    const marginPercent = row.revenue > 0 ? row.profit / row.revenue * 100 : 0;
+    const marginScore = Math.min(100, Math.max(0, marginPercent / 30 * 100));
+    return { ...row, performanceScore: row.salesCount > 0
+      ? Math.round(0.4 * salesScore + 0.3 * orderScore + 0.3 * marginScore) : 0 };
   }).sort((a, b) => b.revenue - a.revenue);
+}
+
+export function performanceRatingLabel(score: number): string {
+  return score >= 90 ? 'Excellent' : score >= 75 ? 'Strong' : score >= 60 ? 'Developing' : 'Needs attention';
 }
 
 export function computeCustomerAging(customers: Customer[], sales: CustomerAgingSale[], nowMs = Date.now()): CustomerAgingSummary {
