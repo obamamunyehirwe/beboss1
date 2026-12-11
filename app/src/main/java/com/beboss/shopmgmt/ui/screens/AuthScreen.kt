@@ -89,7 +89,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -122,7 +121,6 @@ import com.beboss.shopmgmt.ui.theme.WarningAmber
 import com.beboss.shopmgmt.util.AppLanguage
 import com.beboss.shopmgmt.util.Localization
 import com.beboss.shopmgmt.util.SecurityUtils
-import com.beboss.shopmgmt.util.SupabaseAdminClient
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
@@ -722,88 +720,6 @@ fun ShopRegistrationScreen(
     var joinPassword by remember { mutableStateOf("") }
     var showJoinPassword by remember { mutableStateOf(false) }
 
-    // Real SMS OTP verification (Supabase Auth -> configured Phone SMS provider) proving the
-    // person pairing this terminal controls the registered owner phone.
-    var joinOtp by remember { mutableStateOf("") }
-    var joinOtpSent by remember { mutableStateOf(false) }
-    var joinOtpVerified by remember { mutableStateOf(false) }
-    var joinOtpBusy by remember { mutableStateOf(false) }
-    var joinOtpMessage by remember { mutableStateOf("") }
-    val joinScope = rememberCoroutineScope()
-
-    fun resetJoinOtpState() {
-        joinOtp = ""
-        joinOtpSent = false
-        joinOtpVerified = false
-        joinOtpBusy = false
-        joinOtpMessage = ""
-    }
-
-    fun sendJoinOwnerOtp() {
-        if (joinOtpBusy) return
-        if (joinOwnerUsername.isBlank()) {
-            errorMessage = Localization.get("reg_err_username", language)
-            return
-        }
-        if (joinOwnerPhone.filter { it.isDigit() }.length < 9) {
-            errorMessage = Localization.get("reg_err_phone", language)
-            return
-        }
-        errorMessage = null
-        onClearError()
-        joinOtpBusy = true
-        joinOtpVerified = false
-        joinOtp = ""
-        joinOtpMessage = Localization.get("join_otp_sending", language)
-        joinScope.launch {
-            val result = SupabaseAdminClient.requestOwnerDeviceCredentialOtp(
-                joinOwnerUsername.trim().lowercase().replace(" ", ""),
-                joinOwnerPhone.trim()
-            )
-            joinOtpBusy = false
-            if (result.isSuccess) {
-                joinOtpSent = true
-                joinOtpMessage = Localization.get("join_otp_sent", language)
-            } else {
-                joinOtpSent = false
-                joinOtpMessage = result.exceptionOrNull()?.message
-                    ?: Localization.get("join_otp_failed", language)
-            }
-        }
-    }
-
-    fun verifyJoinOwnerOtpAndPair() {
-        if (joinOtpBusy) return
-        if (joinOtp.length !in 6..8) {
-            errorMessage = Localization.get("join_otp_invalid", language)
-            return
-        }
-        errorMessage = null
-        onClearError()
-        joinOtpBusy = true
-        joinOtpMessage = Localization.get("join_otp_verifying", language)
-        joinScope.launch {
-            val result = SupabaseAdminClient.verifyOwnerSmsOtp(joinOwnerPhone.trim(), joinOtp)
-            joinOtpBusy = false
-            if (result.isSuccess) {
-                joinOtpVerified = true
-                joinOtpMessage = Localization.get("join_otp_verified", language)
-                onJoinExistingShop(
-                    joinOwnerUsername.trim().lowercase().replace(" ", ""),
-                    joinOwnerPhone.trim(),
-                    joinCode.trim().uppercase(),
-                    joinDeviceName.trim(),
-                    joinPin.trim(),
-                    joinPassword.trim()
-                )
-            } else {
-                joinOtpVerified = false
-                joinOtpMessage = result.exceptionOrNull()?.message
-                    ?: Localization.get("join_otp_invalid", language)
-            }
-        }
-    }
-
     val displayError = errorMessage ?: authError
 
     val categories = listOf(
@@ -1282,112 +1198,24 @@ fun ShopRegistrationScreen(
                             )
                         )
 
-                        // Real owner-phone SMS verification through Supabase Auth's configured Phone provider.
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (joinOtpVerified) ProfitGreen.copy(alpha = 0.1f) else OrangePrimary.copy(alpha = 0.08f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (joinOtpVerified) ProfitGreen.copy(alpha = 0.4f) else OrangePrimary.copy(alpha = 0.3f)
-                            ),
+                            color = ProfitGreen.copy(alpha = 0.08f),
+                            border = BorderStroke(1.dp, ProfitGreen.copy(alpha = 0.3f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(
+                            Row(
                                 modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        if (joinOtpVerified) Icons.Default.VerifiedUser else Icons.Default.Phone,
-                                        contentDescription = null,
-                                        tint = if (joinOtpVerified) ProfitGreen else OrangePrimary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = Localization.get("join_otp_title", language),
-                                        fontFamily = GopherFontFamily,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = textPrimary
-                                    )
-                                }
+                                Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = ProfitGreen)
                                 Text(
-                                    text = joinOtpMessage.ifBlank { Localization.get("join_otp_hint", language) },
+                                    text = "The single-use invitation is the authorization. BeBoss verifies its owner/manager issuer, assigned staff identity, branch and device slot in the cloud. The worker does not need the owner's SMS code or account password.",
                                     fontFamily = GopherFontFamily,
-                                    fontSize = 14.sp,
-                                    color = if (joinOtpVerified) ProfitGreen else textSecondary
+                                    fontSize = 12.sp,
+                                    color = textSecondary
                                 )
-                                if (joinOtpSent && !joinOtpVerified) {
-                                    OutlinedTextField(
-                                        value = joinOtp,
-                                        onValueChange = { joinOtp = it.filter(Char::isDigit).take(8); errorMessage = null },
-                                        label = { Text(Localization.get("join_otp_label", language), fontFamily = GopherFontFamily) },
-                                        placeholder = { Text(Localization.get("join_otp_placeholder", language)) },
-                                        leadingIcon = { Icon(Icons.Default.Shield, contentDescription = null, tint = OrangePrimary) },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                                        visualTransformation = PasswordVisualTransformation(),
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("join_owner_otp_input"),
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedContainerColor = fieldBg,
-                                            unfocusedContainerColor = fieldBg,
-                                            focusedTextColor = textPrimary,
-                                            unfocusedTextColor = textPrimary,
-                                            focusedBorderColor = OrangePrimary,
-                                            unfocusedBorderColor = cardBorder
-                                        )
-                                    )
-                                }
-                                if (!joinOtpVerified) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = { sendJoinOwnerOtp() },
-                                            enabled = !joinOtpBusy,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 46.dp)
-                                                .testTag("join_send_otp_btn"),
-                                            shape = RoundedCornerShape(12.dp),
-                                            border = BorderStroke(1.dp, OrangePrimary.copy(alpha = 0.5f))
-                                        ) {
-                                            Text(
-                                                text = if (joinOtpSent) Localization.get("join_otp_resend", language) else Localization.get("join_otp_send", language),
-                                                fontFamily = GopherFontFamily,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = OrangePrimary
-                                            )
-                                        }
-                                        if (joinOtpSent) {
-                                            Button(
-                                                onClick = { verifyJoinOwnerOtpAndPair() },
-                                                enabled = !joinOtpBusy && joinOtp.length in 6..8,
-                                                modifier = Modifier
-                                                    .weight(1.2f)
-                                                    .heightIn(min = 46.dp)
-                                                    .testTag("join_verify_otp_btn"),
-                                                colors = ButtonDefaults.buttonColors(containerColor = ProfitGreen),
-                                                shape = RoundedCornerShape(12.dp)
-                                            ) {
-                                                Text(
-                                                    text = Localization.get("join_otp_verify", language),
-                                                    fontFamily = GopherFontFamily,
-                                                    fontSize = 15.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
                             }
                         }
 
@@ -1419,14 +1247,6 @@ fun ShopRegistrationScreen(
                                         errorMessage = Localization.get("reg_err_pin", language)
                                     } else if (joinPassword.length < 6) {
                                         errorMessage = Localization.get("reg_err_password", language)
-                                    } else if (!joinOtpVerified) {
-                                        // Owner identity gate: the registered phone must be
-                                        // proven by a real SMS code before this terminal pairs.
-                                        if (joinOtpSent && joinOtp.length in 6..8) {
-                                            verifyJoinOwnerOtpAndPair()
-                                        } else {
-                                            sendJoinOwnerOtp()
-                                        }
                                     } else {
                                         errorMessage = null
                                         onJoinExistingShop(
@@ -1439,7 +1259,7 @@ fun ShopRegistrationScreen(
                                         )
                                     }
                                 },
-                                enabled = !joinOtpBusy,
+                                enabled = true,
                                 modifier = Modifier
                                     .weight(1.6f)
                                     .heightIn(min = 50.dp)
@@ -1450,12 +1270,7 @@ fun ShopRegistrationScreen(
                                 Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = when {
-                                        joinOtpBusy -> Localization.get("join_otp_verifying", language)
-                                        joinOtpVerified -> Localization.get("auth_pair_device_cta", language)
-                                        joinOtpSent -> Localization.get("join_otp_verify", language)
-                                        else -> Localization.get("join_otp_send", language)
-                                    },
+                                    text = Localization.get("auth_pair_device_cta", language),
                                     fontFamily = GopherFontFamily,
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold
