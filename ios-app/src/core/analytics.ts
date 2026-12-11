@@ -56,7 +56,7 @@ export function computeBranchPerformance(
       : period === 'THIS_MONTH' ? (monthly > 0 ? monthly : daily * 30) : monthly;
     const marginPercent = revenue > 0 ? profit / revenue * 100 : 0;
     const targetProgressPercent = target > 0 ? Math.max(0, revenue / target * 100) : 0;
-    const targetScore = target > 0 ? Math.min(100, Math.max(0, targetProgressPercent)) : 50;
+    const targetScore = period === 'ALL_TIME' || target <= 0 ? 50 : Math.min(100, Math.max(0, targetProgressPercent));
     const marginScore = Math.min(100, Math.max(0, marginPercent / 30 * 100));
     return {
       branchId: branch.id, branchName: branch.name, branchCode: branch.code,
