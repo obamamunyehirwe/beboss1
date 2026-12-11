@@ -123,6 +123,59 @@ begin
   if v_count <> 1 then
     raise exception 'Expected one server-secret deletion audit event; received %', v_count;
   end if;
+
+  insert into public.announcements (
+    id, title, body, severity, audience, created_by, starts_at, is_active, updated_at
+  ) values (
+    gen_random_uuid(), 'Audit fixture announcement',
+    'Announcement body must not enter audit details.',
+    'INFO', 'ALL', 'audit-regression@example.invalid', now(), true, now()
+  )
+  returning id into v_message_id;
+
+  select count(*), max(details)
+    into v_count, v_details
+  from public.admin_audit_logs
+  where target_id = v_message_id::text
+    and action = 'ANNOUNCEMENT_INSERT'
+    and admin_email = 'audit-regression@example.invalid';
+
+  if v_count <> 1
+     or position('title' in coalesce(v_details, '')) = 0
+     or position('Audit fixture announcement' in coalesce(v_details, '')) > 0 then
+    raise exception 'Announcement create audit must list changed fields only.';
+  end if;
+
+  update public.announcements
+  set title = 'Updated audit fixture title',
+      body = 'Updated private announcement body.',
+      updated_at = now()
+  where id = v_message_id;
+
+  select count(*), max(details)
+    into v_count, v_details
+  from public.admin_audit_logs
+  where target_id = v_message_id::text
+    and action = 'ANNOUNCEMENT_UPDATE'
+    and admin_email = 'audit-regression@example.invalid';
+
+  if v_count <> 1
+     or position('body' in coalesce(v_details, '')) = 0
+     or position('Updated private announcement body.' in coalesce(v_details, '')) > 0 then
+    raise exception 'Announcement update audit must list changed fields only.';
+  end if;
+
+  delete from public.announcements where id = v_message_id;
+
+  select count(*) into v_count
+  from public.admin_audit_logs
+  where target_id = v_message_id::text
+    and action = 'ANNOUNCEMENT_DELETE'
+    and admin_email = 'audit-regression@example.invalid';
+
+  if v_count <> 1 then
+    raise exception 'Expected one announcement delete audit event; received %', v_count;
+  end if;
 end
 $test$;
 

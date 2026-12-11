@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { requireAdminPermission, writeAudit, writeAuditCritical, type AdminCtx } from "./admin-guard.server";
+import { requireAdminPermission, type AdminCtx } from "./admin-guard.server";
 
 const schema = z.object({
   id: z.string().uuid().optional(),
@@ -54,7 +54,7 @@ export const saveAnnouncement = createServerFn({ method: "POST" })
       ? await ctx.supabase.from("announcements").update(payload).eq("id", id).select("id").single()
       : await ctx.supabase.from("announcements").insert({ ...payload, created_by: admin.email }).select("id").single();
     if (res.error) throw new Error(res.error.message);
-    await writeAudit(ctx, admin.email, id ? "UPDATE_ANNOUNCEMENT" : "CREATE_ANNOUNCEMENT", res.data.id, `${data.severity} • ${data.audience} • ${data.title}`);
+    // The announcement trigger persists a PII-safe audit event atomically with the mutation.
     return { id: res.data.id as string, translated: translations !== null };
   });
 
@@ -64,8 +64,14 @@ export const deleteAnnouncement = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as AdminCtx;
     const admin = await requireAdminPermission(ctx, "announcements.manage");
-    const { error } = await ctx.supabase.from("announcements").delete().eq("id", data.id);
+    const { data: deleted, error } = await ctx.supabase
+      .from("announcements")
+      .delete()
+      .eq("id", data.id)
+      .select("id")
+      .maybeSingle();
     if (error) throw new Error(error.message);
-    await writeAuditCritical(ctx, admin.email, "DELETE_ANNOUNCEMENT", data.id, "Removed announcement");
+    if (!deleted) throw new Error("Announcement not found or access denied.");
+    // The announcement trigger persists the delete audit event in the same transaction.
     return { ok: true };
   });

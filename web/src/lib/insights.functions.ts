@@ -2,9 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { computeRetailInsights, decodeShareToken, extractShopRecords, mergeShareJson, parseShareToken, pickLatestChunkSet, type RetailInsights, type ShopRecords } from "./snapshot-analytics";
-import { invokeSupabaseEdgeFunction, requireAdminPermission, requireStaffRole, writeAudit, writeAuditCritical, type AdminCtx } from "./admin-guard.server";
+import { invokeSupabaseEdgeFunction, requireAdminPermission, requireStaffRole, writeAudit, type AdminCtx } from "./admin-guard.server";
 
-const DATASHARE_SECRET = "BEBOSS_DATASHARE_HMAC_SECRET";
 const SNAPSHOT_PAGE_SIZE = 1000;
 
 async function loadShopSnapshots(ctx: AdminCtx, shopId: string) {
@@ -115,7 +114,7 @@ export const setDatashareKey = createServerFn({ method: "POST" })
       "manage-app-secrets",
       { action: "snapshot_save", value: data.value },
     );
-    await writeAuditCritical(ctx, admin.email, "SET_DATASHARE_KEY", DATASHARE_SECRET, "Snapshot verification key updated (value not logged)");
+    // The app_secrets database trigger records this mutation atomically.
     return { ok: true };
   });
 
