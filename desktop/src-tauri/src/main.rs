@@ -2222,7 +2222,7 @@ fn install_desktop_update(
             let updates_dir = package_path.parent().unwrap_or_else(|| std::path::Path::new("."));
             let _ = Command::new("xdg-open").arg(updates_dir).spawn();
             return Err(format!(
-                "The new AppImage was downloaded and SHA-256 verified at {}. This installation was not launched from an AppImage, so BeBoss left the running installation untouched. Install the verified file over your existing AppImage; do not uninstall or clear app data.",
+                "The new AppImage was downloaded and SHA-256 verified at {}. This installation was not launched from an AppImage, so BeBoss left the running installation untouched. Update an existing Debian/RPM installation through your Linux package manager. To switch to AppImage, install it as a separate application; do not remove your existing shop data.",
                 package_path.display()
             ));
         };
