@@ -52,12 +52,13 @@ function Read-ApkMetadata {
 
     $badging = Invoke-AndroidTool -Executable $Aapt -Arguments @("dump", "badging", $ApkPath)
     $packageLine = $badging | Where-Object { $_ -match "^package: " } | Select-Object -First 1
-    if (-not $packageLine -or $packageLine -notmatch "name='([^']+)'.*versionCode='([0-9]+)'.*versionName='([^']*)'") {
+    $packageMatch = [regex]::Match([string]$packageLine, "name='([^']+)'.*versionCode='([0-9]+)'.*versionName='([^']*)'")
+    if (-not $packageLine -or -not $packageMatch.Success) {
         throw "Could not read package name/version code/version name from $ApkPath."
     }
-    $packageName = $Matches[1]
-    $versionCode = [long]$Matches[2]
-    $versionName = $Matches[3]
+    $packageName = $packageMatch.Groups[1].Value
+    $versionCode = [long]$packageMatch.Groups[2].Value
+    $versionName = $packageMatch.Groups[3].Value
 
     $signature = Invoke-AndroidTool -Executable $ApkSigner -Arguments @("verify", "--print-certs", $ApkPath)
     $signatureText = $signature -join [Environment]::NewLine
