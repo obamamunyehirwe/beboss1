@@ -4,7 +4,7 @@ This document defines the supported update contract for Android, iPhone and BeBo
 
 ## Customer experience
 
-- Each installed app checks for a newer public release at startup and when it returns to the foreground or reconnects to the internet. Android and desktop retain their six-hour periodic check; iOS checks the public App Store listing on the same cadence while the app is active.
+- Each installed app checks for a newer public release at startup and when it returns to the foreground or reconnects to the internet. Android, iOS and desktop also recheck every five minutes while the app is active. A failed or offline update check never blocks checkout, existing records or synchronization.
 - When a newer version is published, a compact banner appears at the top of the app. It identifies the version and provides an explicit update action plus **Later** / dismiss. Dismissing a banner never discards business data and does not install anything.
 - A manual **Updates** action remains available. A failed check is non-blocking: checkout, offline work and synchronization continue.
 - The app never applies a native binary update silently while a sale is in progress. Platform installers / stores perform the operating-system-approved installation after the user chooses to proceed.

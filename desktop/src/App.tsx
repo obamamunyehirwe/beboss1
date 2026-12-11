@@ -178,7 +178,7 @@ function NativeDesktopApp() {
   const lastDesktopUpdateCheckAt = useRef(0);
   const checkForDesktopUpdate = useCallback(async (showResult = false) => {
     const now = Date.now();
-    const updateCheckIntervalMs = 6 * 60 * 60 * 1000;
+    const updateCheckIntervalMs = 5 * 60 * 1000;
     if (!isTauri() || desktopUpdateCheckInFlight.current) return;
     if (!showResult && now - lastDesktopUpdateCheckAt.current < updateCheckIntervalMs) return;
     desktopUpdateCheckInFlight.current = true;
@@ -217,7 +217,7 @@ function NativeDesktopApp() {
     } catch (error) {
       // Permit one retry after a brief cool-down when a startup check fails
       // because the user is offline or the public release service is down.
-      lastDesktopUpdateCheckAt.current = Date.now() - (6 * 60 * 60 * 1000 - 60 * 1000);
+      lastDesktopUpdateCheckAt.current = Date.now() - (5 * 60 * 1000 - 30 * 1000);
       const message = errorText(error);
       if (showResult) setDesktopUpdateError(message);
       else console.warn("[BeBoss desktop updater] Automatic update check could not complete.", message);
@@ -375,7 +375,7 @@ function NativeDesktopApp() {
     check();
     window.addEventListener("focus", check);
     window.addEventListener("online", check);
-    const interval = window.setInterval(check, 6 * 60 * 60 * 1000);
+    const interval = window.setInterval(check, 5 * 60 * 1000);
     return () => {
       window.removeEventListener("focus", check);
       window.removeEventListener("online", check);
@@ -1675,7 +1675,7 @@ function NativeDesktopApp() {
         {error && <div className="global-alert error"><AlertTriangle size={16} /><span>{error}</span><button onClick={() => setError("")}><X size={15} /></button></div>}
         {notice && <div className="global-alert success"><Check size={16} /><span>{notice}</span><button onClick={() => setNotice("")}><X size={15} /></button></div>}
         {desktopUpdateError && <div className="global-alert error"><AlertTriangle size={16} /><span>{desktopUpdateError}</span><button onClick={() => setDesktopUpdateError("")}><X size={15} /></button></div>}
-        {desktopUpdateOffer && <div className="global-alert success">
+        {desktopUpdateOffer && <div className="global-alert success desktop-update-banner" role="status">
           <Download size={17} />
           <span><strong>BeBoss Desktop {desktopUpdateOffer.version} is available.</strong> {desktopUpdateOffer.releaseNotes || "A newer signed desktop installer is ready."} Download and run the installer over this installation; your encrypted shop database, protected credentials and pending sync queue are preserved.</span>
           <button type="button" onClick={() => void window.beBossDesktop.openExternal(desktopUpdateOffer.downloadUrl).catch((error) => setDesktopUpdateError(errorText(error)))}>Download update</button>

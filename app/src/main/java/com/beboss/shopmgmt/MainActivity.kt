@@ -119,7 +119,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.TimeoutCancellationException
 import java.util.concurrent.atomic.AtomicLong
 
-private const val ANDROID_UPDATE_RECHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
+private const val ANDROID_UPDATE_RECHECK_INTERVAL_MS = 5L * 60L * 1000L
 
 class MainActivity : ComponentActivity() {
 

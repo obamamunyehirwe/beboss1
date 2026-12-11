@@ -95,7 +95,7 @@ function AppRoot(): React.JSX.Element {
   const iosUpdateCheckInFlightRef = useRef(false);
 
   const checkForIosStoreUpdate = useCallback(async (force = false) => {
-    const intervalMs = 6 * 60 * 60 * 1000;
+    const intervalMs = 5 * 60 * 1000;
     if (iosUpdateCheckInFlightRef.current) return;
     if (!force && Date.now() - lastIosUpdateCheckAtRef.current < intervalMs) return;
 
@@ -124,7 +124,7 @@ function AppRoot(): React.JSX.Element {
       if (offer && (force || offer.version !== dismissedIosStoreVersion)) {
         if (force) setDismissedIosStoreVersion('');
         setIosStoreUpdate(offer);
-        setIosUpdateStatus(translateBeBossCurrent('A BeBoss iPhone update is available.'));
+        setIosUpdateStatus(translateBeBossCurrent('A BeBoss iPhone update is available. You chose Later; open Updates when ready.'));
       } else if (offer) {
         setIosStoreUpdate(null);
         setIosUpdateStatus(translateBeBossCurrent('A BeBoss iPhone update is available. You chose Later; open Updates when ready.'));
@@ -323,18 +323,19 @@ function AppRoot(): React.JSX.Element {
 
   useEffect(() => {
     void checkForIosStoreUpdate(false);
+    const periodicCheck = setInterval(() => {
+      void checkForIosStoreUpdate(false);
+    }, 5 * 60 * 1000);
     const appStateSubscription = AppState.addEventListener('change', nextState => {
       if (nextState === 'active') void checkForIosStoreUpdate(false);
     });
     const networkSubscription = NetInfo.addEventListener(state => {
       if (state.isConnected) void checkForIosStoreUpdate(false);
     });
-    // Recheck long-running open POS sessions as well as app launches/resumes.
-    const interval = setInterval(() => void checkForIosStoreUpdate(false), 6 * 60 * 60 * 1000);
     return () => {
+      clearInterval(periodicCheck);
       appStateSubscription.remove();
       networkSubscription();
-      clearInterval(interval);
     };
   }, [checkForIosStoreUpdate]);
 

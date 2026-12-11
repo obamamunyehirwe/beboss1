@@ -340,3 +340,9 @@
 .admin-login-panel .global-alert{margin-bottom:12px}
 @media(max-width:760px){.admin-workspace-tabs{margin-left:-3px;margin-right:-3px}.admin-workspace-tab{padding:0 9px}.admin-login-panel{margin:12px auto;padding:18px}.admin-list-heading{align-items:stretch}.admin-list-heading .heading-actions{justify-content:stretch}.admin-list-heading .global-search{flex:1;min-width:0}.admin-list-heading .btn-outline{white-space:nowrap}}
 @media(max-width:560px){.admin-list-heading .heading-actions{display:grid;grid-template-columns:1fr}.admin-console-form{grid-template-columns:1fr}.admin-console-form .field-wide{grid-column:auto}.admin-workspace-tab{font-size:9px}.row-actions{align-items:stretch}}
+
+/* Keep the release notice easy to reach while preserving the POS work area. */
+.desktop-update-banner{position:sticky;top:8px;z-index:30;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-radius:14px;box-shadow:0 8px 24px rgba(20,25,35,.08)}
+.desktop-update-banner>span{flex:1 1 280px;min-width:180px;line-height:1.45}
+.desktop-update-banner>button{flex:0 0 auto;white-space:nowrap;min-height:36px}
+@media(max-width:640px){.desktop-update-banner{align-items:flex-start;gap:8px;padding:10px}.desktop-update-banner>span{flex-basis:100%;min-width:0}.desktop-update-banner>button{min-height:36px}}
