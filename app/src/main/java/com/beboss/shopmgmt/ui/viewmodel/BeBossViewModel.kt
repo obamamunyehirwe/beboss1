@@ -78,6 +78,7 @@ import com.beboss.shopmgmt.util.SupabaseCloudSyncEventDto
 import com.beboss.shopmgmt.util.SupabaseDeviceTelemetryDto
 import com.beboss.shopmgmt.util.SupabasePaymentRequestDto
 import com.beboss.shopmgmt.util.SupabaseShopAccountDto
+import com.beboss.shopmgmt.util.SupabaseBranchStaffInviteDto
 import com.beboss.shopmgmt.util.SupabaseShopDeviceDto
 import com.beboss.shopmgmt.util.SupabaseShopUserDto
 import com.beboss.shopmgmt.util.SupabaseUnlockCodeDto
@@ -1350,6 +1351,88 @@ class BeBossViewModel(application: Application) : AndroidViewModel(application) 
             } catch (e: Exception) {
                 _snackbarMessage.emit("Status update error: ${e.safeMessage()}")
             }
+        }
+    }
+
+    fun createBranchCashierInvitation(
+        fullName: String,
+        username: String,
+        phone: String,
+        onCreated: (SupabaseBranchStaffInviteDto) -> Unit
+    ) {
+        runWithBlurLoading(
+            "Creating branch Cashier…",
+            "Verifying the manager device, registering the worker and issuing a single-use invitation"
+        ) {
+            val actor = currentUser.value
+                ?: throw SecurityException("Sign in as the assigned branch manager before issuing staff invitations.")
+            require(actor.isActive && actor.role == UserRole.MANAGER &&
+                actor.canManageCollaborators && actor.assignedBranchId.isNotBlank()) {
+                "Only an active branch manager can create Cashier invitations for the manager's assigned branch."
+            }
+            val cleanUsername = username.trim().lowercase()
+            require(cleanUsername.matches(Regex("[a-z0-9._-]{2,80}"))) {
+                "Choose a valid staff username with 2–80 letters, numbers, dots, underscores or hyphens."
+            }
+            val localConflict = db.userDao().getUserByUsername(cleanUsername)
+            require(localConflict == null) {
+                "The username @$cleanUsername already exists on this device. Refresh the staff list or choose another username."
+            }
+
+            val invitation = SupabaseAdminClient.createBranchCashierInvitation(
+                fullName = fullName,
+                username = cleanUsername,
+                phone = phone,
+                deviceName = fullName.trim() + " · BeBoss staff device"
+            ).getOrElse { throw it }
+
+            require(invitation.role == "CASHIER" &&
+                invitation.branchId == actor.assignedBranchId &&
+                invitation.username == cleanUsername) {
+                "The cloud returned a different role, username or branch than the signed-in manager is allowed to create."
+            }
+
+            // Add a directory-only local record. PIN/password remain empty here;
+            // the invited worker chooses unique credentials on the device that
+            // redeems the code. No manager-known/shared login secret is generated.
+            val directoryUser = User.defaultForRole(
+                name = invitation.fullName,
+                username = invitation.username,
+                role = UserRole.CASHIER,
+                pin = "",
+                phone = invitation.phone
+            ).copy(
+                id = invitation.userId,
+                assignedBranchId = invitation.branchId,
+                assignedBranchName = invitation.branchName,
+                pinHash = "",
+                password = "",
+                isActive = true,
+                lastLoginAt = 0L,
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+            repository.saveUser(directoryUser, actor)
+
+            val allBranches = db.branchDao().getAllActiveBranchesList()
+            val allStaff = db.userDao().getAllActiveUsersList()
+            val currentDevices = repository.getActiveDevicesCount()
+            val localQuote = OfflineSubscriptionManager.calculateSubscriptionPrice(
+                branchCount = allBranches.size.coerceAtLeast(1),
+                workerCount = allStaff.size.coerceAtLeast(1),
+                deviceCount = (currentDevices + 1).coerceAtLeast(1)
+            )
+            repository.updateShopProfile(
+                shopProfile.value.copy(
+                    monthlyFeeRwf = localQuote.monthlySubtotal,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            onCreated(invitation)
+            _snackbarMessage.emit(
+                "Cashier " + invitation.username + " created in " + invitation.branchName +
+                    ". Give them the one-time Join Existing Shop code. FRw 1,000/month per extra worker and FRw 1,000/month for the new device."
+            )
         }
     }
 
