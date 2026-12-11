@@ -901,6 +901,17 @@ function snapshotRows(value: unknown): Row[] {
 function snapshotBranchId(row: Row): string {
   return text(row.branchId || row.branch_id || row.assignedBranchId || row.assigned_branch_id).trim();
 }
+function customerBelongsToBranch(customer: Row, sales: Row[], branchId: string): boolean {
+  const explicitBranchId = snapshotBranchId(customer);
+  if (explicitBranchId) return explicitBranchId === branchId;
+  const customerId = text(customer.id || customer.customerId || customer.customer_id);
+  if (!customerId) return false;
+  const linkedBranches = new Set(sales
+    .filter(sale => text(sale.customerId || sale.customer_id) === customerId)
+    .map(snapshotBranchId)
+    .filter(Boolean));
+  return linkedBranches.size === 1 && linkedBranches.has(branchId);
+}
 function approxEqual(left: unknown, right: unknown): boolean {
   const a = number(left);
   const b = number(right);
@@ -937,7 +948,9 @@ function scopeIosSnapshotForDeviceDownload(snapshot: Snapshot, device: IosDevice
     assignedBranchName: text(row.assignedBranchName || row.assigned_branch_name || row.branchName || branch.name),
     isActive: row.isActive !== false && row.is_active !== false
   }));
-  const customers = arrayRows(snapshot.customers);
+  const customers = arrayRows(snapshot.customers).filter(customer =>
+    customerBelongsToBranch(customer, arrayRows(snapshot.sales), device.branchId)
+  );
   if (device.role === "MANAGER") {
     return {
       ...snapshot,
@@ -993,7 +1006,11 @@ function scopeIosSnapshotByDeviceRole(
   if (device.role === "MANAGER") {
     const sales = arrayRows(incoming.sales).filter(row => snapshotBranchId(row) === branchId);
     const saleIds = new Set(sales.map(row => text(row.id)));
-    const existingUsers = arrayRows(base.users).filter(row => snapshotBranchId(row) !== branchId);
+    // Retain every existing owner/manager and staff identity. Replace only this
+    // branch's Cashier records from the manager's validated directory upload.
+    const existingUsers = arrayRows(base.users).filter(row =>
+      text(row.role).toUpperCase() !== "CASHIER" || snapshotBranchId(row) !== branchId
+    );
     const branchCashiers = arrayRows(incoming.users)
       .filter(row => text(row.role).toUpperCase() === "CASHIER" &&
         snapshotBranchId(row) === branchId && !!text(row.id || row.user_id).trim())
@@ -1017,7 +1034,9 @@ function scopeIosSnapshotByDeviceRole(
       users: [...existingUsers, ...uniqueCashiers.values()],
       tombstones: [],
       products: arrayRows(incoming.products).filter(row => snapshotBranchId(row) === branchId),
-      customers: arrayRows(incoming.customers),
+      customers: arrayRows(incoming.customers).filter(customer =>
+        customerBelongsToBranch(customer, [...arrayRows(base.sales), ...sales], branchId)
+      ),
       sales,
       saleItems: arrayRows(incoming.saleItems).filter(row => saleIds.has(text(row.saleId || row.sale_id))),
       customerPayments: arrayRows(incoming.customerPayments).filter(row => snapshotBranchId(row) === branchId),
@@ -1145,10 +1164,12 @@ function scopeIosSnapshotByDeviceRole(
   // but may neither collect debt nor manufacture a debt balance through sync.
   const existingCustomers = new Map(arrayRows(base.customers).map(row => [text(row.id), row]));
   const customers: Row[] = [];
+  const salesForCustomerScope = [...existingSales, ...newSales];
   for (const raw of arrayRows(incoming.customers)) {
     const id = text(raw.id);
     if (!id) continue;
     const old = existingCustomers.get(id);
+    if (!customerBelongsToBranch(old || raw, salesForCustomerScope, branchId)) continue;
     const oldDebt = old ? number(old.debtBalance || old.debt_balance) : 0;
     const newDebt = number(raw.debtBalance || raw.debt_balance);
     if (!approxEqual(oldDebt, newDebt)) {
