@@ -2157,7 +2157,7 @@ function AppRoot(): React.JSX.Element {
         <ButtonPrimary title="Create Cashier & issue Join Existing Shop code" onPress={createBranchCashierInvitation} loading={busy} disabled={!online || !iosDeviceEnrolled || !newBranchStaffName.trim() || !newBranchStaffUsername.trim()} />
         {createdBranchStaffInvite ? <>
           <Text style={styles.rowTitle}>One-time Join Existing Shop code</Text>
-          <Text selectable style={styles.invitationCode}>{createdBranchStaffInvite.invitation.joinCode}</Text>
+          <Text selectable >{createdBranchStaffInvite.invitation.joinCode}</Text>
           <Text style={styles.rowSub}>{createdBranchStaffInvite.staff.fullName} · @{createdBranchStaffInvite.staff.username} · {createdBranchStaffInvite.staff.branchName}</Text>
           <Text style={styles.rowSub}>Expires {new Date(createdBranchStaffInvite.invitation.expiresAt).toLocaleString()} · FRw 1,000 monthly extra worker + FRw 1,000 monthly additional device.</Text>
           <ButtonSecondary title="Share invitation securely" onPress={shareBranchCashierInvitation} />

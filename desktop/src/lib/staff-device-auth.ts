@@ -81,7 +81,7 @@ function sessionStorageKey(deviceId: string): string {
 
 async function post(urlPath: string, headers: Record<string, string>, body: Row) {
   if (!supabaseUrl || !publishableKey) throw new Error("BeBoss Supabase URL and publishable key are not configured.");
-  const response = await fetch(supabaseUrl.replace(/\\/+$/, "") + urlPath, {
+  const response = await fetch(supabaseUrl.replace(/\/+$/, "") + urlPath, {
     method: "POST",
     headers: {
       apikey: publishableKey,
