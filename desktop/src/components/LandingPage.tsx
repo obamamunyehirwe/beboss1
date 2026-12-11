@@ -156,115 +156,48 @@ const FEATURE_ICONS = [BarChart3, Boxes, Building2, Zap, LockKeyhole, Cloud, War
 export function LandingPage({
   language, theme, onLanguageChange, onThemeChange, onSignIn, onOpenAdmin
 }: {
-  language: DesktopLanguage;
-  theme: DesktopPreferences["theme"];
+  language: DesktopLanguage; theme: DesktopPreferences["theme"];
   onLanguageChange: (value: DesktopLanguage) => void;
   onThemeChange: (value: DesktopPreferences["theme"]) => void;
-  onSignIn: () => void;
-  onOpenAdmin: () => void;
+  onSignIn: () => void; onOpenAdmin: () => void;
 }) {
   const t = COPY[language];
   const isDark = theme === "dark";
   return (
-    <main className="landing-screen" data-mode={theme} aria-label="BeBoss Desktop introduction">
+    <main className="landing-screen landing-enterprise" data-mode={theme} aria-label="BeBoss Desktop">
       <div className="landing-atmosphere" aria-hidden="true"><i /><b /><span /></div>
-      <header className="landing-header">
-        <a className="landing-brand" href="#top" aria-label="BeBoss home">
-          <img src="/beboss-app-icon.png" alt="" />
-          <span><strong>BeBoss</strong><small>DESKTOP</small></span>
-        </a>
-        <nav className="landing-nav" aria-label="Main navigation">
-          <a href="#capabilities">{t.navCapabilities}</a>
-          <a href="#workflow">{t.navWorkflow}</a>
-          <a href="#security">{t.navSecurity}</a>
-        </nav>
+      <header className="landing-header landing-enterprise-header">
+        <a className="landing-brand" href="#top" aria-label="BeBoss home"><img src="/beboss-app-icon.png" alt="" /><span><strong>BeBoss</strong><small>DESKTOP</small></span></a>
+        <nav className="landing-nav" aria-label="Main navigation"><a href="#capabilities">{t.navCapabilities}</a><a href="#workflow">{t.navWorkflow}</a><a href="#security">{t.navSecurity}</a></nav>
         <div className="landing-header-actions">
-          <label className="landing-language" title="Language">
-            <Languages size={15} />
-            <select aria-label="Language" value={language} onChange={(event) => onLanguageChange(event.target.value as DesktopLanguage)}>
-              <option value="en">EN</option><option value="rw">RW</option><option value="fr">FR</option><option value="sw">SW</option>
-            </select>
-          </label>
-          <button type="button" className="landing-theme" onClick={() => onThemeChange(isDark ? "light" : "dark")} aria-label={isDark ? "Switch to light appearance" : "Switch to dark appearance"} title={t.theme} aria-pressed={isDark}>
-            {isDark ? <Sun size={17} /> : <Moon size={17} />}
-          </button>
+          <label className="landing-language" title="Language"><Languages size={15} /><select aria-label="Language" value={language} onChange={(event) => onLanguageChange(event.target.value as DesktopLanguage)}><option value="en">EN</option><option value="rw">RW</option><option value="fr">FR</option><option value="sw">SW</option></select></label>
+          <button type="button" className="landing-theme" onClick={() => onThemeChange(isDark ? "light" : "dark")} aria-label={isDark ? "Switch to light appearance" : "Switch to dark appearance"} title={t.theme} aria-pressed={isDark}>{isDark ? <Sun size={17} /> : <Moon size={17} />}</button>
           <button className="landing-login landing-login-small" onClick={onSignIn}>{t.signIn}<ArrowRight size={15} /></button>
           <button className="landing-admin-entry" type="button" onClick={onOpenAdmin} title="Open the separately authenticated Master Admin Console"><ShieldCheck size={14} />Master Admin</button>
         </div>
       </header>
-
-      <section className="landing-hero" id="top" aria-labelledby="landing-title">
-        <div className="landing-hero-copy">
-          <span className="landing-eyebrow"><span />{t.eyebrow}</span>
-          <h1 id="landing-title">{t.headline}<em>{t.accent}</em></h1>
-          <p>{t.subtitle}</p>
-          <div className="landing-hero-actions">
-            <button className="landing-login" onClick={onSignIn}>{t.signIn}<ArrowRight size={17} /></button>
-            <a className="landing-explore" href="#capabilities">{t.explore}<ArrowDownRight size={17} /></a>
-          </div>
+      <section className="landing-hero landing-enterprise-hero" id="top" aria-labelledby="landing-title">
+        <div className="landing-hero-copy landing-enterprise-copy"><span className="landing-eyebrow"><span />{t.eyebrow}</span><h1 id="landing-title">{t.headline}<em>{t.accent}</em></h1><p>{t.subtitle}</p>
+          <div className="landing-hero-actions"><button className="landing-login" onClick={onSignIn}>{t.signIn}<ArrowRight size={17} /></button><a className="landing-explore" href="#capabilities">{t.explore}<ArrowDownRight size={17} /></a></div>
           <div className="landing-assurance"><ShieldCheck size={16} /><span>{t.trust}</span></div>
         </div>
-        <div className="landing-hero-visual" aria-label="BeBoss retail workspace">
-          <div className="landing-visual-orbit landing-orbit-one" />
-          <div className="landing-visual-orbit landing-orbit-two" />
-          <div className="landing-glass-panel">
-            <div className="landing-visual-top"><span className="landing-live-dot" />{t.platform}<span className="landing-visual-version">DESKTOP</span></div>
-            <div className="landing-photo-frame">
-              <img src="/Friendly Modern Store Checkout.png" alt="Modern retail checkout" />
-              <div className="landing-photo-shade" />
-              <div className="landing-photo-brand"><img src="/beboss-app-logo.png" alt="BeBoss" /></div>
-              <div className="landing-photo-wordmark"><img src="/beboss-wordmark-light.png" alt="BeBoss" /></div>
-            </div>
-            <div className="landing-visual-bottom">
-              <span><LockKeyhole size={14} />SQLCipher local storage</span>
-              <span><Cloud size={14} />Owner-authorized cloud sync</span>
-            </div>
+        <div className="landing-hero-visual landing-enterprise-visual" aria-label="BeBoss platform modules"><div className="landing-visual-orbit landing-orbit-one" /><div className="landing-visual-orbit landing-orbit-two" />
+          <div className="landing-glass-panel landing-enterprise-panel"><div className="landing-visual-top"><span className="landing-live-dot" />{t.platform}<span className="landing-visual-version">DESKTOP</span></div>
+            <div className="landing-photo-frame"><img src="/Friendly Modern Store Checkout.png" alt="Retail checkout workspace" /><div className="landing-photo-shade" /><div className="landing-photo-brand"><img src="/beboss-app-logo.png" alt="BeBoss" /></div><div className="landing-photo-wordmark"><img src="/beboss-wordmark-light.png" alt="BeBoss" /></div></div>
+            <div className="landing-enterprise-module-grid">{t.features.slice(0,4).map((feature,index)=>{const Icon=FEATURE_ICONS[index];return <div className="landing-enterprise-module" key={feature.title}><span><Icon size={17}/></span><strong>{feature.title}</strong></div>;})}</div>
+            <div className="landing-visual-bottom"><span><LockKeyhole size={14}/>Protected local workspace</span><span><Cloud size={14}/>Automatic cloud sync</span></div>
           </div>
-          <div className="landing-float-card landing-float-card-a"><span><ShieldCheck size={15} /></span><div><strong>Protected workspace</strong><small>Registered owner credentials</small></div></div>
-          <div className="landing-float-card landing-float-card-b"><span><Smartphone size={15} /></span><div><strong>Connected operations</strong><small>Mobile + desktop</small></div></div>
+          <div className="landing-float-card landing-float-card-a"><span><ShieldCheck size={15}/></span><div><strong>Owner-controlled access</strong><small>Verified shop identity</small></div></div>
+          <div className="landing-float-card landing-float-card-b"><span><Smartphone size={15}/></span><div><strong>One connected business</strong><small>Desktop · Android · iOS</small></div></div>
         </div>
       </section>
-
-      <section className="landing-capabilities" id="capabilities" aria-labelledby="landing-capabilities-title">
-        <div className="landing-section-heading">
-          <div><span className="landing-eyebrow">{t.sectionEyebrow}</span><h2 id="landing-capabilities-title">{t.sectionTitle}</h2></div>
-          <p>{t.sectionBody}</p>
-        </div>
-        <div className="landing-feature-grid">
-          {t.features.map((feature, index) => {
-            const Icon = FEATURE_ICONS[index];
-            return <article className="landing-feature" key={feature.title}>
-              <span className="landing-feature-icon"><Icon size={20} /></span>
-              <span className="landing-feature-number">0{index + 1}</span>
-              <h3>{feature.title}</h3>
-              <p>{feature.body}</p>
-            </article>;
-          })}
-        </div>
+      <section className="landing-capabilities landing-enterprise-capabilities" id="capabilities" aria-labelledby="landing-capabilities-title"><div className="landing-section-heading"><div><span className="landing-eyebrow">{t.sectionEyebrow}</span><h2 id="landing-capabilities-title">{t.sectionTitle}</h2></div><p>{t.sectionBody}</p></div>
+        <div className="landing-feature-grid">{t.features.map((feature,index)=>{const Icon=FEATURE_ICONS[index];return <article className="landing-feature" key={feature.title}><span className="landing-feature-icon"><Icon size={20}/></span><span className="landing-feature-number">0{index+1}</span><h3>{feature.title}</h3><p>{feature.body}</p></article>;})}</div>
       </section>
-
-      <section className="landing-workflow" id="workflow" aria-labelledby="landing-workflow-title">
-        <div className="landing-workflow-heading">
-          <div><span className="landing-eyebrow">{t.workflowEyebrow}</span><h2 id="landing-workflow-title">{t.workflowTitle}</h2></div>
-          <p>{t.workflowBody}</p>
-        </div>
-        <div className="landing-workflow-grid">
-          {t.workflowSteps.map((step, index) => (
-            <article className="landing-workflow-step" key={step.title}>
-              <span className="landing-workflow-number">0{index + 1}</span>
-              <span className="landing-workflow-connector" aria-hidden="true"><ArrowRight size={15} /></span>
-              <h3>{step.title}</h3>
-              <p>{step.body}</p>
-            </article>
-          ))}
-        </div>
+      <section className="landing-workflow landing-enterprise-workflow" id="workflow" aria-labelledby="landing-workflow-title"><div className="landing-workflow-heading"><div><span className="landing-eyebrow">{t.workflowEyebrow}</span><h2 id="landing-workflow-title">{t.workflowTitle}</h2></div><p>{t.workflowBody}</p></div>
+        <div className="landing-workflow-grid">{t.workflowSteps.map((step,index)=><article className="landing-workflow-step" key={step.title}><span className="landing-workflow-number">0{index+1}</span><span className="landing-workflow-connector" aria-hidden="true"><ArrowRight size={15}/></span><h3>{step.title}</h3><p>{step.body}</p></article>)}</div>
       </section>
-
-      <section className="landing-security" id="security" aria-label={t.ownerAccess}>
-        <div className="landing-security-symbol"><LockKeyhole size={23} /></div>
-        <div><span className="landing-eyebrow">{t.ownerAccess}</span><strong>{t.footer}</strong></div>
-        <button className="landing-security-action" onClick={onSignIn}>{t.signIn}<ArrowRight size={16} /></button>
-      </section>
+      <section className="landing-security landing-enterprise-security" id="security" aria-label={t.ownerAccess}><div className="landing-security-symbol"><LockKeyhole size={23}/></div><div><span className="landing-eyebrow">{t.ownerAccess}</span><strong>{t.footer}</strong></div><button className="landing-security-action" onClick={onSignIn}>{t.signIn}<ArrowRight size={16}/></button></section>
       <footer className="landing-footer"><span>© {new Date().getFullYear()} BeBoss Retail Operations</span><span>{t.platform}</span><a href="#top" className="landing-back-top">{t.backToTop} ↑</a></footer>
     </main>
   );
