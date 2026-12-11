@@ -2658,6 +2658,9 @@ function AppRoot(): React.JSX.Element {
           <View style={styles.updateCopy}>
             <Text style={styles.updateTitle}>BeBoss {iosStoreUpdate.version} is ready</Text>
             <Text style={styles.updateDescription}>{translateBeBossCurrent('Update from the App Store. Your encrypted shop database and Keychain credentials stay on this iPhone.')}</Text>
+            {iosStoreUpdate.releaseNotes ? (
+              <Text style={styles.updateReleaseNotes} numberOfLines={3}>{iosStoreUpdate.releaseNotes}</Text>
+            ) : null}
           </View>
           <Pressable
             onPress={() => void Linking.openURL(iosStoreUpdate.trackViewUrl).catch((caught: any) => setError(caught?.message || 'Could not open the App Store listing.'))}
@@ -3066,6 +3069,7 @@ const styles = StyleSheet.create({
   updateCopy: { flex: 1, minWidth: 160 },
   updateTitle: { color: COLORS.ink, fontSize: 12, fontWeight: '900' },
   updateDescription: { color: COLORS.sub, fontSize: 10, lineHeight: 15, marginTop: 3 },
+  updateReleaseNotes: { color: COLORS.ink, fontSize: 10, lineHeight: 14, marginTop: 4, fontWeight: '700' },
   updateAction: { backgroundColor: COLORS.orange, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 9 },
   updateActionText: { color: '#fff', fontSize: 10, fontWeight: '900' },
   updateLaterAction: { paddingHorizontal: 5, paddingVertical: 8 },
