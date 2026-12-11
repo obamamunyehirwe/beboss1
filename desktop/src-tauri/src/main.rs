@@ -17,9 +17,10 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+#[cfg(target_os = "windows")]
 use std::process::Command;
 #[cfg(not(target_os = "windows"))]
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 #[cfg(target_os = "windows")]
 use std::ptr::null_mut;
 use tauri::Manager;
@@ -2097,22 +2098,44 @@ fn install_desktop_update(
             });
         }
 
-        let installer_bytes = match fs::read(&installer_path) {
-            Ok(bytes) => bytes,
+        let mut installer_file = match fs::File::open(&installer_path) {
+            Ok(file) => file,
             Err(error) => {
                 let _ = fs::remove_file(&installer_path);
                 return Err(format!("Could not read the downloaded BeBoss installer: {error}"));
             }
         };
-        if installer_bytes.is_empty()
-            || installer_bytes.len() as u64 > MAX_INSTALLER_BYTES
-            || installer_bytes.len() as u64 != expected_size_bytes
+        let installer_size = match installer_file.metadata() {
+            Ok(metadata) => metadata.len(),
+            Err(error) => {
+                let _ = fs::remove_file(&installer_path);
+                return Err(format!("Could not inspect the downloaded BeBoss installer: {error}"));
+            }
+        };
+        if installer_size == 0
+            || installer_size > MAX_INSTALLER_BYTES
+            || installer_size != expected_size_bytes
         {
             let _ = fs::remove_file(&installer_path);
             return Err("The downloaded BeBoss installer size does not match its published release metadata.".into());
         }
 
-        let actual_sha256 = format!("{:x}", Sha256::digest(&installer_bytes));
+        // Hash in bounded chunks: a large installer must not require an equally
+        // large allocation in the desktop process before the update can start.
+        let mut hasher = Sha256::new();
+        let mut buffer = [0_u8; 64 * 1024];
+        loop {
+            let bytes_read = match installer_file.read(&mut buffer) {
+                Ok(count) => count,
+                Err(error) => {
+                    let _ = fs::remove_file(&installer_path);
+                    return Err(format!("Could not verify the downloaded BeBoss installer: {error}"));
+                }
+            };
+            if bytes_read == 0 { break; }
+            hasher.update(&buffer[..bytes_read]);
+        }
+        let actual_sha256 = format!("{:x}", hasher.finalize());
         if !actual_sha256.eq_ignore_ascii_case(&expected_sha256) {
             let _ = fs::remove_file(&installer_path);
             return Err("The downloaded BeBoss installer failed its SHA-256 integrity check.".into());
