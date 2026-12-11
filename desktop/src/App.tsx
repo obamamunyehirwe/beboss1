@@ -148,6 +148,7 @@ function NativeDesktopApp() {
   const [notice, setNotice] = useState("");
   const [desktopUpdateOffer, setDesktopUpdateOffer] = useState<DesktopUpdateOffer | null>(null);
   const [desktopUpdateError, setDesktopUpdateError] = useState("");
+  const [dismissedDesktopUpdateVersion, setDismissedDesktopUpdateVersion] = useState("");
   const [checkingDesktopUpdate, setCheckingDesktopUpdate] = useState(false);
   const [deviceId, setDeviceId] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -207,7 +208,7 @@ function NativeDesktopApp() {
       if (!response.ok) throw new Error("The desktop release service returned HTTP " + response.status + ".");
       const offer = parseDesktopUpdateOffer(await response.json(), window.beBossDesktop.version, platform);
       lastDesktopUpdateCheckAt.current = Date.now();
-      setDesktopUpdateOffer(offer);
+      setDesktopUpdateOffer(offer && (showResult || dismissedDesktopUpdateVersion !== offer.version) ? offer : null);
       if (showResult) {
         setNotice(offer
           ? "BeBoss Desktop " + offer.version + " is available. Download the signed installer to update."
@@ -224,7 +225,7 @@ function NativeDesktopApp() {
       desktopUpdateCheckInFlight.current = false;
       setCheckingDesktopUpdate(false);
     }
-  }, []);
+  }, [dismissedDesktopUpdateVersion]);
 
   async function saveCache(credentials: OwnerCredentials, data: CloudState) {
     try {
@@ -1678,7 +1679,7 @@ function NativeDesktopApp() {
           <Download size={17} />
           <span><strong>BeBoss Desktop {desktopUpdateOffer.version} is available.</strong> {desktopUpdateOffer.releaseNotes || "A newer signed desktop installer is ready."} Download and run the installer over this installation; your encrypted shop database, protected credentials and pending sync queue are preserved.</span>
           <button type="button" onClick={() => void window.beBossDesktop.openExternal(desktopUpdateOffer.downloadUrl).catch((error) => setDesktopUpdateError(errorText(error)))}>Download update</button>
-          <button type="button" aria-label="Dismiss desktop update" onClick={() => setDesktopUpdateOffer(null)}><X size={15} /></button>
+          <button type="button" aria-label="Later: dismiss desktop update" title="Later" onClick={() => { setDismissedDesktopUpdateVersion(desktopUpdateOffer.version); setDesktopUpdateOffer(null); }}><X size={15} /></button>
         </div>}
         {offline && <div className="offline-banner"><AlertTriangle size={17} /><span>Offline-first mode. Sales and stock changes are saved in an encrypted SQLite transaction queue and will sync when the connection returns.</span></div>}
         {!snapshot && <LoginHint />}
