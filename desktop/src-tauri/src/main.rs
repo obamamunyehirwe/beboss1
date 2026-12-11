@@ -2018,29 +2018,92 @@ fn validate_desktop_update_request(
         return Err("The BeBoss update release identifier is invalid.".into());
     }
 
+    let expected_extension = if cfg!(target_os = "windows") {
+        ".exe"
+    } else if cfg!(target_os = "macos") {
+        ".dmg"
+    } else if cfg!(target_os = "linux") {
+        ".appimage"
+    } else {
+        return Err("This desktop platform does not support in-app updates.".into());
+    };
     let safe_file_name = file_name.len() <= 180
-        && file_name.to_ascii_lowercase().ends_with(".exe")
+        && file_name.to_ascii_lowercase().ends_with(expected_extension)
         && !file_name.contains("..")
         && file_name.chars().all(|character| {
             character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
         });
     if !safe_file_name {
-        return Err("The Windows update installer file name is invalid.".into());
+        return Err(format!("The BeBoss {} update package name is invalid.", expected_extension));
     }
 
     if expected_sha256.len() != 64 || !expected_sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err("The Windows update checksum is invalid.".into());
+        return Err("The desktop update checksum is invalid.".into());
     }
     if expected_size_bytes == 0 || expected_size_bytes > MAX_INSTALLER_BYTES {
-        return Err("The Windows update installer size is invalid.".into());
+        return Err("The desktop update package size is invalid.".into());
     }
 
     Ok(())
 }
 
-/// Downloads and verifies the official Windows package before starting the
-/// NSIS installer. The existing install is upgraded in place; this command
-/// never removes the encrypted local database or OS-protected credentials.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn download_verified_desktop_package(
+    app: &tauri::AppHandle,
+    download_url: &str,
+    file_name: &str,
+    expected_sha256: &str,
+    expected_size_bytes: u64,
+) -> Result<PathBuf, String> {
+    const MAX_INSTALLER_BYTES: u64 = 536_870_912;
+    let updates_dir = app.path().app_cache_dir()
+        .map_err(|error| format!("Could not locate the BeBoss update cache: {error}"))?
+        .join("updates");
+    fs::create_dir_all(&updates_dir)
+        .map_err(|error| format!("Could not prepare the BeBoss update cache: {error}"))?;
+    let package_path = updates_dir.join(format!("BeBoss-{}-{}", Uuid::new_v4(), file_name));
+
+    let output = Command::new("curl")
+        .args([
+            "--fail", "--location", "--silent", "--show-error",
+            "--proto", "=https", "--proto-redir", "=https",
+            "--connect-timeout", "20", "--max-time", "300",
+            "--max-filesize", "536870912", "--output",
+        ])
+        .arg(&package_path)
+        .arg("--")
+        .arg(download_url)
+        .output()
+        .map_err(|error| format!("Could not start the secure BeBoss update download (curl is required): {error}"))?;
+    if !output.status.success() {
+        let _ = fs::remove_file(&package_path);
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if detail.is_empty() {
+            "The BeBoss update package could not be downloaded over HTTPS.".into()
+        } else {
+            format!("The BeBoss update download failed: {}", detail.chars().take(240).collect::<String>())
+        });
+    }
+
+    let package_bytes = fs::read(&package_path)
+        .map_err(|error| format!("Could not read the downloaded BeBoss update package: {error}"))?;
+    if package_bytes.is_empty()
+        || package_bytes.len() as u64 > MAX_INSTALLER_BYTES
+        || package_bytes.len() as u64 != expected_size_bytes
+    {
+        let _ = fs::remove_file(&package_path);
+        return Err("The downloaded BeBoss package size does not match the published release metadata.".into());
+    }
+    let actual_sha256 = format!("{:x}", Sha256::digest(&package_bytes));
+    if !actual_sha256.eq_ignore_ascii_case(expected_sha256) {
+        let _ = fs::remove_file(&package_path);
+        return Err("The downloaded BeBoss package failed its SHA-256 integrity check.".into());
+    }
+    Ok(package_path)
+}
+
+/// Downloads and verifies the official Windows installer, macOS DMG or Linux
+/// AppImage. The update path never uninstalls BeBoss or clears local application data.
 #[tauri::command]
 fn install_desktop_update(
     app: tauri::AppHandle,
@@ -2071,23 +2134,16 @@ fn install_desktop_update(
 
         let installer_path = updates_dir.join(format!("BeBoss-{}-{}", Uuid::new_v4(), file_name));
         let installer_path_text = installer_path.to_string_lossy().into_owned();
-
         let output = Command::new("powershell.exe")
             .creation_flags(0x08000000)
             .args([
-                "-NoLogo",
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                POWERSHELL_DOWNLOAD_SCRIPT,
+                "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                "-Command", POWERSHELL_DOWNLOAD_SCRIPT,
             ])
             .env("BEBOSS_UPDATE_URL", &download_url)
             .env("BEBOSS_UPDATE_PATH", &installer_path_text)
             .output()
             .map_err(|error| format!("Could not start the secure BeBoss installer download: {error}"))?;
-
         if !output.status.success() {
             let _ = fs::remove_file(&installer_path);
             let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -2098,61 +2154,115 @@ fn install_desktop_update(
             });
         }
 
-        let mut installer_file = match fs::File::open(&installer_path) {
-            Ok(file) => file,
-            Err(error) => {
-                let _ = fs::remove_file(&installer_path);
-                return Err(format!("Could not read the downloaded BeBoss installer: {error}"));
-            }
-        };
-        let installer_size = match installer_file.metadata() {
-            Ok(metadata) => metadata.len(),
-            Err(error) => {
-                let _ = fs::remove_file(&installer_path);
-                return Err(format!("Could not inspect the downloaded BeBoss installer: {error}"));
-            }
-        };
-        if installer_size == 0
-            || installer_size > MAX_INSTALLER_BYTES
-            || installer_size != expected_size_bytes
+        let installer_bytes = fs::read(&installer_path)
+            .map_err(|error| format!("Could not read the downloaded BeBoss installer: {error}"))?;
+        if installer_bytes.is_empty()
+            || installer_bytes.len() as u64 > MAX_INSTALLER_BYTES
+            || installer_bytes.len() as u64 != expected_size_bytes
         {
             let _ = fs::remove_file(&installer_path);
             return Err("The downloaded BeBoss installer size does not match its published release metadata.".into());
         }
-
-        // Hash in bounded chunks: a large installer must not require an equally
-        // large allocation in the desktop process before the update can start.
-        let mut hasher = Sha256::new();
-        let mut buffer = [0_u8; 64 * 1024];
-        loop {
-            let bytes_read = match installer_file.read(&mut buffer) {
-                Ok(count) => count,
-                Err(error) => {
-                    let _ = fs::remove_file(&installer_path);
-                    return Err(format!("Could not verify the downloaded BeBoss installer: {error}"));
-                }
-            };
-            if bytes_read == 0 { break; }
-            hasher.update(&buffer[..bytes_read]);
-        }
-        let actual_sha256 = format!("{:x}", hasher.finalize());
+        let actual_sha256 = format!("{:x}", Sha256::digest(&installer_bytes));
         if !actual_sha256.eq_ignore_ascii_case(&expected_sha256) {
             let _ = fs::remove_file(&installer_path);
             return Err("The downloaded BeBoss installer failed its SHA-256 integrity check.".into());
         }
-
-        if let Err(error) = Command::new(&installer_path).spawn() {
-            let _ = fs::remove_file(&installer_path);
-            return Err(format!("The verified BeBoss installer could not be started: {error}"));
-        }
-
+        Command::new(&installer_path).spawn()
+            .map_err(|error| format!("The verified BeBoss installer could not be started: {error}"))?;
         Ok(())
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
     {
-        let _ = (app, download_url, file_name, expected_sha256, expected_size_bytes);
-        Err("Verified in-app installation is currently available for Windows. Use the signed macOS or Linux package for this platform.".into())
+        let package_path = download_verified_desktop_package(
+            &app, &download_url, &file_name, &expected_sha256, expected_size_bytes
+        )?;
+        let assessment = Command::new("spctl")
+            .args(["--assess", "--type", "open"])
+            .arg(&package_path)
+            .output()
+            .map_err(|error| format!("Could not ask macOS Gatekeeper to verify the BeBoss disk image: {error}"))?;
+        if !assessment.status.success() {
+            let _ = fs::remove_file(&package_path);
+            let detail = String::from_utf8_lossy(&assessment.stderr).trim().to_string();
+            return Err(if detail.is_empty() {
+                "macOS Gatekeeper did not accept this BeBoss disk image. The installed app was left unchanged.".into()
+            } else {
+                format!("macOS Gatekeeper rejected the BeBoss disk image: {}", detail.chars().take(240).collect::<String>())
+            });
+        }
+        Command::new("open").arg(&package_path).spawn()
+            .map_err(|error| format!("The verified BeBoss disk image could not be opened: {error}"))?;
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let package_path = download_verified_desktop_package(
+            &app, &download_url, &file_name, &expected_sha256, expected_size_bytes
+        )?;
+        let running_appimage = env::var_os("APPIMAGE").map(PathBuf::from);
+        let Some(running_appimage) = running_appimage else {
+            let updates_dir = package_path.parent().unwrap_or_else(|| std::path::Path::new("."));
+            let _ = Command::new("xdg-open").arg(updates_dir).spawn();
+            return Err(format!(
+                "The new AppImage was downloaded and SHA-256 verified at {}. This installation was not launched from an AppImage, so BeBoss left the running installation untouched. Install the verified file over your existing AppImage; do not uninstall or clear app data.",
+                package_path.display()
+            ));
+        };
+        let target_path = running_appimage.canonicalize()
+            .map_err(|error| format!("Could not locate the currently running BeBoss AppImage: {error}"))?;
+        if !target_path.is_file()
+            || !target_path.file_name().and_then(|name| name.to_str())
+                .map(|name| name.to_ascii_lowercase().ends_with(".appimage")).unwrap_or(false)
+        {
+            return Err("The APPIMAGE environment does not point to a valid BeBoss AppImage. The downloaded update was preserved and the installed app was not changed.".into());
+        }
+        let target_parent = target_path.parent()
+            .ok_or_else(|| "The current BeBoss AppImage has no parent directory.".to_string())?;
+        let staged_path = target_parent.join(format!(".BeBoss-update-{}.AppImage", Uuid::new_v4()));
+        fs::copy(&package_path, &staged_path)
+            .map_err(|error| format!(
+                "The update was verified but could not be staged beside the installed AppImage. Check write permission for {}: {error}",
+                target_parent.display()
+            ))?;
+        let mut permissions = fs::metadata(&staged_path)
+            .map_err(|error| format!("Could not inspect the staged BeBoss AppImage: {error}"))?.permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&staged_path, permissions)
+            .map_err(|error| format!("Could not mark the staged BeBoss AppImage executable: {error}"))?;
+
+        // Wait for this BeBoss process to close, atomically replace its original
+        // AppImage, and relaunch it. The user's SQLCipher database and keyring are
+        // in application-data directories and are never touched by this helper.
+        const REPLACE_AFTER_EXIT: &str = r#"#!/bin/sh
+set -eu
+pid="$1"
+staged="$2"
+target="$3"
+while kill -0 "$pid" 2>/dev/null; do sleep 1; done
+mv -f -- "$staged" "$target"
+exec "$target"
+"#;
+        Command::new("sh")
+            .arg("-c")
+            .arg(REPLACE_AFTER_EXIT)
+            .arg("beboss-update")
+            .arg(std::process::id().to_string())
+            .arg(&staged_path)
+            .arg(&target_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| {
+                let _ = fs::remove_file(&staged_path);
+                format!("The update was verified but the in-place replacement helper could not start: {error}")
+            })?;
+        Ok(())
     }
 }
 
@@ -2161,14 +2271,19 @@ mod desktop_update_install_validation_tests {
     use super::validate_desktop_update_request;
 
     const VALID_URL: &str = "https://beboss.rw/api/public/desktop-release/download?id=2f9d4de0-a015-48ea-baa2-c61edb5dca72";
+    #[cfg(target_os = "windows")]
+    const VALID_FILE_NAME: &str = "BeBoss-1.4.3-setup.exe";
+    #[cfg(target_os = "macos")]
+    const VALID_FILE_NAME: &str = "BeBoss-1.4.3.dmg";
+    #[cfg(target_os = "linux")]
+    const VALID_FILE_NAME: &str = "BeBoss-1.4.3.AppImage";
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    const VALID_FILE_NAME: &str = "BeBoss-1.4.3.exe";
 
     #[test]
-    fn accepts_only_official_windows_release_requests() {
+    fn accepts_only_official_current_platform_release_requests() {
         assert!(validate_desktop_update_request(
-            VALID_URL,
-            "BeBoss-1.4.3-setup.exe",
-            &"a".repeat(64),
-            4_000_000,
+            VALID_URL, VALID_FILE_NAME, &"a".repeat(64), 4_000_000,
         ).is_ok());
     }
 
@@ -2176,40 +2291,34 @@ mod desktop_update_install_validation_tests {
     fn rejects_untrusted_urls_and_extra_query_parameters() {
         assert!(validate_desktop_update_request(
             "https://evil.example/update?id=2f9d4de0-a015-48ea-baa2-c61edb5dca72",
-            "BeBoss-1.4.3-setup.exe",
-            &"a".repeat(64),
-            4_000_000,
+            VALID_FILE_NAME, &"a".repeat(64), 4_000_000,
         ).is_err());
         assert!(validate_desktop_update_request(
             "https://beboss.rw/api/public/desktop-release/download?id=2f9d4de0-a015-48ea-baa2-c61edb5dca72&next=https://evil.example",
-            "BeBoss-1.4.3-setup.exe",
-            &"a".repeat(64),
-            4_000_000,
+            VALID_FILE_NAME, &"a".repeat(64), 4_000_000,
         ).is_err());
     }
 
     #[test]
-    fn rejects_path_traversal_bad_checksums_and_invalid_sizes() {
+    fn rejects_wrong_platform_path_traversal_bad_checksums_and_invalid_sizes() {
         assert!(validate_desktop_update_request(
-            VALID_URL,
-            "../BeBoss.exe",
-            &"a".repeat(64),
-            4_000_000,
+            VALID_URL, "../BeBoss.exe", &"a".repeat(64), 4_000_000,
         ).is_err());
         assert!(validate_desktop_update_request(
-            VALID_URL,
-            "BeBoss-1.4.3-setup.exe",
-            "not-a-sha256",
-            4_000_000,
+            VALID_URL, "BeBoss-unrelated.pkg", &"a".repeat(64), 4_000_000,
         ).is_err());
         assert!(validate_desktop_update_request(
-            VALID_URL,
-            "BeBoss-1.4.3-setup.exe",
-            &"a".repeat(64),
-            0,
+            VALID_URL, VALID_FILE_NAME, "not-a-sha256", 4_000_000,
+        ).is_err());
+        assert!(validate_desktop_update_request(
+            VALID_URL, VALID_FILE_NAME, &"a".repeat(64), 0,
+        ).is_err());
+        assert!(validate_desktop_update_request(
+            VALID_URL, VALID_FILE_NAME, &"a".repeat(64), 536_870_913,
         ).is_err());
     }
 }
+
 
 fn main() {
     PROCESS_START.set(Instant::now()).ok();
