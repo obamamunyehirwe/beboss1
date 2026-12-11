@@ -104,21 +104,30 @@ function AppRoot(): React.JSX.Element {
     setIosUpdateChecking(true);
     setIosUpdateStatus('Checking the official BeBoss App Store listing…');
     try {
-      const lookupUrl = 'https://itunes.apple.com/lookup?bundleId=' +
-        encodeURIComponent(IOS_APP_BUNDLE_IDENTIFIER) + '&country=rw';
+      // Apple's public Search API returns App Store software results; filter by
+      // the immutable bundle identifier rather than trusting a name-only match.
+      const lookupUrl = 'https://itunes.apple.com/search?term=BeBoss&entity=software&country=rw&limit=50';
       const response = await fetch(lookupUrl, {
         method: 'GET',
         headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' }
       });
-      if (!response.ok) throw new Error('The App Store lookup returned HTTP ' + response.status + '.');
+      if (!response.ok) throw new Error('The App Store search returned HTTP ' + response.status + '.');
       const payload = await response.json();
+      const results = payload && typeof payload === 'object' && Array.isArray(payload.results) ? payload.results : [];
+      const listingAvailable = results.some((entry: any) => entry?.bundleId === IOS_APP_BUNDLE_IDENTIFIER);
+      if (!listingAvailable) {
+        setIosStoreUpdate(null);
+        setIosUpdateStatus('The BeBoss iPhone app is not yet listed in the Rwanda App Store. Public updates will appear here after publication.');
+        return;
+      }
       const offer = parseIosAppStoreUpdate(payload, IOS_APP_BUNDLE_IDENTIFIER, IOS_INSTALLED_VERSION);
-      if (offer && offer.version !== dismissedIosStoreVersion) {
+      if (offer && (force || offer.version !== dismissedIosStoreVersion)) {
+        if (force) setDismissedIosStoreVersion('');
         setIosStoreUpdate(offer);
         setIosUpdateStatus('BeBoss ' + offer.version + ' is available in the Rwanda App Store.');
       } else if (offer) {
         setIosStoreUpdate(null);
-        setIosUpdateStatus('BeBoss ' + offer.version + ' is available. You chose Later; check again when you are ready.');
+        setIosUpdateStatus('BeBoss ' + offer.version + ' is available. You chose Later; use Updates when you are ready.');
       } else {
         setIosStoreUpdate(null);
         setIosUpdateStatus('BeBoss is up to date with the latest public iPhone release.');
