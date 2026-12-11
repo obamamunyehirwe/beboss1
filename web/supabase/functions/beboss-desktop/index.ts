@@ -7,6 +7,7 @@ import {
 } from "../_shared/device-credentials.ts";
 import { EXTRA_DEVICE_MONTHLY_FEE_RWF, monthlyShopFeeRwf } from "../_shared/shop-management.ts";
 import { assertBranchesOpenForTransfer, normalizeBranchOperationalStatus } from "../_shared/branch-rules.ts";
+import { isShopSubscriptionActive, shopSubscriptionLockMessage } from "../_shared/subscription.ts";
 import {
   buildShopAuditSnapshot,
   classifyShopAuditTransition,
@@ -1937,6 +1938,25 @@ Deno.serve(async (req: Request) => {
       "transfer_create", "transfer_command", "staff_update", "device_create", "device_update",
       "device_set_active", "device_reinvite", "device_remove"
     ]);
+    const subscriptionWriteActions = new Set([
+      "save_snapshot", "lan_pairing_credentials", "approval_policy_save",
+      "finance_ledger_post", "finance_ledger_reverse",
+      "branch_upsert", "branch_delete", "branch_reconcile",
+      "staff_update", "transfer_create", "transfer_command",
+      "device_enroll", "device_create", "device_update", "device_set_active",
+      "device_reinvite"
+    ]);
+    if (subscriptionWriteActions.has(action) &&
+        !isShopSubscriptionActive(owner.shop.subscription_status, owner.shop.subscription_expires_at)) {
+      return json(402, {
+        ok: false,
+        subscriptionRequired: true,
+        subscriptionStatus: text(owner.shop.subscription_status).toUpperCase(),
+        subscriptionExpiresAt: number(owner.shop.subscription_expires_at),
+        message: shopSubscriptionLockMessage(owner.shop.subscription_status, owner.shop.subscription_expires_at)
+      });
+    }
+
     const actorDeviceId = text(body.actorDeviceId).trim();
     const desktopRequest = req.headers.get("X-BeBoss-Client") === "desktop" ||
       desktopOnlyActions.has(action) || actorDeviceId.startsWith("DESKTOP:");
@@ -2104,8 +2124,8 @@ Deno.serve(async (req: Request) => {
       if (!codeRow || normalizePhone(text(codeRow.shop_phone)) !== normalizePhone(owner.phone)) {
         return json(404, { ok: false, message: "This activation code was not issued for the signed-in shop owner." });
       }
-      if (text(codeRow.status).toUpperCase() !== "ISSUED") {
-        return json(409, { ok: false, message: "This activation code is already redeemed or revoked and cannot be used again." });
+      if (!["ISSUED", "REDEEMED"].includes(text(codeRow.status).toUpperCase())) {
+        return json(409, { ok: false, message: "This activation code is revoked and cannot be used." });
       }
       const tier = text(codeRow.tier_code).trim().toUpperCase();
       const days = number(codeRow.plan_days);
@@ -2130,31 +2150,34 @@ Deno.serve(async (req: Request) => {
           return json(403, { ok: false, message: "The legacy BB2 code format is invalid." });
         }
       }
-      const now = Date.now();
-      const { data: claimed, error: claimError } = await admin.from("unlock_codes")
-        .update({ status: "REDEEMED", redeemed_at: now })
-        .eq("id", codeRow.id).eq("status", "ISSUED")
-        .select("id").maybeSingle();
-      if (claimError) throw new Error("Could not securely reserve this activation code. Retry while online.");
-      if (!claimed) {
-        return json(409, { ok: false, message: "Another device redeemed this activation code first. It cannot be reused." });
+      const { data: redemption, error: redemptionError } = await admin.rpc("redeem_beboss_unlock_code", {
+        p_shop_sync_key: owner.shopId,
+        p_unlock_code_id: text(codeRow.id),
+        p_unlock_code: code,
+        p_plan_days: days
+      });
+      if (redemptionError || !redemption) {
+        throw new Error(redemptionError?.message || "The BeBoss server could not activate the subscription for this shop.");
       }
-      const { error: paymentUpdateError } = await admin.from("payment_requests")
-        .update({ status: "REDEEMED", updated_at: now })
-        .eq("generated_unlock_code", code)
-        .eq("owner_username", owner.username);
-      if (paymentUpdateError) {
-        console.error("[beboss-desktop] Activation code was claimed, but payment history status could not be updated.");
+      const entitlement = Array.isArray(redemption) ? redemption[0] : redemption;
+      if (!entitlement || !isShopSubscriptionActive(
+        entitlement.subscription_status,
+        entitlement.subscription_expires_at
+      )) {
+        throw new Error("The activation code could not be confirmed as an active shop subscription. Refresh the management center and retry.");
       }
       return json(200, {
         ok: true,
         redeemed: true,
+        alreadyRedeemed: entitlement.already_redeemed === true,
         format: isBb3 ? "BB3" : "BB2",
         tier,
         days,
         amountRwf: number(codeRow.amount_rwf),
-        redeemedAt: now,
-        subscriptionExpiresAt: number(owner.shop.subscription_expires_at)
+        redeemedAt: number(entitlement.redeemed_at),
+        subscriptionStatus: text(entitlement.subscription_status).toUpperCase(),
+        subscriptionExpiresAt: number(entitlement.subscription_expires_at),
+        serverTime: Date.now()
       });
     }
 
