@@ -314,6 +314,7 @@ async function enrollDeviceFromInvitation(
     shopId,
     shopName: text(shop.shop_name),
     ownerUsername: username,
+    ownerName: text(shop.owner_name),
     ownerPhone: text(shop.owner_phone),
     deviceId,
     deviceRecordId,
