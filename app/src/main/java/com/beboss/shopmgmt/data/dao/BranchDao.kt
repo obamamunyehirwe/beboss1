@@ -20,6 +20,9 @@ interface BranchDao {
     @Query("SELECT * FROM branches ORDER BY isMainBranch DESC, name ASC")
     suspend fun getAllBranchesIncludingInactive(): List<Branch>
 
+    @Query("SELECT * FROM branches ORDER BY isMainBranch DESC, name ASC")
+    fun getAllBranchesIncludingInactiveFlow(): Flow<List<Branch>>
+
     @Query("SELECT * FROM branches WHERE id = :id LIMIT 1")
     suspend fun getBranchById(id: String): Branch?
 

@@ -92,7 +92,7 @@ function normalizeDesktopPreferences(value: unknown): DesktopPreferences {
     density: densities.includes(String(saved.density)) ? saved.density as DesktopPreferences["density"] : DEFAULT_DESKTOP_PREFERENCES.density,
     accent: accents.includes(String(saved.accent)) ? saved.accent as DesktopPreferences["accent"] : DEFAULT_DESKTOP_PREFERENCES.accent,
     defaultView: views.includes(String(saved.defaultView)) ? saved.defaultView as DesktopPreferences["defaultView"] : DEFAULT_DESKTOP_PREFERENCES.defaultView,
-    autoSync: typeof saved.autoSync === "boolean" ? saved.autoSync : DEFAULT_DESKTOP_PREFERENCES.autoSync,
+    autoSync: true,
     refreshMinutes: refreshIntervals.includes(Number(saved.refreshMinutes)) ? Number(saved.refreshMinutes) as DesktopPreferences["refreshMinutes"] : DEFAULT_DESKTOP_PREFERENCES.refreshMinutes,
     reducedMotion: typeof saved.reducedMotion === "boolean" ? saved.reducedMotion : DEFAULT_DESKTOP_PREFERENCES.reducedMotion
   };
@@ -1774,7 +1774,7 @@ function NativeDesktopApp() {
         {view === "sales" && <SalesPage snapshot={snapshot} query={search} onReceipt={openReceipt} />}
         {view === "customers" && <CustomersPage snapshot={snapshot} onCommit={commitSnapshot} offline={offline} query={search} onReceipt={openReceipt} />}
         {view === "purchases" && <PurchasesPage snapshot={snapshot} onCommit={commitSnapshot} offline={offline} />}
-        {view === "reports" && <ReportsPage snapshot={snapshot} />}
+        {view === "reports" && <ReportsPage snapshot={snapshot} staffRoster={rows(cloud?.staff)} />}
         {view === "finance" && <FinanceControlPage cloud={cloud} snapshot={snapshot} onAction={callAction} offline={offline} />}
         {view === "branches" && <BranchesPage cloud={cloud} snapshot={snapshot} onAction={callAction} onRefresh={refreshManagement} offline={offline} />}
         {view === "staff" && <StaffPage cloud={cloud} snapshot={snapshot} onSaveStaff={saveStaffAccess} offline={offline}

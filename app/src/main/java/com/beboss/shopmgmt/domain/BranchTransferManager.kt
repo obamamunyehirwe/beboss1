@@ -80,6 +80,8 @@ class BranchTransferManager(
     }
 
     val allBranches: Flow<List<Branch>> = branchDao.getAllActiveBranches()
+    /** Historical analytics retains closed/deactivated branches; operational selectors stay active-only. */
+    val allBranchesIncludingInactive: Flow<List<Branch>> = branchDao.getAllBranchesIncludingInactiveFlow()
     val allStockTransfers: Flow<List<StockTransfer>> = stockTransferDao.getAllTransfers()
 
     suspend fun getAllBranchesList(): List<Branch> = withContext(Dispatchers.IO) {
