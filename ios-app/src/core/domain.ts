@@ -240,7 +240,8 @@ export function verifyBB3Voucher(
   input: string,
   username: string,
   phone: string,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  allowExpiredForServerReconciliation = false
 ): BB3VoucherValidation {
   const code = input.trim();
   const parts = code.split('-');
@@ -269,7 +270,8 @@ export function verifyBB3Voucher(
   }
   const expiryEpochDay = Number.parseInt(expiryHex, 16);
   const todayEpochDay = Math.floor(nowMs / 86400000);
-  if (!Number.isSafeInteger(expiryEpochDay) || todayEpochDay > expiryEpochDay) {
+  if (!Number.isSafeInteger(expiryEpochDay) ||
+      (!allowExpiredForServerReconciliation && todayEpochDay > expiryEpochDay)) {
     return invalid('This BB3 voucher has expired.');
   }
   const expectedAccountHash = computeBB3AccountBindingHash(username, phone);
