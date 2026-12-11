@@ -58,7 +58,6 @@ describe('iOS App Store update metadata', () => {
     };
     expect(applyIosAdminReleaseMetadata(appleOffer, {
       version: '1.2.0',
-      storeUrl: 'https://apps.apple.com/rw/app/beboss/id123456789',
     })).toBeNull();
     expect(applyIosAdminReleaseMetadata(appleOffer, {
       version: '1.1.0',
