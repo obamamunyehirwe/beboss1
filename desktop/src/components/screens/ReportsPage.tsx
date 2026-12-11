@@ -331,13 +331,94 @@ export function ReportsPage({ snapshot, staffRoster = [] }: { snapshot: Snapshot
   }).sort((a, b) => b.revenue - a.revenue);
 
   function exportReport() {
-    downloadCsv("beboss-business-report-" + Date.now() + ".csv",
-      ["saleId", "saleDate", "branchId", "cashierName", "customerName", "paymentMethod", "totalAmount", "totalCost", "totalProfit", "amountPaid"],
-      sales.map((sale) => ({
-        saleId: s(sale.id), saleDate: new Date(n(sale.saleDate)).toISOString(), branchId: s(sale.branchId),
-        cashierName: s(sale.cashierName), customerName: s(sale.customerName), paymentMethod: s(sale.paymentMethod),
-        totalAmount: n(sale.totalAmount), totalCost: n(sale.totalCost), totalProfit: n(sale.totalProfit), amountPaid: n(sale.amountPaid)
-      }))
+    const generatedAt = new Date().toISOString();
+    const periodLabel = range === "ALL" ? "ALL_HISTORY" : range;
+    const branchLabel = branchFilter === "ALL"
+      ? "ALL_BRANCHES"
+      : s(allBranches.find((branch) => s(branch.id) === branchFilter)?.name) || branchFilter;
+    const exportRows: Row[] = [];
+    const context = { reportGeneratedAt: generatedAt, reportingPeriod: periodLabel, branchFilter, branchLabel };
+
+    for (const sale of sales) {
+      const timestamp = n(sale.saleDate);
+      exportRows.push({
+        ...context, recordType: "SALE", recordId: s(sale.id),
+        recordDate: Number.isFinite(timestamp) && timestamp > 0 && timestamp <= 8.64e15 ? new Date(timestamp).toISOString() : "",
+        branchId: s(sale.branchId), branchName: s(sale.branchName),
+        workerId: s(sale.cashierId), workerName: s(sale.cashierName),
+        customerId: s(sale.customerId), customerName: s(sale.customerName),
+        paymentMethod: s(sale.paymentMethod), paymentStatus: s(sale.paymentStatus),
+        salesCount: 1, revenue: n(sale.totalAmount), cost: n(sale.totalCost),
+        grossProfit: n(sale.totalProfit), discountAmount: n(sale.discountAmount),
+        amountPaid: n(sale.amountPaid), outstandingAmount: Math.max(0, n(sale.totalAmount) - n(sale.amountPaid))
+      });
+    }
+    for (const branch of branchMetrics) {
+      exportRows.push({
+        ...context, recordType: "BRANCH_PERFORMANCE", recordId: branch.id,
+        branchId: branch.id, branchName: branch.name, branchStatus: branch.status,
+        salesCount: branch.salesCount, revenue: branch.revenue, grossProfit: branch.profit,
+        grossMarginPercent: Number(branch.margin.toFixed(2)), stockAtCost: branch.stockCost,
+        targetRevenue: branch.target, targetProgressPercent: branch.targetProgress === null ? "" : Number(branch.targetProgress.toFixed(2)),
+        performanceScore: branch.performanceScore, performanceRating: performanceRatingLabel(branch.performanceScore)
+      });
+    }
+    for (const worker of staffRanking) {
+      exportRows.push({
+        ...context, recordType: "WORKER_PERFORMANCE", recordId: worker.cashierId,
+        branchId: worker.branchId, branchName: worker.branchName,
+        workerId: worker.cashierId, workerName: worker.cashierName,
+        salesCount: worker.count, averageOrderValue: Number(worker.averageOrder.toFixed(2)),
+        discountsGiven: worker.discounts, revenue: worker.revenue, grossProfit: worker.profit,
+        grossMarginPercent: Number(worker.marginPercent.toFixed(2)),
+        performanceScore: worker.performanceScore, performanceRating: performanceRatingLabel(worker.performanceScore)
+      });
+    }
+    for (const item of forecast) {
+      exportRows.push({
+        ...context, recordType: "DEMAND_FORECAST", recordId: s(item.product.id),
+        productId: s(item.product.id), productName: s(item.product.name),
+        branchId: s(item.product.branchId), quantityOnHand: item.stock,
+        unitsSoldLast56Days: item.sold, forecastUnitsPerDay: Number(item.avgPerDay.toFixed(3)),
+        leadDemandUnits: Number(item.leadDemand.toFixed(2)),
+        safetyStockUnits: Number(item.safetyStock.toFixed(2)),
+        reorderPointUnits: Number(item.reorderPoint.toFixed(2)),
+        suggestedOrderQty: item.suggestedQty,
+        stockCoverDays: Number.isFinite(item.coverDays) ? Number(item.coverDays.toFixed(1)) : "",
+        trendPercent: item.hasTrendComparison ? Number(item.trendPercent.toFixed(2)) : "",
+        forecastConfidence: item.confidence, reorderPriority: item.urgency
+      });
+    }
+    for (const row of customerMetrics.aging) {
+      exportRows.push({
+        ...context, recordType: "CUSTOMER_RECEIVABLE", recordId: s(row.customer.id),
+        customerId: s(row.customer.id), customerName: s(row.customer.name),
+        customerPhone: s(row.customer.phone), outstandingAmount: n(row.customer.debtBalance),
+        creditLimit: n(row.customer.creditLimit), oldestUnpaidAgeDays: row.ageDays,
+        agingBucket: row.bucket, overCreditLimit: row.overLimit
+      });
+    }
+
+    const columns = [
+      "reportGeneratedAt", "reportingPeriod", "branchFilter", "branchLabel",
+      "recordType", "recordId", "recordDate",
+      "branchId", "branchName", "branchStatus",
+      "workerId", "workerName", "customerId", "customerName", "customerPhone",
+      "paymentMethod", "paymentStatus", "salesCount", "averageOrderValue",
+      "revenue", "cost", "grossProfit", "grossMarginPercent", "discountAmount",
+      "discountsGiven", "amountPaid", "outstandingAmount",
+      "stockAtCost", "targetRevenue", "targetProgressPercent",
+      "performanceScore", "performanceRating",
+      "productId", "productName", "quantityOnHand", "unitsSoldLast56Days",
+      "forecastUnitsPerDay", "leadDemandUnits", "safetyStockUnits",
+      "reorderPointUnits", "suggestedOrderQty", "stockCoverDays",
+      "trendPercent", "forecastConfidence", "reorderPriority",
+      "creditLimit", "oldestUnpaidAgeDays", "agingBucket", "overCreditLimit"
+    ];
+    downloadCsv(
+      "beboss-enterprise-business-intelligence-" + new Date().toISOString().slice(0, 10) + ".csv",
+      columns,
+      exportRows
     );
   }
 
