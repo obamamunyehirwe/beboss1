@@ -75,12 +75,17 @@ import com.beboss.shopmgmt.util.AppLanguage
 import com.beboss.shopmgmt.util.Localization
 import com.beboss.shopmgmt.util.PdfReportGenerator
 import com.beboss.shopmgmt.util.ReceiptGenerator
+import com.beboss.shopmgmt.util.ExcelCsvExporter
+import com.beboss.shopmgmt.data.model.Sale
+import com.beboss.shopmgmt.domain.AnalyticsEngine
 import java.text.NumberFormat
 import kotlin.math.ceil
 
 @Composable
 fun AnalyticsScreen(
     selectedPeriod: AnalyticsPeriod,
+    sales: List<Sale> = emptyList(),
+    branchIdFilter: String = "ALL",
     summary: ProfitLossSummary,
     chartPoints: List<DailyAnalyticsPoint>,
     topProducts: List<TopProductReport>,
@@ -97,10 +102,24 @@ fun AnalyticsScreen(
     onCreatePurchaseOrder: (ReorderSuggestion) -> Unit = {},
     onExportCustomerAgingCsv: () -> Unit = {}
 ) {
-    val canViewProfit = currentUser?.canViewCostAndProfit ?: true
+    val canViewProfit = currentUser?.canViewCostAndProfit ?: true    val canViewProfit = currentUser?.canViewCostAndProfit ?: true
     val canExport = currentUser?.canExportReports ?: true
     val canManageInv = currentUser?.canManageInventory ?: true
     val context = LocalContext.current
+    val (reportPeriodStart, reportPeriodEnd) = selectedPeriod.getRange()
+    val reportSales = AnalyticsEngine.filterSalesByBranch(
+        sales.filter { it.saleDate >= reportPeriodStart && it.saleDate <= reportPeriodEnd },
+        branchIdFilter
+    )
+    val reportBranchMetrics = branchPerformanceMetrics.filter {
+        AnalyticsEngine.matchesBranch(it.branchId, branchIdFilter)
+    }
+    val reportStaffMetrics = staffPerformanceMetrics.filter {
+        AnalyticsEngine.matchesBranch(it.branchId, branchIdFilter)
+    }
+    val reportReorderSuggestions = reorderSuggestions.filter {
+        AnalyticsEngine.matchesBranch(it.branchId, branchIdFilter)
+    }
     val periods = listOf(
         AnalyticsPeriod.TODAY,
         AnalyticsPeriod.THIS_WEEK,
@@ -139,7 +158,11 @@ fun AnalyticsScreen(
                     }
                     DemandForecastCard(selectedPeriod, topProducts, products, shopProfile, language)
                     if (canExport) {
-                        ReportExportActionsCard(context, selectedPeriod, summary, topProducts, categoryShares, shopProfile, language)
+                        ReportExportActionsCard(
+                            context, selectedPeriod, summary, topProducts, categoryShares, shopProfile, language,
+                            reportSales, branchIdFilter, reportBranchMetrics, reportStaffMetrics, customerAgingSummary, reportReorderSuggestions,
+                            canViewProfit
+                        )
                     }
                 }
 
@@ -181,7 +204,11 @@ fun AnalyticsScreen(
                 item { SmartReorderSection(reorderSuggestions, shopProfile.currencySymbol, canManageInv, onCreatePurchaseOrder) }
                 item { DemandForecastCard(selectedPeriod, topProducts, products, shopProfile, language) }
                 if (canExport) {
-                    item { ReportExportActionsCard(context, selectedPeriod, summary, topProducts, categoryShares, shopProfile, language) }
+                    item { ReportExportActionsCard(
+                            context, selectedPeriod, summary, topProducts, categoryShares, shopProfile, language,
+                            reportSales, branchIdFilter, reportBranchMetrics, reportStaffMetrics, customerAgingSummary, reportReorderSuggestions,
+                            canViewProfit
+                        ) }
                 }
                 item { Spacer(modifier = Modifier.height(20.dp)) }
             }
@@ -630,9 +657,50 @@ private fun ReportExportActionsCard(
     topProducts: List<TopProductReport>,
     categoryShares: List<CategorySalesShare>,
     shopProfile: ShopProfile,
-    language: AppLanguage
+    language: AppLanguage,
+    sales: List<Sale>,
+    branchIdFilter: String,
+    branchMetrics: List<BranchPerformanceMetric>,
+    staffMetrics: List<StaffPerformanceMetric>,
+    customerAgingSummary: CustomerAgingSummary,
+    reorderSuggestions: List<ReorderSuggestion>,
+    includeFinancials: Boolean
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(
+            onClick = {
+                try {
+                    val file = ExcelCsvExporter.exportEnterpriseAnalyticsCsv(
+                        context = context,
+                        period = selectedPeriod,
+                        branchIdFilter = branchIdFilter,
+                        sales = sales,
+                        branchMetrics = branchMetrics,
+                        staffMetrics = staffMetrics,
+                        customerAging = customerAgingSummary,
+                        reorderSuggestions = reorderSuggestions,
+                        includeFinancials = includeFinancials
+                    )
+                    PdfReportGenerator.shareFileToWhatsAppOrChooser(
+                        context = context,
+                        file = file,
+                        mimeType = "text/csv",
+                        caption = "BeBoss enterprise business intelligence · ${selectedPeriod.displayName}",
+                        targetPhone = "",
+                        chooserTitle = "Share complete business intelligence CSV"
+                    )
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Could not export BI CSV: ${e.safeMessage()}", Toast.LENGTH_LONG).show()
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp), tint = OrangePrimary)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Export complete BI CSV", fontWeight = FontWeight.SemiBold, color = OrangePrimary)
+        }
+
         Button(
             onClick = {
                 try {
@@ -643,7 +711,13 @@ private fun ReportExportActionsCard(
                         summary = summary,
                         topProducts = topProducts,
                         categoryShares = categoryShares,
-                        shopProfile = shopProfile
+                        shopProfile = shopProfile,
+                        period = selectedPeriod,
+                        branchMetrics = branchMetrics,
+                        staffMetrics = staffMetrics,
+                        customerAgingSummary = customerAgingSummary,
+                        reorderSuggestions = reorderSuggestions,
+                        includeFinancials = includeFinancials
                     )
                     PdfReportGenerator.sharePdf(
                         context = context,
@@ -668,23 +742,36 @@ private fun ReportExportActionsCard(
         OutlinedButton(
             onClick = {
                 val periodLabel = Localization.analyticsPeriodLabel(selectedPeriod, language)
-                val reportText = Localization.format(
-                    "ana_text_summary_fmt",
-                    language,
-                    shopProfile.shopName.uppercase(),
-                    periodLabel,
-                    ReceiptGenerator.formatMoney(summary.totalRevenue, shopProfile),
-                    ReceiptGenerator.formatMoney(summary.totalCost, shopProfile),
-                    ReceiptGenerator.formatMoney(summary.netProfit, shopProfile),
-                    summary.profitMarginPercent.toInt(),
-                    summary.totalSalesCount
-                )
+                val reportText = if (includeFinancials) {
+                    Localization.format(
+                        "ana_text_summary_fmt",
+                        language,
+                        shopProfile.shopName.uppercase(),
+                        periodLabel,
+                        ReceiptGenerator.formatMoney(summary.totalRevenue, shopProfile),
+                        ReceiptGenerator.formatMoney(summary.totalCost, shopProfile),
+                        ReceiptGenerator.formatMoney(summary.netProfit, shopProfile),
+                        summary.profitMarginPercent.toInt(),
+                        summary.totalSalesCount
+                    )
+                } else {
+                    "${shopProfile.shopName.uppercase()} · $periodLabel\nRevenue: ${ReceiptGenerator.formatMoney(summary.totalRevenue, shopProfile)}\nCost and profit details are restricted by your account permissions.\nOrders: ${summary.totalSalesCount}"
+                }
                 try {
+                    val shareSummary = if (includeFinancials) summary else summary.copy(
+                        totalCost = 0.0,
+                        netProfit = 0.0,
+                        profitMarginPercent = 0.0,
+                        isProfitable = true
+                    )
+                    val shareTopProducts = if (includeFinancials) topProducts else topProducts.map {
+                        it.copy(totalProfit = 0.0)
+                    }
                     val cardFile = com.beboss.shopmgmt.util.BrandedShareCardGenerator.generateAnalyticsCardPng(
                         context = context,
                         periodName = periodLabel,
-                        summary = summary,
-                        topProducts = topProducts,
+                        summary = shareSummary,
+                        topProducts = shareTopProducts,
                         profile = shopProfile
                     )
                     PdfReportGenerator.shareFileToWhatsAppOrChooser(

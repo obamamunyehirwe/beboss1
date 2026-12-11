@@ -5,7 +5,12 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.beboss.shopmgmt.data.model.Customer
+import com.beboss.shopmgmt.data.model.AnalyticsPeriod
+import com.beboss.shopmgmt.data.model.BranchPerformanceMetric
 import com.beboss.shopmgmt.data.model.CustomerAgingSummary
+import com.beboss.shopmgmt.data.model.ReorderSuggestion
+import com.beboss.shopmgmt.data.model.Sale
+import com.beboss.shopmgmt.data.model.StaffPerformanceMetric
 import com.beboss.shopmgmt.data.model.InventoryValuation
 import com.beboss.shopmgmt.data.model.Product
 import com.beboss.shopmgmt.data.model.Sale
@@ -121,6 +126,155 @@ object ExcelCsvExporter {
                 writer.append("${p.amountRwf},")
                 writer.append("\"${escapeCsv(p.status)}\",")
                 writer.append("\"${escapeCsv(p.provider)} ${escapeCsv(p.generatedUnlockCode)}\"\n")
+            }
+        }
+        return file
+    }
+
+    /**
+     * One complete, Excel-safe business intelligence file containing transaction,
+     * branch, workforce, receivables and demand-based replenishment records.
+     * Cost/profit-derived fields are blank unless the caller has financial access.
+     */
+    fun exportEnterpriseAnalyticsCsv(
+        context: Context,
+        period: AnalyticsPeriod,
+        branchIdFilter: String,
+        sales: List<Sale>,
+        branchMetrics: List<BranchPerformanceMetric>,
+        staffMetrics: List<StaffPerformanceMetric>,
+        customerAging: CustomerAgingSummary,
+        reorderSuggestions: List<ReorderSuggestion>,
+        includeFinancials: Boolean
+    ): File {
+        val columns = listOf(
+            "Record Type", "Generated At", "Period", "Branch Filter", "Record ID",
+            "Branch ID", "Branch Name", "Branch Status",
+            "Worker ID", "Worker Name", "Customer ID", "Customer Name", "Customer Phone",
+            "Date", "Receipt", "Payment Method", "Payment Status",
+            "Sales Count", "Revenue", "Cost", "Gross Profit", "Gross Margin %",
+            "Average Order Value", "Discounts", "Amount Paid", "Outstanding",
+            "Performance Score", "Performance Rating",
+            "Stock Value At Cost", "Daily Target", "Monthly Target", "Target Progress %",
+            "Product ID", "Product Name", "Category", "Unit", "Stock On Hand",
+            "Low Stock Threshold", "Units Sold In Period", "Forecast Units Per Day",
+            "Demand Trend %", "Forecast Sales Days", "Has Demand History",
+            "Lead Time Days", "Reorder Point", "Suggested Order Quantity",
+            "Stock Cover Days", "Forecast Confidence", "Reorder Priority",
+            "Estimated Unit Cost", "Estimated Order Cost",
+            "Credit Limit", "Oldest Unpaid Days", "Aging Bucket",
+            "Credit Utilization %", "Over Credit Limit"
+        )
+        val generatedAt = dateDisplayFormat.format(Date())
+        val branchFilter = branchIdFilter.ifBlank { "ALL" }
+        val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val file = File(exportDir, "BeBoss_Enterprise_BI_${dateFormat.format(Date())}.csv")
+        fun rating(score: Int): String = when {
+            score >= 90 -> "Excellent"
+            score >= 75 -> "Strong"
+            score >= 60 -> "Developing"
+            else -> "Needs attention"
+        }
+        fun writeRecord(writer: FileWriter, values: Map<String, Any?>) {
+            writer.append(columns.joinToString(",") { column ->
+                when (val value = values[column]) {
+                    null -> ""
+                    is Number -> {
+                        val number = value.toDouble()
+                        if (number.isFinite()) number.toString() else ""
+                    }
+                    is Boolean -> if (value) "TRUE" else "FALSE"
+                    else -> "\"" + escapeCsv(value.toString()) + "\""
+                }
+            }).append('\n')
+        }
+        val selectedBranches = branchMetrics.filter { branchFilter == "ALL" || it.branchId == branchFilter }
+        val selectedWorkers = staffMetrics.filter { branchFilter == "ALL" || it.branchId == branchFilter }
+        val selectedReorders = reorderSuggestions.filter { branchFilter == "ALL" || it.branchId == branchFilter }
+
+        FileWriter(file).use { writer ->
+            writer.write("\uFEFF")
+            writer.append(columns.joinToString(",") { "\"" + escapeCsv(it) + "\"" }).append('\n')
+
+            sales.forEach { sale ->
+                writeRecord(writer, mapOf(
+                    "Record Type" to "SALE", "Generated At" to generatedAt,
+                    "Period" to period.displayName, "Branch Filter" to branchFilter, "Record ID" to sale.id,
+                    "Branch ID" to sale.branchId, "Branch Name" to sale.branchName,
+                    "Worker ID" to sale.cashierId, "Worker Name" to sale.cashierName,
+                    "Customer ID" to sale.customerId.orEmpty(), "Customer Name" to sale.customerName,
+                    "Date" to dateDisplayFormat.format(Date(sale.saleDate)), "Receipt" to sale.receiptNumber,
+                    "Payment Method" to sale.paymentMethod, "Payment Status" to sale.paymentStatus,
+                    "Sales Count" to 1, "Revenue" to sale.totalAmount,
+                    "Cost" to if (includeFinancials) sale.totalCost else "",
+                    "Gross Profit" to if (includeFinancials) sale.totalProfit else "",
+                    "Gross Margin %" to if (includeFinancials && sale.totalAmount > 0.0) sale.totalProfit / sale.totalAmount * 100.0 else "",
+                    "Discounts" to if (includeFinancials) sale.discountAmount else "",
+                    "Amount Paid" to sale.amountPaid,
+                    "Outstanding" to (sale.totalAmount - sale.amountPaid).coerceAtLeast(0.0)
+                ))
+            }
+            selectedBranches.forEach { branch ->
+                writeRecord(writer, mapOf(
+                    "Record Type" to "BRANCH_PERFORMANCE", "Generated At" to generatedAt,
+                    "Period" to period.displayName, "Branch Filter" to branchFilter, "Record ID" to branch.branchId,
+                    "Branch ID" to branch.branchId, "Branch Name" to branch.branchName,
+                    "Branch Status" to branch.operationalStatus, "Sales Count" to branch.salesCount,
+                    "Revenue" to branch.revenue,
+                    "Cost" to if (includeFinancials) branch.cost else "",
+                    "Gross Profit" to if (includeFinancials) branch.netProfit else "",
+                    "Gross Margin %" to if (includeFinancials) branch.marginPercent else "",
+                    "Performance Score" to if (includeFinancials) branch.performanceScore else "",
+                    "Performance Rating" to if (includeFinancials) rating(branch.performanceScore) else "",
+                    "Stock Value At Cost" to if (includeFinancials) branch.stockValueRwf else "",
+                    "Daily Target" to if (includeFinancials) branch.dailyTargetRwf else "",
+                    "Monthly Target" to if (includeFinancials) branch.monthlyTargetRwf else "",
+                    "Target Progress %" to if (includeFinancials) branch.targetProgressPercent else ""
+                ))
+            }
+            selectedWorkers.forEach { worker ->
+                writeRecord(writer, mapOf(
+                    "Record Type" to "WORKER_PERFORMANCE", "Generated At" to generatedAt,
+                    "Period" to period.displayName, "Branch Filter" to branchFilter, "Record ID" to worker.cashierId,
+                    "Branch ID" to worker.branchId, "Branch Name" to worker.branchName,
+                    "Worker ID" to worker.cashierId, "Worker Name" to worker.cashierName,
+                    "Sales Count" to worker.salesCount, "Revenue" to worker.revenue,
+                    "Gross Profit" to if (includeFinancials) worker.profit else "",
+                    "Gross Margin %" to if (includeFinancials && worker.revenue > 0.0) worker.profit / worker.revenue * 100.0 else "",
+                    "Average Order Value" to worker.avgOrderValue,
+                    "Discounts" to if (includeFinancials) worker.totalDiscountsGiven else "",
+                    "Performance Score" to if (includeFinancials) worker.performanceScore else "",
+                    "Performance Rating" to if (includeFinancials) rating(worker.performanceScore) else ""
+                ))
+            }
+            selectedReorders.forEach { item ->
+                writeRecord(writer, mapOf(
+                    "Record Type" to "DEMAND_FORECAST", "Generated At" to generatedAt,
+                    "Period" to period.displayName, "Branch Filter" to branchFilter, "Record ID" to item.productId,
+                    "Branch ID" to item.branchId, "Product ID" to item.productId, "Product Name" to item.productName,
+                    "Category" to item.category, "Unit" to item.unit, "Stock On Hand" to item.currentStock,
+                    "Low Stock Threshold" to item.lowStockThreshold, "Units Sold In Period" to item.unitsSoldInPeriod,
+                    "Forecast Units Per Day" to item.forecastDailyDemand,
+                    "Demand Trend %" to if (item.hasTrendComparison) item.demandTrendPercent else "",
+                    "Forecast Sales Days" to item.forecastSalesDays, "Has Demand History" to item.hasDemandHistory,
+                    "Lead Time Days" to item.leadTimeDays, "Reorder Point" to item.reorderPoint,
+                    "Suggested Order Quantity" to item.suggestedOrderQty,
+                    "Stock Cover Days" to if (item.stockCoverDays >= 0.0) item.stockCoverDays else "",
+                    "Forecast Confidence" to item.forecastConfidence, "Reorder Priority" to item.urgency,
+                    "Estimated Unit Cost" to if (includeFinancials) item.estimatedUnitCost else "",
+                    "Estimated Order Cost" to if (includeFinancials) item.estimatedOrderCost else ""
+                ))
+            }
+            customerAging.entries.forEach { entry ->
+                writeRecord(writer, mapOf(
+                    "Record Type" to "CUSTOMER_RECEIVABLE", "Generated At" to generatedAt,
+                    "Period" to period.displayName, "Branch Filter" to branchFilter, "Record ID" to entry.customerId,
+                    "Customer ID" to entry.customerId, "Customer Name" to entry.customerName,
+                    "Customer Phone" to entry.phone, "Outstanding" to entry.debtBalance,
+                    "Credit Limit" to entry.creditLimit, "Oldest Unpaid Days" to entry.oldestUnpaidDays,
+                    "Aging Bucket" to entry.agingBucket, "Credit Utilization %" to entry.creditUtilizationPercent,
+                    "Over Credit Limit" to entry.isOverLimit
+                ))
             }
         }
         return file
