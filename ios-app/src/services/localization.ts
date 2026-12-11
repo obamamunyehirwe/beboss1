@@ -570,6 +570,10 @@ const extendedTranslations: Array<[string, string, string, string]> = [
     ["A BeBoss iPhone update is available. You chose Later; open Updates when ready.","Hari ivugurura rya BeBoss kuri iPhone. Wahisemo Nyuma; fungura Amavugurura igihe witeguye.","Une mise à jour BeBoss pour iPhone est disponible. Vous avez choisi Plus tard ; ouvrez Mises à jour lorsque vous êtes prêt.","Sasisho la BeBoss la iPhone linapatikana. Umechagua Baadaye; fungua Masasisho ukiwa tayari."],
     ["The iPhone update details do not match the published App Store listing.","Amakuru y’ivugurura rya iPhone ntahuye n’ivugurura ryashyizwe kuri App Store.","Les informations de mise à jour iPhone ne correspondent pas à la version publiée sur l’App Store.","Maelezo ya sasisho la iPhone hayalingani na toleo lililochapishwa kwenye App Store."],
     ["The App Store update check could not complete. Your shop data is unchanged.","Kugenzura amavugurura kuri App Store ntibyashobotse. Amakuru y'iduka ryawe ntiyahindutse.","La recherche de mise à jour sur l’App Store n’a pas abouti. Les données de votre boutique n’ont pas changé.","Ukaguzi wa sasisho la App Store haukukamilika. Data ya duka lako haijabadilika."],
+["Subscription required","Igihe cyo gukoresha BeBoss cyarangiye. Ongera wishyure kugira ngo ukomeze gukoresha ibikorwa by'ubucuruzi.","Abonnement requis","Usajili unahitajika"],
+["Open subscription and renew","Fungura ifatabuguzi wongere urishyure","Ouvrir l’abonnement et renouveler","Fungua usajili na ufanye upya"],
+["Open cloud sync and recovery","Fungura guhuza amakuru n'igicu no kugarura amakuru","Ouvrir la synchronisation cloud et la récupération","Fungua usawazishaji wa wingu na urejeshaji"],
+["Open backups and settings","Fungura kopi z'umutekano n'igenamiterere","Ouvrir les sauvegardes et les paramètres","Fungua nakala rudufu na mipangilio"],
 ];
 
 for (const [key, rw, fr, sw] of extendedTranslations) {
