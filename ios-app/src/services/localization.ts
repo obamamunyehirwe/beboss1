@@ -103,6 +103,7 @@ const extendedTranslations: Array<[string, string, string, string]> = [
   ["Server pricing estimate","Ikigereranyo cy'igiciro kiva kuri seriveri","Estimation tarifaire du serveur","Makadirio ya bei kutoka seva"],
   ["Redeemed on this iPhone","Byakoreshejwe kuri iyi iPhone","Utilisé sur cet iPhone","Imekomboa kwenye iPhone hii"],
   ["Database integrity has not yet been checked on this launch.","Ubusugire bw'ububiko ntiburagenzurwa muri iyi nshuro yo gufungura porogaramu.","L’intégrité de la base n’a pas encore été vérifiée lors de ce démarrage.","Uadilifu wa hifadhidata bado haujakaguliwa katika ufunguzi huu."],
+  ["Export complete BI report","Ohereza hanze raporo yuzuye y'ubucuruzi","Exporter le rapport complet d’intelligence d’affaires","Hamisha ripoti kamili ya taarifa za biashara"],
   ["Reports","Raporo","Rapports","Ripoti"],
   ["More","Ibindi","Plus","Zaidi"],
   ["Enter each part of the split payment. Both methods are recorded on the receipt.","Andika buri gice cy'ubwishyu bugabanyije. Uburyo bwombi bwandikwa kuri fagitire.","Saisissez chaque partie du paiement fractionné. Les deux modes seront inscrits sur le reçu.","Weka kila sehemu ya malipo yaliyogawanywa. Njia zote mbili zitaandikwa kwenye risiti."],

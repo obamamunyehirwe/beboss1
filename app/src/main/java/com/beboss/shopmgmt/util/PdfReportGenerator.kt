@@ -14,6 +14,10 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.beboss.shopmgmt.data.model.AnalyticsPeriod
 import com.beboss.shopmgmt.data.model.CategorySalesShare
+import com.beboss.shopmgmt.data.model.BranchPerformanceMetric
+import com.beboss.shopmgmt.data.model.CustomerAgingSummary
+import com.beboss.shopmgmt.data.model.ReorderSuggestion
+import com.beboss.shopmgmt.data.model.StaffPerformanceMetric
 import com.beboss.shopmgmt.data.model.Customer
 import com.beboss.shopmgmt.data.model.CustomerPayment
 import com.beboss.shopmgmt.data.model.DailyAnalyticsPoint
@@ -281,16 +285,27 @@ object PdfReportGenerator {
         summary: ProfitLossSummary,
         topProducts: List<TopProductReport>,
         categoryShares: List<CategorySalesShare>,
-        shopProfile: ShopProfile
+        shopProfile: ShopProfile,
+        period: AnalyticsPeriod = AnalyticsPeriod.THIS_MONTH,
+        branchMetrics: List<BranchPerformanceMetric> = emptyList(),
+        staffMetrics: List<StaffPerformanceMetric> = emptyList(),
+        customerAgingSummary: CustomerAgingSummary = CustomerAgingSummary(),
+        reorderSuggestions: List<ReorderSuggestion> = emptyList(),
+        includeFinancials: Boolean = true
     ): File {
         return generateFinancialReportPdf(
             context = context,
-            period = AnalyticsPeriod.THIS_MONTH,
+            period = period,
             summary = summary,
             chartPoints = emptyList(),
             topProducts = topProducts,
             categories = categoryShares,
-            profile = shopProfile
+            profile = shopProfile,
+            branchMetrics = branchMetrics,
+            staffMetrics = staffMetrics,
+            customerAgingSummary = customerAgingSummary,
+            reorderSuggestions = reorderSuggestions,
+            includeFinancials = includeFinancials
         )
     }
 
@@ -301,7 +316,12 @@ object PdfReportGenerator {
         chartPoints: List<DailyAnalyticsPoint>,
         topProducts: List<TopProductReport>,
         categories: List<CategorySalesShare>,
-        profile: ShopProfile
+        profile: ShopProfile,
+        branchMetrics: List<BranchPerformanceMetric> = emptyList(),
+        staffMetrics: List<StaffPerformanceMetric> = emptyList(),
+        customerAgingSummary: CustomerAgingSummary = CustomerAgingSummary(),
+        reorderSuggestions: List<ReorderSuggestion> = emptyList(),
+        includeFinancials: Boolean = true
     ): File {
         val pdfDoc = PdfDocument()
         val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
@@ -341,8 +361,8 @@ object PdfReportGenerator {
         // 3 Headline KPI Cards (Revenue, Cost, Net Profit)
         var kpiY = 100f
         drawKpiCard(canvas, 30f, kpiY, 165f, 75f, "TOTAL REVENUE", ReceiptGenerator.formatMoney(summary.totalRevenue, profile), primaryOrange)
-        drawKpiCard(canvas, 215f, kpiY, 165f, 75f, "COST OF GOODS", ReceiptGenerator.formatMoney(summary.totalCost, profile), darkInk)
-        drawKpiCard(canvas, 400f, kpiY, 165f, 75f, "NET PROFIT", (if (summary.netProfit >= 0) "+" else "") + ReceiptGenerator.formatMoney(summary.netProfit, profile), if (summary.isProfitable) greenProfit else redLoss)
+        drawKpiCard(canvas, 215f, kpiY, 165f, 75f, "COST OF GOODS", if (includeFinancials) ReceiptGenerator.formatMoney(summary.totalCost, profile) else "Restricted", darkInk)
+        drawKpiCard(canvas, 400f, kpiY, 165f, 75f, "NET PROFIT", if (includeFinancials) (if (summary.netProfit >= 0) "+" else "") + ReceiptGenerator.formatMoney(summary.netProfit, profile) else "Restricted", if (!includeFinancials) grayMedium else if (summary.isProfitable) greenProfit else redLoss)
 
         // Additional Stats Bar
         kpiY += 90f
@@ -353,7 +373,7 @@ object PdfReportGenerator {
         paint.textSize = 11f
         paint.typeface = Typeface.DEFAULT_BOLD
         canvas.drawText("Total Orders: ${summary.totalSalesCount}", 45f, kpiY + 28f, paint)
-        canvas.drawText("Profit Margin: ${summary.profitMarginPercent.toInt()}%", 200f, kpiY + 28f, paint)
+        canvas.drawText(if (includeFinancials) "Profit Margin: ${summary.profitMarginPercent.toInt()}%" else "Profit margin: Restricted", 200f, kpiY + 28f, paint)
         canvas.drawText("Avg Order: ${ReceiptGenerator.formatMoney(summary.averageOrderValue, profile)}", 360f, kpiY + 28f, paint)
 
         // Top Selling Items Section
@@ -403,7 +423,7 @@ object PdfReportGenerator {
 
                 paint.color = greenProfit
                 paint.typeface = Typeface.DEFAULT_BOLD
-                canvas.drawText("+${ReceiptGenerator.formatMoney(p.totalProfit, profile)}", 480f, sectionY + 2f, paint)
+                canvas.drawText(if (includeFinancials) "+${ReceiptGenerator.formatMoney(p.totalProfit, profile)}" else "Restricted", 480f, sectionY + 2f, paint)
 
                 sectionY += 22f
             }
@@ -438,6 +458,113 @@ object PdfReportGenerator {
         canvas.drawText("Generated locally with BeBoss Business Management • ${profile.shopName}", 30f, footerY, paint)
 
         pdfDoc.finishPage(page)
+
+        if (branchMetrics.isNotEmpty() || staffMetrics.isNotEmpty() || customerAgingSummary.entries.isNotEmpty() || reorderSuggestions.isNotEmpty()) {
+            val biPageInfo = PdfDocument.PageInfo.Builder(595, 842, 2).create()
+            val biPage = pdfDoc.startPage(biPageInfo)
+            val biCanvas = biPage.canvas
+            val biPaint = Paint().apply { isAntiAlias = true }
+            biPaint.color = primaryOrange
+            biCanvas.drawRect(0f, 0f, 595f, 68f, biPaint)
+            biPaint.color = Color.WHITE
+            biPaint.textSize = 17f
+            biPaint.typeface = Typeface.DEFAULT_BOLD
+            biCanvas.drawText("BRANCH, TEAM & OPERATIONS INTELLIGENCE", 30f, 34f, biPaint)
+            biPaint.textSize = 10f
+            biPaint.typeface = Typeface.DEFAULT
+            biCanvas.drawText("Generated ${SimpleDateFormat("dd MMM yyyy HH:mm", Locale.getDefault()).format(Date())}", 30f, 52f, biPaint)
+            var y = 94f
+            fun section(title: String) {
+                biPaint.color = primaryOrange
+                biPaint.textSize = 12.5f
+                biPaint.typeface = Typeface.DEFAULT_BOLD
+                biCanvas.drawText(title, 30f, y, biPaint)
+                y += 14f
+                biPaint.color = darkInk
+                biCanvas.drawRoundRect(RectF(30f, y - 11f, 565f, y + 10f), 4f, 4f, biPaint)
+                biPaint.color = Color.WHITE
+                biPaint.textSize = 9f
+                biPaint.typeface = Typeface.DEFAULT_BOLD
+                biCanvas.drawText("BRANCH / PERSON / ITEM", 40f, y + 3f, biPaint)
+                biCanvas.drawText("SALES / STOCK", 270f, y + 3f, biPaint)
+                biCanvas.drawText("REVENUE / ORDER", 365f, y + 3f, biPaint)
+                biCanvas.drawText("RATING / STATUS", 475f, y + 3f, biPaint)
+                y += 22f
+            }
+            fun row(label: String, count: String, amount: String, status: String) {
+                biPaint.color = if (((y.toInt() / 22) % 2) == 0) lightGray else Color.WHITE
+                biCanvas.drawRect(30f, y - 12f, 565f, y + 11f, biPaint)
+                biPaint.color = darkInk
+                biPaint.textSize = 9f
+                biPaint.typeface = Typeface.DEFAULT_BOLD
+                biCanvas.drawText(label.take(34), 40f, y + 3f, biPaint)
+                biPaint.typeface = Typeface.DEFAULT
+                biPaint.color = grayMedium
+                biCanvas.drawText(count.take(14), 270f, y + 3f, biPaint)
+                biPaint.color = darkInk
+                biCanvas.drawText(amount.take(17), 365f, y + 3f, biPaint)
+                biPaint.color = grayMedium
+                biCanvas.drawText(status.take(16), 475f, y + 3f, biPaint)
+                y += 22f
+            }
+
+            if (branchMetrics.isNotEmpty() && y < 700f) {
+                section("BRANCH PERFORMANCE")
+                branchMetrics.sortedByDescending { it.revenue }.take(7).forEach { metric ->
+                    if (y < 720f) row(
+                        metric.branchName + " · " + metric.branchCode,
+                        metric.salesCount.toString(),
+                        ReceiptGenerator.formatMoney(metric.revenue, profile),
+                        if (includeFinancials) "${metric.performanceScore}/100" else metric.operationalStatus
+                    )
+                }
+            }
+            if (staffMetrics.isNotEmpty() && y < 700f) {
+                section("WORKER PERFORMANCE BY BRANCH")
+                staffMetrics.sortedByDescending { it.revenue }.take(8).forEach { metric ->
+                    if (y < 720f) row(
+                        metric.cashierName + " · " + metric.branchName,
+                        metric.salesCount.toString(),
+                        ReceiptGenerator.formatMoney(metric.avgOrderValue, profile),
+                        if (includeFinancials) "${metric.performanceScore}/100" else "Staff performance"
+                    )
+                }
+            }
+            if (customerAgingSummary.entries.isNotEmpty() && y < 700f) {
+                section("CUSTOMER RECEIVABLES & CREDIT RISK")
+                val buckets = listOf(
+                    "0–30 days" to customerAgingSummary.bucket0To30,
+                    "31–60 days" to customerAgingSummary.bucket31To60,
+                    "61–90 days" to customerAgingSummary.bucket61To90,
+                    "90+ days" to customerAgingSummary.bucket90Plus
+                )
+                buckets.forEach { (label, amount) ->
+                    if (y < 720f) row(label, "", ReceiptGenerator.formatMoney(amount, profile), "AGING BUCKET")
+                }
+                if (y < 720f) row(
+                    "Total receivables · ${customerAgingSummary.overLimitCount} over limit",
+                    customerAgingSummary.entries.size.toString(),
+                    ReceiptGenerator.formatMoney(customerAgingSummary.totalReceivable, profile),
+                    "CREDIT RISK"
+                )
+            }
+            if (reorderSuggestions.isNotEmpty() && y < 700f) {
+                section("DEMAND-BASED REORDER RECOMMENDATIONS")
+                reorderSuggestions.take(7).forEach { suggestion ->
+                    if (y < 720f) row(
+                        suggestion.productName + " · " + suggestion.branchId,
+                        "Stock ${suggestion.currentStock.toInt()}",
+                        "Order ${suggestion.suggestedOrderQty.toInt()}",
+                        suggestion.forecastConfidence
+                    )
+                }
+            }
+            biPaint.color = grayMedium
+            biPaint.textSize = 8.5f
+            biPaint.typeface = Typeface.DEFAULT
+            biCanvas.drawText("BeBoss enterprise BI · Historical and live metrics from the local synchronized ledger", 30f, 810f, biPaint)
+            pdfDoc.finishPage(biPage)
+        }
 
         val file = File(getReportsDir(context), "Financial_Report_${period.name}_${System.currentTimeMillis()}.pdf")
         FileOutputStream(file).use { out ->

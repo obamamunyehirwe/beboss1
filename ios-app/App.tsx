@@ -35,7 +35,7 @@ import {
 import { calculateSubscriptionQuote, isSubscriptionActive, roundMoney } from './src/core/domain';
 import { buildReorderSuggestions } from './src/core/forecast';
 import { AnalyticsPeriod, computeBranchPerformance, computeCategorySalesBreakdown, computeCustomerAging, computeStaffPerformance } from './src/core/analytics';
-import { exportCustomerDebtCsv, exportInventoryCsv, exportSalesCsv } from './src/services/reports';
+import { exportCustomerDebtCsv, exportEnterpriseBusinessIntelligenceCsv, exportInventoryCsv, exportSalesCsv } from './src/services/reports';
 import { verifyDatabaseIntegrity, optimizeDatabase } from './src/storage/database';
 import type { DatabaseIntegrityResult } from './src/storage/database';
 import { DEFAULT_IOS_DEVICE_PREFERENCES, loadIosDevicePreferences, saveIosDevicePreferences } from './src/services/device-preferences';
@@ -1812,7 +1812,7 @@ function AppRoot(): React.JSX.Element {
       analyticsPeriod,
       now.getTime()
     ).filter(item => effectiveBranch === 'ALL' || item.branchId === effectiveBranch);
-    const staffPerformance = computeStaffPerformance(filteredSales, analyticsPeriod, effectiveBranch, now.getTime());
+    const staffPerformance = computeStaffPerformance(filteredSales, analyticsPeriod, effectiveBranch, now.getTime(), snapshot?.branches || [], snapshot?.staff || []);
     const categoryBreakdown = computeCategorySalesBreakdown(filteredSales);
     const customerAging = computeCustomerAging(snapshot?.customers || [], snapshot?.sales || [], now.getTime());
     const reorderSuggestions = buildReorderSuggestions(filteredProducts, snapshot?.sales || [], {
@@ -1844,17 +1844,36 @@ function AppRoot(): React.JSX.Element {
     const exportCurrentSales = async () => {
       try {
         requireRoleFeature('canExportReports', 'export sales reports');
-        const path = await exportSalesCsv(filteredSales, profile!);
+        const path = await exportSalesCsv(filteredSales, profile!, actor?.canViewCostAndProfit === true);
         setNotice('Sales report exported: ' + path.split('/').pop());
       } catch (caught: any) { setError(caught?.message || 'Sales report export failed.'); }
     };
     const exportCurrentInventory = async () => {
       try {
         requireRoleFeature('canExportReports', 'export inventory reports');
-        const path = await exportInventoryCsv(filteredProducts, snapshot?.branches || [], profile!);
+        const path = await exportInventoryCsv(filteredProducts, snapshot?.branches || [], profile!, actor?.canViewCostAndProfit === true);
         setNotice('Inventory report exported: ' + path.split('/').pop());
       } catch (caught: any) { setError(caught?.message || 'Inventory report export failed.'); }
     };
+    const exportCurrentBusinessIntelligence = async () => {
+      try {
+        requireRoleFeature('canExportReports', 'export business intelligence reports');
+        const path = await exportEnterpriseBusinessIntelligenceCsv({
+          sales: filteredSales,
+          branches: branchPerformance,
+          workers: staffPerformance,
+          receivables: customerAging.entries,
+          reorderSuggestions,
+          profile: profile!,
+          period: analyticsPeriod,
+          includeFinancials: actor?.canViewCostAndProfit === true
+        });
+        setNotice('Business intelligence report exported: ' + path.split('/').pop());
+      } catch (caught: any) {
+        setError(caught?.message || 'Business intelligence export failed.');
+      }
+    };
+
 
     return (
       <View>
@@ -1910,6 +1929,10 @@ function AppRoot(): React.JSX.Element {
                 </View>
                 <Text style={styles.price}>{money(item.revenue, currency)}</Text>
               </View>
+              {actor.canViewCostAndProfit ? <>
+                <Text style={styles.rowSub}>Performance rating · {item.performanceScore}/100 · {item.performanceScore >= 90 ? 'Excellent' : item.performanceScore >= 75 ? 'Strong' : item.performanceScore >= 60 ? 'Developing' : 'Needs attention'}</Text>
+                <View style={styles.trendTrack}><View style={[styles.trendBar, { width: item.performanceScore + '%' }]} /></View>
+              </> : null}
               {item.dailyTargetRwf > 0 || item.monthlyTargetRwf > 0 ? <>
                 <Text style={styles.rowSub}>Target progress {item.targetProgressPercent.toFixed(1)}%</Text>
                 <View style={styles.trendTrack}><View style={[styles.trendBar, { width: Math.min(100, item.targetProgressPercent) + '%' }]} /></View>
@@ -1933,11 +1956,12 @@ function AppRoot(): React.JSX.Element {
           </View>
         ))}
         <SectionHeader title="Staff performance" />
-        {staffPerformance.slice(0, 8).map(item => (
-          <View key={item.cashierId} style={styles.compactRow}>
+        {staffPerformance.map(item => (
+          <View key={item.branchId + ':' + item.cashierId} style={styles.compactRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.rowTitle}>{item.cashierName}</Text>
+              <Text style={styles.rowTitle}>{item.cashierName} · {item.branchName}</Text>
               <Text style={styles.rowSub}>{item.salesCount} sales · average order {money(item.averageOrderValue, currency)} · discounts {money(item.totalDiscountsGiven, currency)}</Text>
+              {actor.canViewCostAndProfit ? <Text style={styles.rowSub}>Performance rating · {item.performanceScore}/100 · {item.performanceScore >= 90 ? 'Excellent' : item.performanceScore >= 75 ? 'Strong' : item.performanceScore >= 60 ? 'Developing' : 'Needs attention'}</Text> : null}
             </View>
             <Text style={styles.price}>{money(item.revenue, currency)}</Text>
           </View>
@@ -1984,6 +2008,7 @@ function AppRoot(): React.JSX.Element {
         ))}
         {!reorderSuggestions.length ? <EmptyState title="No current reorder alerts" subtitle="No products are below their calculated demand-based replenishment point." /> : null}
         <View style={styles.inlineActions}>
+          <ButtonSecondary title="Export complete BI report" onPress={exportCurrentBusinessIntelligence} disabled={!actor.canExportReports} />
           <ButtonSecondary title="Export sales CSV" onPress={exportCurrentSales} disabled={!actor.canExportReports} />
           <ButtonSecondary title="Export inventory CSV" onPress={exportCurrentInventory} disabled={!actor.canExportReports} />
         </View>
