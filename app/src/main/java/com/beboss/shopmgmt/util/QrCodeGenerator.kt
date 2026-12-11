@@ -34,7 +34,7 @@ object QrCodeGenerator {
                 EncodeHintType.CHARACTER_SET to "UTF-8"
             )
             val matrix = QRCodeWriter().encode(
-                safeContent,
+                content,
                 BarcodeFormat.QR_CODE,
                 targetSize,
                 targetSize,
