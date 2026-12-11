@@ -83,9 +83,9 @@ jobs:
         run: |
           set -euo pipefail
           grep -Fq '<key>aps-environment</key>' ios-app/ios/BeBoss/BeBoss.entitlements
-          grep -Fq '<string>$(APS_ENVIRONMENT)</string>' ios-app/ios/BeBoss/BeBoss.entitlements
+          grep -Fq "<string>\$(APS_ENVIRONMENT)</string>" ios-app/ios/BeBoss/BeBoss.entitlements
           grep -Fq '<key>BEBOSS_APNS_ENVIRONMENT</key>' ios-app/ios/BeBoss/Info.plist
-          grep -Fq '<string>$(APS_ENVIRONMENT)</string>' ios-app/ios/BeBoss/Info.plist
+          grep -Fq "<string>\$(APS_ENVIRONMENT)</string>" ios-app/ios/BeBoss/Info.plist
           grep -Fq 'APS_ENVIRONMENT = development;' ios-app/ios/BeBoss.xcodeproj/project.pbxproj
           grep -Fq 'APS_ENVIRONMENT = production;' ios-app/ios/BeBoss.xcodeproj/project.pbxproj
           if grep -Eq 'SecTaskCreateFromSelf|SecTaskCopyValueForEntitlement' ios-app/ios/BeBoss/BeBossPushModule.swift; then
