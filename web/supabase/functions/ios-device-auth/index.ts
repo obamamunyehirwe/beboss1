@@ -1699,7 +1699,7 @@ async function handleIosSnapshotAction(
     };
   }
 
-  if (action === "sync_upload" &&
+  if ((action === "sync_upload" || action === "share_import" || action === "share_import_raw") &&
       !isShopSubscriptionActive(device.subscriptionStatus, device.subscriptionExpiresAt)) {
     throw new Error(shopSubscriptionLockMessage(device.subscriptionStatus, device.subscriptionExpiresAt));
   }
