@@ -21,14 +21,14 @@ import {
   mergeIosCloudSnapshots, recordCustomerPayment, recordPurchase, recordStockTransfer, registerOwner,
   restoreCustomer, restoreEncryptedBackupData, restoreProduct, reverseSale, saveBranch, saveCustomer,
   saveHeldCart, saveProduct, saveShopSettings, saveStaff, setBranchOperationalStatus,
-  storeDiagnostics, prepareEnrolledDeviceStaff, quickCustomSale, redeemBB3Voucher, listRedeemedVouchers
+  storeDiagnostics, prepareEnrolledDeviceStaff, saveInvitedBranchCashier, quickCustomSale, redeemBB3Voucher, listRedeemedVouchers
 } from './src/storage/repository';
 import { BarcodeScannerModal, useBluetoothPrinters } from './src/services/hardware';
 import { decryptBackupFile, exportEncryptedBackup } from './src/services/backup';
 import { enableBiometricUnlock, requireBiometricUnlock, biometricAvailable } from './src/services/biometrics';
 import {
   checkSubscriptionPaymentStatus, cloudConfigured, cloudSessionState, createSubscriptionCheckout, downloadIosCloudSnapshots, enrollIosDevice,
-  getIosCloudSyncStatus, getIosDeviceCredential, requestOwnerPhoneVerification,
+  getIosCloudSyncStatus, getIosDeviceCredential, createIosBranchCashierInvite, requestOwnerPhoneVerification,
   requestSecureIosSyncReadiness, signOutCloud, uploadIosCloudSnapshot, verifyOwnerPhoneCode,
   exportIosDataShareFile, exportIosDataSharePackage, importIosDataShareFile, importIosDataSharePackage
 } from './src/services/cloud';
@@ -119,6 +119,10 @@ function AppRoot(): React.JSX.Element {
   const [ownerOtpPhone, setOwnerOtpPhone] = useState('');
   const [ownerOtp, setOwnerOtp] = useState('');
   const [ownerJoinCode, setOwnerJoinCode] = useState('');
+  const [newBranchStaffName, setNewBranchStaffName] = useState('');
+  const [newBranchStaffUsername, setNewBranchStaffUsername] = useState('');
+  const [newBranchStaffPhone, setNewBranchStaffPhone] = useState('');
+  const [createdBranchStaffInvite, setCreatedBranchStaffInvite] = useState<any>(null);
   const [deviceLocalPin, setDeviceLocalPin] = useState('');
   const [deviceLocalPassword, setDeviceLocalPassword] = useState('');
   const [iosDeviceEnrolled, setIosDeviceEnrolled] = useState(false);
@@ -887,6 +891,65 @@ function AppRoot(): React.JSX.Element {
       }
       setModal(null);
     }, 'Staff account and individual permissions saved.');
+  };
+
+  const createBranchCashierInvitation = async () => {
+    if (!actor || actor.role !== 'MANAGER' || !actor.branchId) {
+      setError('Only a branch manager with an active server-assigned branch can issue a Cashier invitation.');
+      return;
+    }
+    setBusy(true); setError(''); setNotice(''); setCreatedBranchStaffInvite(null);
+    try {
+      const issued = await createIosBranchCashierInvite({
+        fullName: newBranchStaffName,
+        username: newBranchStaffUsername,
+        phone: newBranchStaffPhone,
+        deviceName: newBranchStaffName.trim() + ' · BeBoss staff device'
+      });
+      if (issued.staff.branchId !== actor.branchId || issued.staff.role !== 'CASHIER') {
+        throw new Error('BeBoss Cloud returned a worker outside your assigned branch. No local staff account was added.');
+      }
+      await saveInvitedBranchCashier({
+        id: issued.staff.userId,
+        name: issued.staff.fullName,
+        username: issued.staff.username,
+        phone: issued.staff.phone,
+        branchId: issued.staff.branchId,
+        branchName: issued.staff.branchName
+      }, actor);
+      await reload(actor.id);
+      setCreatedBranchStaffInvite(issued);
+      setNewBranchStaffName('');
+      setNewBranchStaffUsername('');
+      setNewBranchStaffPhone('');
+      setNotice('Cashier created in BeBoss Cloud. Give the one-time code to the worker; their device creates its own local PIN and password.');
+    } catch (caught: any) {
+      setError(caught?.message || 'Could not create the branch Cashier invitation.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const shareBranchCashierInvitation = async () => {
+    const issued = createdBranchStaffInvite;
+    if (!issued?.invitation?.joinCode) return;
+    const message = [
+      'BeBoss Join Existing Shop invitation',
+      'Shop: ' + (profile?.shopName || issued.staff.branchName),
+      'Registered owner username: ' + (profile?.username || ownerOtpUsername),
+      'Registered shop phone: ' + (profile?.phone || ownerOtpPhone),
+      'Staff: ' + issued.staff.fullName + ' (@' + issued.staff.username + ')',
+      'Role: CASHIER',
+      'Branch: ' + issued.staff.branchName,
+      'One-time code: ' + issued.invitation.joinCode,
+      'Expires: ' + new Date(issued.invitation.expiresAt).toLocaleString(),
+      'Open BeBoss on desktop, Android or iPhone and choose Join Existing Shop. Create your own local PIN and password.'
+    ].join('\\n');
+    try {
+      await Share.open({ title: 'BeBoss staff invitation', message });
+    } catch (caught: any) {
+      if (caught?.message && !/cancel/i.test(caught.message)) setError(caught.message);
+    }
   };
 
   const openSettings = () => {
@@ -2084,7 +2147,22 @@ function AppRoot(): React.JSX.Element {
 
   const renderStaff = () => (
     <View>
-      <PageHeading title="Staff & permissions" subtitle={actor?.role === 'MANAGER' ? 'Manage Cashier accounts for your assigned branch. Business-owner controls remain protected.' : 'Role-based local access to POS and shop operations.'} action="Add staff" onAction={() => openStaff()} />
+      <PageHeading title="Staff & permissions" subtitle={actor?.role === 'MANAGER' ? 'Manage Cashier accounts for your assigned branch. Business-owner controls remain protected.' : 'Role-based local access to POS and shop operations.'} action={actor?.role === 'MANAGER' ? undefined : "Add staff"} onAction={actor?.role === 'MANAGER' ? undefined : () => openStaff()} />
+      {actor?.role === 'MANAGER' ? <View style={styles.card}>
+        <Text style={styles.rowTitle}>Add a Cashier and issue a secure invitation</Text>
+        <Text style={styles.rowSub}>Creates the worker in BeBoss Cloud and reserves a device slot for desktop, Android or iPhone. The code is single-use and expires after 60 minutes. The business owner retains billing and shop-wide controls.</Text>
+        <Field label="Worker full name" value={newBranchStaffName} onChangeText={setNewBranchStaffName} />
+        <Field label="Unique worker username" value={newBranchStaffUsername} autoCapitalize="none" onChangeText={setNewBranchStaffUsername} />
+        <Field label="Worker phone (optional)" value={newBranchStaffPhone} keyboardType="phone-pad" onChangeText={setNewBranchStaffPhone} />
+        <ButtonPrimary title="Create Cashier & issue Join Existing Shop code" onPress={createBranchCashierInvitation} loading={busy} disabled={!online || !iosDeviceEnrolled || !newBranchStaffName.trim() || !newBranchStaffUsername.trim()} />
+        {createdBranchStaffInvite ? <>
+          <Text style={styles.rowTitle}>One-time Join Existing Shop code</Text>
+          <Text selectable style={styles.invitationCode}>{createdBranchStaffInvite.invitation.joinCode}</Text>
+          <Text style={styles.rowSub}>{createdBranchStaffInvite.staff.fullName} · @{createdBranchStaffInvite.staff.username} · {createdBranchStaffInvite.staff.branchName}</Text>
+          <Text style={styles.rowSub}>Expires {new Date(createdBranchStaffInvite.invitation.expiresAt).toLocaleString()} · FRw 1,000 monthly extra worker + FRw 1,000 monthly additional device.</Text>
+          <ButtonSecondary title="Share invitation securely" onPress={shareBranchCashierInvitation} />
+        </> : null}
+      </View> : null}
       {(snapshot?.staff || []).filter(staff => actor?.role !== 'MANAGER' || (staff.role === 'CASHIER' && staff.branchId === actor.branchId)).map(staff => (
         <View key={staff.id} style={styles.card}>
           <Text style={styles.rowTitle}>{staff.name}</Text>
