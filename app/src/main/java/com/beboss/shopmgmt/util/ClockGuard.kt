@@ -234,7 +234,10 @@ object ClockGuard {
      * Allows clearing a persistent tamper lock after OS clock matches verified server time or admin override.
      */
     @Synchronized
-    fun clearRollbackAfterTrustedSync(context: Context, verifiedServerMs: Long = System.currentTimeMillis()): ClockTamperStatus {
+    fun clearRollbackAfterTrustedSync(context: Context, verifiedServerMs: Long): ClockTamperStatus {
+        require(verifiedServerMs > 0L) {
+            "A trusted server timestamp is required to clear the device clock-tamper lock."
+        }
         val sysNow = System.currentTimeMillis()
         if (abs(sysNow - verifiedServerMs) > ROLLBACK_TOLERANCE_MS) {
             // Wall clock is still tampered — keep lock active
