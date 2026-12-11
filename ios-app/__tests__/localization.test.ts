@@ -93,11 +93,13 @@ describe('BeBoss localization', () => {
     // to differ from English. Initial/avatar and example-email placeholders are
     // not translatable interface labels.
     const intentionalLiterals = new Set(['B', 'teammate@example.com']);
+    const missing: Array<{ language: string; label: string }> = [];
     for (const language of ['rw', 'fr', 'sw'] as const) {
       for (const label of labels) {
         if (intentionalLiterals.has(label)) continue;
-        expect(hasReviewedTranslation(label, language)).toBe(true);
+        if (!hasReviewedTranslation(label, language)) missing.push({ language, label });
       }
     }
+    expect(missing).toEqual([]);
   });
 });

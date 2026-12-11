@@ -50,7 +50,8 @@ import { applyDesktopLanguage, DESKTOP_LANGUAGES } from "./lib/i18n";
 import { parseAcceptedSnapshotMarker, shouldPromptForRemoteRestore } from "./lib/device-restore";
 import type { StaffUpdate } from "./components/screens/StaffPage";
 import {
-  callDesktopStaffAction, createDesktopBranchCashierInvite, type DesktopStaffSession
+  callDesktopStaffAction, createDesktopBranchCashierInvite, isDesktopStaffSnapshot,
+  type DesktopStaffSession
 } from "./lib/staff-device-auth";
 
 function isDesktopInstallId(value: string) { return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value); }
@@ -735,7 +736,7 @@ function NativeDesktopApp() {
         throw new Error("The shop has no complete signed cloud snapshot yet. Ask the business owner to synchronize the primary BeBoss terminal before joining this desktop.");
       }
       let latest = response.session;
-      let normalized = ensureSnapshot(rawSnapshot);
+      let normalized = ensureSnapshot(rawSnapshot) ?? rawSnapshot;
       let snapshotUpdatedAt = Number(response.data.latestUpdatedAt) || 0;
       const pending = await window.beBossDesktop.local.pending(latest.shopId);
       if (pending.length) {
@@ -1557,6 +1558,12 @@ function NativeDesktopApp() {
     />;
   }
 
+  const visibleNav = staffSession
+    ? NAV.filter((item) => (staffSession.role === "MANAGER"
+      ? ["welcome", "overview", "checkout", "products", "sales", "customers", "purchases", "reports", "staff", "transfers"].includes(item.id)
+      : ["welcome", "overview", "checkout", "sales", "customers"].includes(item.id)))
+    : NAV;
+
   if (staffSession && !visibleNav.some((item) => item.id === view)) {
     return <div className="setup-loading">
       <ShieldAlert size={24} />
@@ -1595,11 +1602,6 @@ function NativeDesktopApp() {
 
   const snapshot = ensureSnapshot(cloud.snapshot);
   const checkoutStorageKey = "checkout:" + desktopStorageScope(s(cloud.shop.id) || owner.username);
-  const visibleNav = staffSession
-    ? NAV.filter((item) => (staffSession.role === "MANAGER"
-      ? ["welcome", "overview", "checkout", "products", "sales", "customers", "purchases", "reports", "staff", "transfers"].includes(item.id)
-      : ["welcome", "overview", "checkout", "sales", "customers"].includes(item.id)))
-    : NAV;
   const pageTitle = visibleNav.find((item) => item.id === view)?.label ?? "Overview";
   const products = rows(snapshot?.products).filter((p) => p.isDeleted !== true);
   const sales = rows(snapshot?.sales).sort((a, b) => n(b.saleDate) - n(a.saleDate));
