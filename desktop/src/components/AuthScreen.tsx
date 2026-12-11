@@ -1,6 +1,6 @@
 import type React from "react";
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowLeft, LoaderCircle, ShieldCheck, Smartphone, Sparkles, Zap } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, LoaderCircle, ShieldCheck, Smartphone, Sparkles, Store, UserRound, UserPlus, Zap } from "lucide-react";
 import {
   type OwnerCredentials,
   signInOwnerWithPassword,
@@ -317,10 +317,22 @@ export function AuthScreen({
         </div>
         <button type="button" className="auth-back-home" onClick={onBack}><ArrowLeft size={14} />{t.backToHome}</button>
         <div className="auth-form-icon"><ShieldCheck size={23} /></div>
-        <div className="auth-mode-switch" role="group" aria-label="BeBoss sign-in type">
-          <button type="button" className={"btn-outline small " + (mode === "OWNER" ? "active" : "")} aria-pressed={mode === "OWNER"} onClick={() => { setMode("OWNER"); setError(""); setNotice(""); }}>Business owner</button>
-          <button type="button" className={"btn-outline small " + (mode === "STAFF" ? "active" : "")} aria-pressed={mode === "STAFF"} onClick={() => { setMode("STAFF"); setError(""); setNotice(""); }}>Staff sign in</button>
-          <button type="button" className={"btn-outline small " + (mode === "JOIN" ? "active" : "")} aria-pressed={mode === "JOIN"} onClick={() => { setMode("JOIN"); setError(""); setNotice(""); }}>Join existing shop</button>
+        <div className="auth-mode-switch" role="group" aria-label="Choose how to access BeBoss">
+          <button type="button" className={"auth-mode-card " + (mode === "OWNER" ? "active" : "")} aria-pressed={mode === "OWNER"} onClick={() => { setMode("OWNER"); setError(""); setNotice(""); }}>
+            <span className="auth-mode-icon"><Store size={19}/></span>
+            <span className="auth-mode-copy"><strong>Shop owner</strong><small>Full business and branch control</small></span>
+            {mode === "OWNER" ? <CheckCircle2 className="auth-mode-selected" size={17}/> : <ArrowRight className="auth-mode-arrow" size={16}/>}
+          </button>
+          <button type="button" className={"auth-mode-card " + (mode === "STAFF" ? "active" : "")} aria-pressed={mode === "STAFF"} onClick={() => { setMode("STAFF"); setError(""); setNotice(""); }}>
+            <span className="auth-mode-icon"><UserRound size={19}/></span>
+            <span className="auth-mode-copy"><strong>Staff sign in</strong><small>Use your assigned staff account</small></span>
+            {mode === "STAFF" ? <CheckCircle2 className="auth-mode-selected" size={17}/> : <ArrowRight className="auth-mode-arrow" size={16}/>}
+          </button>
+          <button type="button" className={"auth-mode-card " + (mode === "JOIN" ? "active" : "")} aria-pressed={mode === "JOIN"} onClick={() => { setMode("JOIN"); setError(""); setNotice(""); }}>
+            <span className="auth-mode-icon"><UserPlus size={19}/></span>
+            <span className="auth-mode-copy"><strong>Join a shop</strong><small>Redeem an invitation from your owner</small></span>
+            {mode === "JOIN" ? <CheckCircle2 className="auth-mode-selected" size={17}/> : <ArrowRight className="auth-mode-arrow" size={16}/>}
+          </button>
         </div>
         <span className="eyebrow muted">{mode === "OWNER" ? t.formEyebrow : mode === "STAFF" ? "BRANCH-ASSIGNED STAFF ACCESS" : "ONE-TIME SECURE INVITATION"}</span>
         <h2>{mode === "OWNER" ? t.formTitle : mode === "STAFF" ? "Welcome back, team member" : "Join your BeBoss shop"}</h2>

@@ -60,6 +60,52 @@ const ADMIN_NAV_GROUPS: { label: string; items: AdminTab[] }[] = [
 function normalizePhone(value: unknown) {
   return s(value).replace(/\D/g, "").slice(-9);
 }
+
+function functionPayloadMessage(payload: unknown): string {
+  if (typeof payload === "string") {
+    const value = payload.trim();
+    if (!value) return "";
+    try { return functionPayloadMessage(JSON.parse(value)); } catch { return value; }
+  }
+  if (!payload || typeof payload !== "object") return "";
+  const record = payload as Record<string, unknown>;
+  for (const key of ["message", "error_description", "details", "hint", "error"]) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+    if (value && typeof value === "object") {
+      const nested = functionPayloadMessage(value);
+      if (nested) return nested;
+    }
+  }
+  return "";
+}
+
+/** Supabase function errors may expose a Response, a parsed object, or a plain string. */
+async function functionErrorMessage(error: unknown, fallback: string): Promise<string> {
+  const source = error && typeof error === "object" ? error as Record<string, unknown> : {};
+  const context = source.context;
+  let message = functionPayloadMessage(context);
+  if (!message && context && typeof context === "object") {
+    const response = context as {
+      clone?: () => unknown;
+      json?: () => Promise<unknown>;
+      text?: () => Promise<string>;
+      body?: unknown;
+    };
+    let readable: typeof response = response;
+    if (typeof response.clone === "function") {
+      try { readable = response.clone() as typeof response; } catch { readable = response; }
+    }
+    if (typeof readable.json === "function") {
+      try { message = functionPayloadMessage(await readable.json()); } catch { /* try a text or body payload below */ }
+    }
+    if (!message && typeof readable.text === "function") {
+      try { message = functionPayloadMessage(await readable.text()); } catch { /* use the original invocation error */ }
+    }
+    if (!message) message = functionPayloadMessage(response.body);
+  }
+  return message || s(source.message) || fallback;
+}
 function toHex(value: ArrayBuffer) {
   return Array.from(new Uint8Array(value), (byte) => byte.toString(16).padStart(2, "0")).join("").toUpperCase();
 }
@@ -145,17 +191,15 @@ export function AdminConsolePage({ onExit, theme = "dark" }: { onExit?: () => vo
   const [teamEmail, setTeamEmail] = useState("");
   const [teamRole, setTeamRole] = useState("SUPPORT");
   const [teamQuery, setTeamQuery] = useState("");
+  const [teamRoleFilter, setTeamRoleFilter] = useState("ALL");
+  const [teamStatusFilter, setTeamStatusFilter] = useState("ALL");
   const [teamError, setTeamError] = useState("");
   const [teamNotice, setTeamNotice] = useState("");
 
   const invokeAdminTeam = useCallback(async (body: Record<string, unknown>) => {
     const { data: result, error: invokeError } = await masterAdminAuthClient.functions.invoke("admin-team", { body });
     if (invokeError) {
-      const context = (invokeError as { context?: Response }).context;
-      const message = context
-        ? await context.clone().json().then((payload) => s(payload?.message)).catch(() => "")
-        : "";
-      throw new Error(message || invokeError.message || "The secure admin-team service failed.");
+      throw new Error(await functionErrorMessage(invokeError, "The secure admin-team service failed."));
     }
     if (!result || typeof result !== "object") throw new Error("Supabase returned an invalid administrator-team response.");
     return result as Record<string, unknown>;
@@ -407,9 +451,7 @@ export function AdminConsolePage({ onExit, theme = "dark" }: { onExit?: () => vo
       body: { paymentRequestId: s(payment.id), providerVerified: true, verificationNote: verificationNote.trim() }
     });
     if (signerError) {
-      const context = (signerError as { context?: Response }).context;
-      const message = context ? await context.clone().json().then((body) => s(body?.message)).catch(() => "") : "";
-      throw new Error(message || signerError.message || "The secure BB3 signing service rejected this payment.");
+      throw new Error(await functionErrorMessage(signerError, "The secure BB3 signing service rejected this payment."));
     }
     if (!signed?.code?.startsWith("BB3-") || signed.planDigest !== expectedDigest ||
         s(signed.requestId) !== s(payment.id) || s(signed.shopId) !== shopId ||
@@ -660,6 +702,15 @@ export function AdminConsolePage({ onExit, theme = "dark" }: { onExit?: () => vo
     return !q || Object.values(row).some((value) => s(value).toLowerCase().includes(q));
   };
   const pendingPayments = data?.payments.filter((payment) => s(payment.status) === "PENDING_VERIFICATION") ?? [];
+  const filteredTeamMembers = teamMembers.filter((member) => {
+    const term = teamQuery.trim().toLowerCase();
+    const searchable = [member.email, member.userId, member.roleKey, ...(member.permissions ?? [])];
+    const matchesQuery = !term || searchable.some((value) => String(value ?? "").toLowerCase().includes(term));
+    const matchesRole = teamRoleFilter === "ALL" || member.roleKey === teamRoleFilter;
+    const matchesStatus = teamStatusFilter === "ALL" ||
+      (teamStatusFilter === "ACTIVE" ? member.active === true : member.active !== true);
+    return matchesQuery && matchesRole && matchesStatus;
+  });
   const filteredPayments = data?.payments.filter(matches) ?? [];
   const filteredShops = data?.shops.filter(matches) ?? [];
   const filteredDevices = data?.devices.filter(matches) ?? [];
@@ -861,6 +912,16 @@ export function AdminConsolePage({ onExit, theme = "dark" }: { onExit?: () => vo
             <option value="STAFF_MANAGER">Staff manager</option>
             <option value="SUPER_ADMIN">Master Admin · full access</option>
           </select>
+          <small className="admin-team-role-note">{teamRole === "SUPER_ADMIN"
+            ? "Full platform authority. Reserve this role for trusted platform owners."
+            : teamRole === "FINANCE_REVIEWER" ? "Review payment and billing evidence without unrestricted platform control."
+            : teamRole === "RELEASE_MANAGER" ? "Manage trusted desktop and mobile release publication."
+            : teamRole === "DEVICE_AUDITOR" ? "Inspect device posture, connectivity and sync evidence."
+            : teamRole === "STAFF_MANAGER" ? "Manage shop-user operations for authorized support workflows."
+            : teamRole === "OPERATIONS_MANAGER" ? "Review shop operations, registered devices and sync health."
+            : teamRole === "ANALYST" ? "Read shop and synchronization insights for reporting."
+            : teamRole === "ANNOUNCEMENT_MANAGER" ? "Publish and manage platform announcements."
+            : "Handle support workflows with limited shop visibility."}</small>
         </label>
         <button className="btn-primary" type="submit" disabled={teamBusy || !teamEmail.trim()}>
           {teamBusy ? "Saving…" : <><UserPlus size={14}/> Invite / assign role</>}
@@ -868,21 +929,32 @@ export function AdminConsolePage({ onExit, theme = "dark" }: { onExit?: () => vo
       </form>
 
       <div className="admin-team-directory-toolbar">
-        <div><strong>Live team directory</strong><small>{teamMembers.length} platform accounts · signed-in master admin cannot revoke their own access</small></div>
-        <label className="global-search"><Search size={14}/><input value={teamQuery} onChange={(event) => setTeamQuery(event.target.value)} placeholder="Filter email, role or permission…"/></label>
+        <div><strong>Live team directory</strong><small>Showing {filteredTeamMembers.length} of {teamMembers.length} platform accounts · your own access is protected</small></div>
+        <div className="admin-team-filters">
+          <label className="global-search"><Search size={14}/><input value={teamQuery} onChange={(event) => setTeamQuery(event.target.value)} placeholder="Search email, role or permission…"/></label>
+          <select aria-label="Filter administrators by role" value={teamRoleFilter} onChange={(event) => setTeamRoleFilter(event.target.value)}>
+            <option value="ALL">All platform roles</option>
+            <option value="SUPER_ADMIN">Master Admin</option>
+            <option value="SUPPORT">Support</option>
+            <option value="RELEASE_MANAGER">Release manager</option>
+            <option value="ANNOUNCEMENT_MANAGER">Announcement manager</option>
+            <option value="DEVICE_AUDITOR">Device auditor</option>
+            <option value="FINANCE_REVIEWER">Finance reviewer</option>
+            <option value="ANALYST">Business analyst</option>
+            <option value="OPERATIONS_MANAGER">Operations manager</option>
+            <option value="STAFF_MANAGER">Staff manager</option>
+          </select>
+          <select aria-label="Filter administrators by access state" value={teamStatusFilter} onChange={(event) => setTeamStatusFilter(event.target.value)}>
+            <option value="ALL">All access states</option><option value="ACTIVE">Active access</option><option value="SUSPENDED">Suspended access</option>
+          </select>
+        </div>
       </div>
 
       {teamLoading && !teamMembers.length ? <Empty title="Loading administrator team" description="Verifying the current Master Admin session and loading Auth users, grants and profiles from Supabase."/> :
-       teamError && !teamMembers.length ? <div className="global-alert error" role="alert"><ShieldAlert size={15}/><span>Administrator team could not be loaded: {teamError}</span><button className="btn-outline" onClick={() => void refreshTeam()} disabled={teamLoading}><RefreshCw size={14}/> Retry</button></div> :
-       teamMembers.filter((member) => {
-         const term = teamQuery.trim().toLowerCase();
-         return !term || [member.email, member.userId, member.roleKey, ...(member.permissions ?? [])].some((value) => String(value ?? "").toLowerCase().includes(term));
-       }).length === 0 ? <Empty title={teamMembers.length ? "No matching team members" : "No administrator accounts"} description={teamMembers.length ? "Change the search to see other team members." : "No Supabase Auth users currently have a BeBoss platform role."}/> :
+       teamError && !teamMembers.length ? <div className="global-alert error admin-team-load-error" role="alert"><ShieldAlert size={15}/><span>Administrator team could not be loaded: {teamError}</span><button className="btn-outline" onClick={() => void refreshTeam()} disabled={teamLoading}><RefreshCw size={14}/> Retry</button></div> :
+       filteredTeamMembers.length === 0 ? <Empty title={teamMembers.length ? "No matching team members" : "No administrator accounts"} description={teamMembers.length ? "Change the search or access filters to see other team members." : "No Supabase Auth users currently have a BeBoss platform role."}/> :
        <div className="admin-team-cards">
-        {teamMembers.filter((member) => {
-          const term = teamQuery.trim().toLowerCase();
-          return !term || [member.email, member.userId, member.roleKey, ...(member.permissions ?? [])].some((value) => String(value ?? "").toLowerCase().includes(term));
-        }).map((member) => <article className="admin-team-member" key={member.userId}>
+        {filteredTeamMembers.map((member) => <article className="admin-team-member" key={member.userId}>
           <div className="admin-team-member-head">
             <div className="admin-team-avatar">{(member.email || "?").slice(0, 1).toUpperCase()}</div>
             <div className="admin-team-member-identity">
@@ -899,7 +971,7 @@ export function AdminConsolePage({ onExit, theme = "dark" }: { onExit?: () => vo
               (member.permissions ?? []).map((permission) => <span className="admin-team-permission" key={permission}>{permission}</span>)}
           </div>
           <div className="admin-team-member-foot">
-            <small>Assigned {member.since ? dateTime(member.since) : "—"} · Last sign-in {member.lastSignIn ? dateTime(member.lastSignIn) : "never"}</small>
+            <small>Assigned {member.since ? dateTime(member.since) : "—"} · Last sign-in {member.lastSignIn ? dateTime(member.lastSignIn) : "never"} · {member.expiresAt ? "Expires " + dateTime(member.expiresAt) : "No expiry set"}</small>
             <button className="btn-outline danger-icon" disabled={teamBusy || member.userId === teamMe} onClick={() => void revokeDesktopTeamMember(member)} title={member.userId === teamMe ? "You cannot revoke your own access" : "Remove all administrator roles"}>
               <UserX size={14}/> Revoke access
             </button>
