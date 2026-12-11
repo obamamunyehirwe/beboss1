@@ -76,7 +76,7 @@ jobs:
 
       - name: Prepare opaque 1024 iPhone app icon
         working-directory: ios-app
-        run: ./scripts/prepare-ios-assets.sh
+        run: bash ./scripts/prepare-ios-assets.sh
 
       - name: Compile and link the actual iPhone application
         working-directory: ios-app
