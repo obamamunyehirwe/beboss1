@@ -15,7 +15,11 @@ export function BillingPage({ cloud, onNavigate, onCheckout, onPaymentProof, onR
   const shop = cloud.shop;
   const payments = rows(cloud.payments);
   const codes = rows(cloud.codes);
-  const expired = n(shop.subscription_expires_at) < Date.now();
+  const subscriptionStatus = s(shop.subscription_status).trim().toUpperCase();
+  const entitled = (subscriptionStatus === "TRIAL" || subscriptionStatus === "ACTIVE") &&
+    n(shop.subscription_expires_at) > Date.now();
+  const expired = !entitled;
+  const statusLabel = subscriptionStatus === "SUSPENDED" ? "SUSPENDED" : expired ? "EXPIRED" : subscriptionStatus;
   const [renewOpen, setRenewOpen] = useState(false);
   const [gateway, setGateway] = useState("flutterwave");
   const [months, setMonths] = useState("1");
@@ -129,7 +133,7 @@ export function BillingPage({ cloud, onNavigate, onCheckout, onPaymentProof, onR
   }
 
   return <div className="page-stack"><PageHeading title="Subscription & payments" description="Review the active shop plan, payment claims and issued activation records." action={<><button className="btn-outline" onClick={() => onNavigate("devices")}><Smartphone size={16} /> Manage devices</button><button className="btn-outline" onClick={() => { setProofResult(null); setProofError(""); setProofNotice(""); setProofOpen(true); }}><Wallet size={16} /> Mobile Money claim</button><button className="btn-primary" onClick={() => setRenewOpen(true)}><CreditCard size={16} /> Renew or upgrade</button></>} />
-    <section className="plan-card"><div><span className="eyebrow">CURRENT SHOP PLAN</span><h2>{s(shop.subscription_status) || "UNAVAILABLE"}</h2><p>{s(shop.shop_name)} · {s(shop.business_type) || "Retail"}</p></div><div className="plan-expiry"><span>Subscription expiry</span><strong>{dateTime(shop.subscription_expires_at)}</strong><StatusPill value={expired ? "EXPIRED" : s(shop.subscription_status) || "TRIAL"} /></div><div className="plan-summary"><span>Monthly plan price</span><strong>{money(shop.monthly_fee_rwf)}</strong><small>{n(shop.branch_count)} branches · {n(shop.worker_count)} staff · {n(shop.device_count)} devices</small></div></section>
+    <section className="plan-card"><div><span className="eyebrow">CURRENT SHOP PLAN</span><h2>{s(shop.subscription_status) || "UNAVAILABLE"}</h2><p>{s(shop.shop_name)} · {s(shop.business_type) || "Retail"}</p></div><div className="plan-expiry"><span>Subscription expiry</span><strong>{dateTime(shop.subscription_expires_at)}</strong><StatusPill value={statusLabel || "UNAVAILABLE"} /></div><div className="plan-summary"><span>Monthly plan price</span><strong>{money(shop.monthly_fee_rwf)}</strong><small>{n(shop.branch_count)} branches · {n(shop.worker_count)} staff · {n(shop.device_count)} devices</small></div></section>
     <section className="panel">
       <div className="panel-heading"><div><span className="eyebrow muted">ACTIVATION</span><h3>Redeem a BeBoss unlock code</h3></div><KeyRound size={18} className="muted-icon" /></div>
       <form className="form-grid" onSubmit={(event) => void submitActivationCode(event)}>
