@@ -447,6 +447,49 @@ async function createManagerStaffInvitation(
       (inviteError?.message ? " " + inviteError.message : ""));
   }
 
+  // Recalculate the authoritative counts used by the server-side subscription
+  // fee trigger. The first owner/primary device are included in the base plan;
+  // this new Cashier and extra device each add FRw 1,000 per month.
+  const [branchCountReply, workerCountReply, deviceCountReply] = await Promise.all([
+    admin.from("shop_branches").select("id", { count: "exact", head: true })
+      .eq("shop_sync_key", manager.shopId).eq("is_active", true),
+    admin.from("shop_users").select("user_id", { count: "exact", head: true })
+      .eq("shop_sync_key", manager.shopId).eq("is_active", true),
+    admin.from("shop_devices").select("id", { count: "exact", head: true })
+      .eq("shop_sync_key", manager.shopId).eq("is_active", true)
+  ]);
+  if (branchCountReply.error || workerCountReply.error || deviceCountReply.error) {
+    await scopedAdmin.from("shop_devices").delete().eq("id", deviceRecordId);
+    await scopedAdmin.from("shop_users").delete().eq("id", userRow.id);
+    throw new Error("The worker and device were rolled back because BeBoss could not verify the shop's active billing counts.");
+  }
+  const branchCount = Math.max(1, branchCountReply.count || 0);
+  const workerCount = Math.max(1, workerCountReply.count || 0);
+  const deviceCount = Math.max(1, deviceCountReply.count || 0);
+  const monthlyFee = await admin.rpc("compute_expected_subscription_fee", {
+    p_branch_count: branchCount,
+    p_worker_count: workerCount,
+    p_duration_months: 1,
+    p_device_count: deviceCount
+  });
+  if (monthlyFee.error || !Number.isFinite(Number(monthlyFee.data))) {
+    await scopedAdmin.from("shop_devices").delete().eq("id", deviceRecordId);
+    await scopedAdmin.from("shop_users").delete().eq("id", userRow.id);
+    throw new Error("The Cashier invitation was rolled back because BeBoss could not calculate the revised monthly subscription amount.");
+  }
+  const { error: countsError } = await admin.from("shop_accounts").update({
+    branch_count: branchCount,
+    worker_count: workerCount,
+    device_count: deviceCount,
+    monthly_fee_rwf: Number(monthlyFee.data),
+    updated_at: now
+  }).eq("id", manager.shopId);
+  if (countsError) {
+    await scopedAdmin.from("shop_devices").delete().eq("id", deviceRecordId);
+    await scopedAdmin.from("shop_users").delete().eq("id", userRow.id);
+    throw new Error("The Cashier invitation was rolled back because BeBoss could not persist the revised worker/device billing counts.");
+  }
+
   return {
     ok: true,
     staff: {
