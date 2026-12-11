@@ -3,6 +3,7 @@ package com.beboss.shopmgmt.data.model
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.beboss.shopmgmt.util.ClockGuard
+import java.util.Locale
 
 @Entity(tableName = "shop_profile")
 data class ShopProfile(
@@ -82,7 +83,11 @@ data class ShopProfile(
      */
     val isSubscriptionActive: Boolean
         get() {
-            if (isSuspended || subscriptionStatus.equals(STATUS_EXPIRED, ignoreCase = true)) {
+            // Fail closed: only a recognized, unexpired trial or paid entitlement
+            // may unlock business operations. Unknown states must not unlock merely
+            // because they carry a future expiry timestamp.
+            val normalizedStatus = subscriptionStatus.trim().uppercase(Locale.ROOT)
+            if (normalizedStatus != STATUS_TRIAL && normalizedStatus != STATUS_ACTIVE) {
                 return false
             }
             return ClockGuard.effectiveNowMs() < subscriptionExpiresAt

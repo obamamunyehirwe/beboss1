@@ -100,6 +100,34 @@ class BeBossHardeningTest {
     }
 
     @Test
+    fun testOnlyRecognizedTrialOrPaidStatesCanUnlockWithFutureExpiry() {
+        val futureExpiry = ClockGuard.effectiveNowMs() + 30L * 86_400_000L
+
+        listOf("", "UNKNOWN", "PENDING", "CANCELLED", "ACTIVATING").forEach { status ->
+            val unrecognizedShop = ShopProfile(
+                shopName = "Unrecognized Entitlement Shop",
+                subscriptionStatus = status,
+                subscriptionExpiresAt = futureExpiry
+            )
+            assertFalse(unrecognizedShop.isSubscriptionActive)
+        }
+
+        val activeShop = ShopProfile(
+            shopName = "Paid Shop",
+            subscriptionStatus = " active ",
+            subscriptionExpiresAt = futureExpiry
+        )
+        assertTrue(activeShop.isSubscriptionActive)
+
+        val trialShop = ShopProfile(
+            shopName = "Trial Shop",
+            subscriptionStatus = " trial ",
+            subscriptionExpiresAt = futureExpiry
+        )
+        assertTrue(trialShop.isSubscriptionActive)
+    }
+
+    @Test
     fun testSyncPayloadValidatorRejectsUnsupportedSchemaOrphanFkAndNegativePrices() {
         val futureSchema = JSONObject().apply {
             put("schemaVersion", SyncPayloadValidator.CURRENT_SCHEMA_VERSION + 5)
