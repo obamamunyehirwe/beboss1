@@ -1,6 +1,7 @@
 package com.beboss.shopmgmt.ui.screens
 
 import android.content.Context
+import android.content.Intent
 import android.widget.Toast
 import com.beboss.shopmgmt.util.safeMessage
 import androidx.compose.foundation.BorderStroke
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
@@ -90,6 +92,7 @@ import com.beboss.shopmgmt.ui.theme.ProfitGreen
 import com.beboss.shopmgmt.util.AppLanguage
 import com.beboss.shopmgmt.util.PdfReportGenerator
 import com.beboss.shopmgmt.util.ShopDataTransferManager
+import com.beboss.shopmgmt.util.SupabaseBranchStaffInviteDto
 import java.util.UUID
 import kotlin.random.Random
 
@@ -102,6 +105,7 @@ fun StaffManagementDialog(
     language: AppLanguage = AppLanguage.ENGLISH,
     onSaveUser: (User) -> Unit,
     onDeleteUser: (String) -> Unit,
+    onCreateCashierInvite: (fullName: String, username: String, phone: String, onCreated: (SupabaseBranchStaffInviteDto) -> Unit) -> Unit = { _, _, _, _ -> },
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -115,6 +119,13 @@ fun StaffManagementDialog(
     }
     var userToEdit by remember { mutableStateOf<User?>(null) }
     var isAddingNew by remember { mutableStateOf(false) }
+    var showBranchInviteDialog by remember { mutableStateOf(false) }
+    var inviteFullName by remember { mutableStateOf("") }
+    var inviteUsername by remember { mutableStateOf("") }
+    var invitePhone by remember { mutableStateOf("") }
+    var branchInviteBusy by remember { mutableStateOf(false) }
+    var branchInviteError by remember { mutableStateOf("") }
+    var createdBranchInvite by remember { mutableStateOf<SupabaseBranchStaffInviteDto?>(null) }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -172,7 +183,16 @@ fun StaffManagementDialog(
                 Button(
                     onClick = {
                         userToEdit = null
-                        isAddingNew = true
+                        if (isBranchManager) {
+                            inviteFullName = ""
+                            inviteUsername = ""
+                            invitePhone = ""
+                            branchInviteError = ""
+                            createdBranchInvite = null
+                            showBranchInviteDialog = true
+                        } else {
+                            isAddingNew = true
+                        }
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -181,7 +201,11 @@ fun StaffManagementDialog(
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (language == AppLanguage.KINYARWANDA) "Ongeraho Umukozi Mushya" else "Add New Worker / Collaborator",
+                        text = if (isBranchManager) {
+                            if (language == AppLanguage.KINYARWANDA) "Tanga ubutumire bw’umukozi" else "Invite Cashier to this branch"
+                        } else {
+                            if (language == AppLanguage.KINYARWANDA) "Ongeraho Umukozi Mushya" else "Add New Worker / Collaborator"
+                        },
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
@@ -383,6 +407,136 @@ fun StaffManagementDialog(
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showBranchInviteDialog) {
+        Dialog(onDismissRequest = { if (!branchInviteBusy) showBranchInviteDialog = false }) {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Invite a Cashier to " + (visibleBranches.firstOrNull()?.name ?: "your branch"),
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "BeBoss will create the worker in the cloud, bind the invitation to your assigned branch and reserve an extra device slot. The worker can redeem this same one-time code on Android, iPhone or desktop.",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = inviteFullName,
+                        onValueChange = { inviteFullName = it.take(160) },
+                        label = { Text("Worker full name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = inviteUsername,
+                        onValueChange = { inviteUsername = it.trim().lowercase().take(80) },
+                        label = { Text("Unique staff username") },
+                        supportingText = { Text("2–80 letters, numbers, dots, underscores or hyphens") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = invitePhone,
+                        onValueChange = { invitePhone = it.take(40) },
+                        label = { Text("Worker phone (optional)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (branchInviteError.isNotBlank()) {
+                        Text(branchInviteError, color = LossRed, fontSize = 12.sp)
+                    }
+                    createdBranchInvite?.let { invite ->
+                        Surface(
+                            color = ProfitGreen.copy(alpha = 0.08f),
+                            border = BorderStroke(1.dp, ProfitGreen.copy(alpha = 0.35f)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("ONE-TIME JOIN EXISTING SHOP CODE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ProfitGreen)
+                                Text(invite.joinCode, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+                                Text(invite.fullName + " · @" + invite.username + " · " + invite.branchName,
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Expires in 60 minutes · single-use · FRw 1,000/month per extra worker and FRw 1,000/month per additional device.",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("BeBoss Join Existing Shop code", invite.joinCode))
+                                        Toast.makeText(context, "Invitation code copied.", Toast.LENGTH_SHORT).show()
+                                    }) {
+                                        Icon(Icons.Default.ContentCopy, contentDescription = null)
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("Copy code")
+                                    }
+                                    Button(onClick = {
+                                        val message = listOf(
+                                            "BeBoss Join Existing Shop invitation",
+                                            "Shop: " + shopProfile.shopName,
+                                            "Registered shop owner username: " + shopProfile.ownerUsername,
+                                            "Registered shop phone: " + shopProfile.phone,
+                                            "Worker: " + invite.fullName + " (@" + invite.username + ")",
+                                            "Role: CASHIER",
+                                            "Branch: " + invite.branchName,
+                                            "One-time code: " + invite.joinCode,
+                                            "Expires: " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(invite.expiresAt)),
+                                            "Open BeBoss on Android, iPhone or desktop and choose Join Existing Shop. Create your own local PIN and password."
+                                        ).joinToString("\n")
+                                        val share = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, message)
+                                        }
+                                        context.startActivity(Intent.createChooser(share, "Share BeBoss staff invitation"))
+                                    }) {
+                                        Icon(Icons.Default.Share, contentDescription = null)
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("Share")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { showBranchInviteDialog = false },
+                            enabled = !branchInviteBusy,
+                            modifier = Modifier.weight(1f)
+                        ) { Text(if (createdBranchInvite == null) "Cancel" else "Done") }
+                        if (createdBranchInvite == null) {
+                            Button(
+                                onClick = {
+                                    branchInviteError = ""
+                                    branchInviteBusy = true
+                                    onCreateCashierInvite(inviteFullName, inviteUsername, invitePhone) { result ->
+                                        createdBranchInvite = result
+                                        branchInviteBusy = false
+                                    }
+                                },
+                                enabled = !branchInviteBusy && inviteFullName.isNotBlank() &&
+                                    inviteUsername.matches(Regex("[a-z0-9._-]{2,80}")),
+                                modifier = Modifier.weight(1.5f)
+                            ) {
+                                if (branchInviteBusy) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Default.Badge, contentDescription = null)
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (branchInviteBusy) "Creating…" else "Create & issue code")
                             }
                         }
                     }
