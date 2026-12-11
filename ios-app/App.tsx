@@ -21,13 +21,13 @@ import {
   mergeIosCloudSnapshots, recordCustomerPayment, recordPurchase, recordStockTransfer, registerOwner,
   restoreCustomer, restoreEncryptedBackupData, restoreProduct, reverseSale, saveBranch, saveCustomer,
   saveHeldCart, saveProduct, saveShopSettings, saveStaff, setBranchOperationalStatus,
-  storeDiagnostics, prepareEnrolledDeviceStaff, saveInvitedBranchCashier, quickCustomSale, redeemBB3Voucher, listRedeemedVouchers
+  storeDiagnostics, prepareEnrolledDeviceStaff, saveInvitedBranchCashier, quickCustomSale, redeemBB3Voucher, listRedeemedVouchers, applyCloudSubscriptionEntitlement
 } from './src/storage/repository';
 import { BarcodeScannerModal, useBluetoothPrinters } from './src/services/hardware';
 import { decryptBackupFile, exportEncryptedBackup } from './src/services/backup';
 import { enableBiometricUnlock, requireBiometricUnlock, biometricAvailable } from './src/services/biometrics';
 import {
-  checkSubscriptionPaymentStatus, cloudConfigured, cloudSessionState, createSubscriptionCheckout, downloadIosCloudSnapshots, enrollIosDevice,
+  checkSubscriptionPaymentStatus, cloudConfigured, cloudSessionState, createSubscriptionCheckout, downloadIosCloudSnapshots, enrollIosDevice, redeemIosUnlockCode,
   getIosCloudSyncStatus, getIosDeviceCredential, createIosBranchCashierInvite, requestOwnerPhoneVerification,
   requestSecureIosSyncReadiness, signOutCloud, uploadIosCloudSnapshot, verifyOwnerPhoneCode,
   exportIosDataShareFile, exportIosDataSharePackage, importIosDataShareFile, importIosDataSharePackage
@@ -1076,6 +1076,13 @@ function AppRoot(): React.JSX.Element {
       return;
     }
     const [enrolled, status] = await Promise.all([getIosDeviceCredential(), getIosCloudSyncStatus()]);
+    await applyCloudSubscriptionEntitlement({
+      subscriptionStatus: status.subscriptionStatus,
+      subscriptionExpiresAt: status.subscriptionExpiresAt,
+      serverTime: status.serverTime
+    });
+    const refreshed = await loadSnapshot(actor?.id || null);
+    setSnapshot(refreshed);
     setIosSyncReady(status.ready);
     setIosSyncRole(status.role);
     setLatestCloudUpdatedAt(status.latestUpdatedAt);
@@ -1099,7 +1106,21 @@ function AppRoot(): React.JSX.Element {
     try {
       const status = await getIosCloudSyncStatus();
       if (!status.ready) throw new Error(status.reason);
-      if (!status.canUpload) throw new Error('This iPhone is not authorised to upload shop changes.');
+      await applyCloudSubscriptionEntitlement({
+        subscriptionStatus: status.subscriptionStatus,
+        subscriptionExpiresAt: status.subscriptionExpiresAt,
+        serverTime: status.serverTime
+      });
+      if (!status.canUpload) {
+        // An expired shop remains able to recover its last signed cloud snapshot.
+        // It cannot upload local business changes until the owner renews.
+        const latest = await downloadIosCloudSnapshots();
+        if (latest.snapshots.length) await mergeIosCloudSnapshots(latest.snapshots, actor);
+        await reload(actor.id);
+        setLatestCloudUpdatedAt(latest.latestUpdatedAt);
+        setNotice(status.reason + ' Cloud data was refreshed in read-only recovery mode. Pending local changes have been retained and were not uploaded.');
+        return;
+      }
       let completed = false;
       for (let attempt = 0; attempt < 3 && !completed; attempt += 1) {
         const local = await buildIosCloudSnapshot(actor);
@@ -1172,7 +1193,17 @@ function AppRoot(): React.JSX.Element {
         if (!network.isConnected || network.isInternetReachable === false || disposed) return;
 
         const status = await getIosCloudSyncStatus();
-        if (!status.ready || !status.canUpload || disposed) return;
+        if (!status.ready || disposed) return;
+        await applyCloudSubscriptionEntitlement({
+          subscriptionStatus: status.subscriptionStatus,
+          subscriptionExpiresAt: status.subscriptionExpiresAt,
+          serverTime: status.serverTime
+        });
+        if (!status.canUpload) {
+          const refreshed = await loadSnapshot(actor?.id || null);
+          if (!disposed) setSnapshot(refreshed);
+          return;
+        }
 
         lastAutoSyncAtRef.current = Date.now();
         setIosSyncReady(true);
@@ -2349,11 +2380,23 @@ function AppRoot(): React.JSX.Element {
     if (!voucherCode.trim()) { setError('Enter the signed BB3 voucher supplied by BeBoss.'); return; }
     setBusy(true); setError('');
     try {
-      const result = await redeemBB3Voucher(voucherCode, actor!);
+      const cloudResult = await redeemIosUnlockCode(voucherCode);
+      const result = await redeemBB3Voucher(voucherCode, actor!, {
+        subscriptionStatus: cloudResult.subscriptionStatus,
+        subscriptionExpiresAt: cloudResult.subscriptionExpiresAt,
+        serverTime: cloudResult.serverTime,
+        redeemedAt: cloudResult.redeemedAt
+      });
+      await applyCloudSubscriptionEntitlement({
+        subscriptionStatus: cloudResult.subscriptionStatus,
+        subscriptionExpiresAt: cloudResult.subscriptionExpiresAt,
+        serverTime: cloudResult.serverTime
+      });
       setVoucherCode('');
       await reload(actor!.id);
       setRedeemedVouchers(await listRedeemedVouchers());
-      setNotice('BB3 signature verified. ' + result.planName + ' extended by ' + result.daysAdded + ' days, until ' + new Date(result.newExpiry).toLocaleDateString() + '.');
+      setNotice((cloudResult.alreadyRedeemed ? 'This BB3 code was already redeemed; the server entitlement was reconciled. ' : 'Payment-linked BB3 code redeemed by BeBoss Cloud. ') +
+        result.planName + ' is active until ' + new Date(result.newExpiry).toLocaleDateString() + '.');
     } catch (caught: any) {
       setError(caught?.message || 'BB3 voucher redemption failed.');
     } finally { setBusy(false); }
@@ -2637,6 +2680,22 @@ function AppRoot(): React.JSX.Element {
     case 'settings': content = renderSettings(); break;
     case 'admin': content = <MasterAdminConsole onClose={() => setScreen('settings')} />; break;
     default: content = renderDashboard();
+  }
+
+  const subscriptionLocked = !!actor && !!profile && !isSubscriptionActive(profile);
+  const recoveryScreens = new Set<Screen>(['subscription', 'settings', 'sync', 'admin']);
+  if (subscriptionLocked && !recoveryScreens.has(screen)) {
+    content = (
+      <View style={styles.card}>
+        <PageHeading title="Subscription required" subtitle="The BeBoss four-day trial or paid plan has expired. Paid business operations are locked on this iPhone." />
+        <Text style={styles.rowSub}>Shop status: {profile.subscriptionStatus} · Expiry: {new Date(profile.subscriptionExpiresAt).toLocaleString()}</Text>
+        <Text style={styles.muted}>Your SQLCipher database, receipts, customer records, credentials and pending offline changes remain on this device. Renew to resume operations. You can still view billing, download the last verified cloud snapshot and export an encrypted backup.</Text>
+        <ButtonPrimary title="Open subscription and renew" onPress={() => setScreen('subscription')} />
+        <ButtonSecondary title="Open cloud sync and recovery" onPress={() => setScreen('sync')} />
+        <ButtonSecondary title="Open backups and settings" onPress={() => setScreen('settings')} />
+        <ButtonSecondary title="Lock terminal" onPress={logout} />
+      </View>
+    );
   }
 
   return (
