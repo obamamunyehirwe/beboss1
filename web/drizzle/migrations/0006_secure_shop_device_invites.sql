@@ -206,7 +206,9 @@ begin
   end if;
 
   if coalesce(p_shop_sync_key, '') = ''
-     or p_code_hash !~ '^[0-9a-f]{64}
+     or coalesce(p_code_hash, '') !~ '^[0-9a-f]{64}$'
+     or coalesce(p_device_id, '') !~ '^((IOS|DESKTOP):[0-9a-fA-F-]{36}|ANDROID:[0-9a-fA-F-]{36}|DEV-[0-9A-Fa-f]{8})$'
+     or length(coalesce(p_device_name, '')) > 120 then
     raise exception using errcode = '22023', message = 'The device pairing details are invalid.';
   end if;
 
