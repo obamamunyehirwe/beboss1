@@ -2052,21 +2052,21 @@ function AppRoot(): React.JSX.Element {
 
   const renderBranches = () => (
     <View>
-      <PageHeading title="Branches & transfers" subtitle="Manage store locations and controlled stock transfers." action="Add branch" onAction={() => openBranch()} />
-      {(snapshot?.branches || []).map(branch => (
+      <PageHeading title="Branches & transfers" subtitle={actor?.role === 'MANAGER' ? 'View your assigned branch and branch operations. Business structure and branch settings remain owner-controlled.' : 'Manage store locations and controlled stock transfers.'} action={actor?.role === 'OWNER' ? "Add branch" : undefined} onAction={actor?.role === 'OWNER' ? () => openBranch() : undefined} />
+      {(snapshot?.branches || []).filter(branch => actor?.role !== 'MANAGER' || branch.id === actor.branchId).map(branch => (
         <View key={branch.id} style={styles.card}>
           <Text style={styles.rowTitle}>{branch.name} {branch.isMainBranch ? '• MAIN RETAIL' : ''}</Text>
           <Text style={styles.rowSub}>{branch.locationType} • {branch.operationalStatus} • {branch.isActive ? 'Active' : 'Archived'}</Text>
           <Text style={styles.rowSub}>{branch.address}</Text>
-          <View style={styles.inlineActions}>
+          {actor?.role === 'OWNER' ? <View style={styles.inlineActions}>
             <ActionLink label="Edit branch" onPress={() => openBranch(branch)} />
             {branch.isActive ? <ActionLink label="Pause branch" onPress={() => run(async () => { await setBranchOperationalStatus(branch.id, 'PAUSED', actor!); }, 'Branch paused.')} /> : null}
-            {!branch.isActive && actor.role === 'OWNER' ? <ActionLink label="Reopen branch" onPress={() => run(async () => { await saveBranch({ id: branch.id, name: branch.name, isActive: true }, actor!); }, 'Branch reactivated.')} /> : null}
-            {!branch.isMainBranch && branch.isActive && actor.role === 'OWNER' ? <ActionLink label="Archive" danger onPress={() => showBeBossAlert('Archive branch?', 'A branch can only be archived after all assigned staff, active products and in-transit transfers have been cleared.', [
+            {!branch.isActive ? <ActionLink label="Reopen branch" onPress={() => run(async () => { await saveBranch({ id: branch.id, name: branch.name, isActive: true }, actor!); }, 'Branch reactivated.')} /> : null}
+            {!branch.isMainBranch && branch.isActive ? <ActionLink label="Archive" danger onPress={() => showBeBossAlert('Archive branch?', 'A branch can only be archived after all assigned staff, active products and in-transit transfers have been cleared.', [
               { text: 'Keep branch', style: 'cancel' },
               { text: 'Archive branch', style: 'destructive', onPress: () => run(async () => archiveBranch(branch.id, actor!), 'Branch archived.') }
             ])} /> : null}
-          </View>
+          </View> : null}
         </View>
       ))}
       <SectionHeader title="Stock transfers" action="New transfer" onAction={openTransfer} />
