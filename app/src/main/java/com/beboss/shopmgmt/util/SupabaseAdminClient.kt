@@ -2084,6 +2084,57 @@ object SupabaseAdminClient {
     }
 
     /**
+     * Downloads only the records permitted for this enrolled device's current role
+     * and assigned branch. The Edge Function performs filtering against the latest
+     * verified whole-shop snapshot before returning any records.
+     */
+    suspend fun fetchEnrolledBranchSnapshot(shopSyncKey: String): ShopImportSummary? = withContext(Dispatchers.IO) {
+        if (!isConfigured() || shopSyncKey.isBlank()) return@withContext null
+        try {
+            val saved = AndroidDeviceCredentialStore.readForShop(shopSyncKey)
+                ?: throw SecurityException("This Android terminal has no enrolled device credential.")
+            val active = refreshAndroidDeviceCredential(saved)
+            val payload = JSONObject().put("action", "sync_download")
+            val request = Request.Builder()
+                .url("${getSupabaseUrl()}/functions/v1/ios-device-auth")
+                .addHeader("apikey", getSupabaseApiKey())
+                .addHeader("X-BeBoss-Device-ID", active.deviceId)
+                .addHeader("X-BeBoss-Device-Token", active.accessToken)
+                .addHeader("Content-Type", "application/json")
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                val result = runCatching { JSONObject(raw) }.getOrNull()
+                if (!response.isSuccessful || result?.optBoolean("ok") != true) {
+                    val message = result?.optString("message").orEmpty()
+                    throw IOException(message.ifBlank {
+                        "BeBoss could not load the branch-scoped shop snapshot (HTTP ${response.code})."
+                    })
+                }
+                val snapshots = result.optJSONArray("snapshots")
+                    ?: throw IOException("BeBoss returned no branch-scoped snapshot collection.")
+                if (snapshots.length() == 0) {
+                    throw IOException("The business owner must synchronize a complete shop backup before this branch device can join.")
+                }
+                val snapshot = snapshots.getJSONObject(0)
+                val parsed = ShopDataTransferManager.parseShopPackageString(snapshot.toString())
+                if (parsed.branches.size != 1) {
+                    throw SecurityException("The server returned more than the assigned branch. The join was stopped to protect other branches' data.")
+                }
+                if (parsed.users.any { it.role == UserRole.OWNER ||
+                    (active.deviceId.isNotBlank() && it.assignedBranchId != parsed.branches.first().id) }) {
+                    throw SecurityException("The branch staff snapshot contains an owner or a user outside the assigned branch.")
+                }
+                parsed
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "fetchEnrolledBranchSnapshot error: ${error.message}")
+            null
+        }
+    }
+
+    /**
      * Atomically claims a one-time cloud invite for this physical installation.
      * The database binds the slot to the stable hardware ID and rejects reuse elsewhere.
      */
