@@ -79,7 +79,7 @@ begin
     raise exception 'The payment approval record is incomplete.';
   end if;
 
-  if v_expiry <= public.now_ms() + 89 * 86400000 then
+  if v_expiry <= public.now_ms() + 89::bigint * 86400000 then
     raise exception 'The expected 90-day entitlement extension was not applied.';
   end if;
 
