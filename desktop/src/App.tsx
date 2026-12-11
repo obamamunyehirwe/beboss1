@@ -1638,6 +1638,13 @@ function NativeDesktopApp() {
 
   const snapshot = ensureSnapshot(cloud.snapshot);
   const checkoutStorageKey = "checkout:" + desktopStorageScope(s(cloud.shop.id) || owner.username);
+  const entitlementStatus = s(cloud.shop.subscription_status).trim().toUpperCase();
+  const entitlementExpiry = Number(cloud.shop.subscription_expires_at);
+  const hasActiveEntitlement = (entitlementStatus === "TRIAL" || entitlementStatus === "ACTIVE") &&
+    Number.isFinite(entitlementExpiry) && entitlementExpiry > Date.now();
+  const permittedRecoveryViews = new Set<NavKey>(["backup", "sync", "diagnostics", "masterAdmin"]);
+  if (!staffSession) permittedRecoveryViews.add("billing");
+  const desktopSubscriptionLocked = !hasActiveEntitlement && !permittedRecoveryViews.has(view);
   const pageTitle = visibleNav.find((item) => item.id === view)?.label ?? "Overview";
   const products = rows(snapshot?.products).filter((p) => p.isDeleted !== true);
   const sales = rows(snapshot?.sales).sort((a, b) => n(b.saleDate) - n(a.saleDate));
@@ -1795,7 +1802,30 @@ function NativeDesktopApp() {
           }}
         />}
         {view === "settings" && <SettingsPage snapshot={snapshot} cloud={cloud} onCommit={commitSnapshot} offline={offline} preferences={preferences} onSavePreferences={saveDesktopPreferences} onNavigate={setView} onRefresh={refresh} version={window.beBossDesktop.version} />}
-        <footer className="app-footer"><span>BeBoss Desktop · Version {window.beBossDesktop.version}</span><span>Last cloud snapshot {new Date(cloud.snapshotUpdatedAt || 0).toLocaleString()} · {cloud.verifiedChunks} verified chunks</span></footer>
+        {desktopSubscriptionLocked && <div role="dialog" aria-modal="true" aria-labelledby="desktop-subscription-lock-title" style={{
+           position: "fixed", inset: 0, zIndex: 12000, display: "grid", placeItems: "center",
+           padding: 24, background: "rgba(12, 18, 28, 0.78)", backdropFilter: "blur(8px)"
+         }}>
+           <section className="panel" style={{ width: "min(560px, 100%)", padding: 28, boxShadow: "0 24px 80px rgba(0,0,0,.35)" }}>
+             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+               <span className="stat-icon orange"><ShieldAlert size={22} /></span>
+               <div><span className="eyebrow">SHOP LICENCE</span><h2 id="desktop-subscription-lock-title">Subscription required</h2></div>
+             </div>
+             <p>{entitlementStatus === "SUSPENDED"
+               ? "This shop subscription is suspended. Contact the registered owner or BeBoss support."
+               : "The four-day trial or paid subscription has expired. Renew to resume sales, inventory, purchasing, staff administration and other business operations."}</p>
+             <div className="info-note"><ShieldCheck size={17} /> Your encrypted local database, OS credential vault, receipts and pending synchronization queue are retained. BeBoss does not uninstall the app or delete your business records.</div>
+             {staffSession
+               ? <p className="muted">Ask the registered shop owner to renew the subscription. You can still sign out or use the permitted recovery modules.</p>
+               : <div className="modal-actions" style={{ justifyContent: "flex-start", flexWrap: "wrap", marginTop: 20 }}>
+                   <button className="btn-primary" onClick={() => setView("billing")}><CreditCard size={16} /> Renew / activate</button>
+                   <button className="btn-outline" onClick={() => setView("backup")}><Database size={16} /> Backup & recovery</button>
+                   <button className="btn-outline" onClick={() => setView("sync")}><RefreshCw size={16} /> Cloud recovery</button>
+                 </div>}
+             {staffSession && <button className="btn-outline" onClick={logout}>Lock / sign out</button>}
+           </section>
+         </div>}
+         <footer className="app-footer"><span>BeBoss Desktop · Version {window.beBossDesktop.version}</span><span>Last cloud snapshot {new Date(cloud.snapshotUpdatedAt || 0).toLocaleString()} · {cloud.verifiedChunks} verified chunks</span></footer>
       </div>
     </main>
     {receipt && <ReceiptPreview receipt={receipt} onClose={() => setReceipt(null)} />}
