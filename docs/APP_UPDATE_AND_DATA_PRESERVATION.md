@@ -34,6 +34,67 @@ This document defines the supported update contract for Android, iPhone and BeBo
 3. The app opens the BeBoss installer download from the trusted release endpoint. The user runs the installer over the existing installation. Windows uses the current-user NSIS in-place upgrade; macOS uses the signed/notarized app bundle; Linux replaces the distributed AppImage.
 4. The present desktop flow is a **user-approved installer update**, not a silent Tauri binary updater. Do not describe it as an automatic background install. Tauri's native updater must remain disabled until a separate updater keypair, signed updater artifacts and release endpoint are provisioned.
 
+## Release pipeline credentials and publication gates
+
+The production workflows deliberately stop when required signing material is missing. Keep the following values in GitHub Actions repository/environment secrets; never put private keys, passwords or certificates in source control.
+
+### Android production APK
+
+The `build-android-production.yml` workflow requires:
+
+- `ANDROID_RELEASE_KEYSTORE_BASE64`
+- `ANDROID_RELEASE_STORE_PASSWORD`
+- `ANDROID_RELEASE_KEY_PASSWORD`
+- `ANDROID_RELEASE_KEY_ALIAS`
+- `ANDROID_RELEASE_CERT_SHA256`
+- `SUPABASE_URL` and the public Supabase key used by the Android production build
+- The production telemetry DSN secret used by the workflow
+
+The workflow verifies the release signing identity and uploads a signed APK artifact. An authorized release manager must then publish that APK through **Admin → App Releases → Mobile releases** so installed Android clients can discover it. The signing certificate must remain compatible with the installed app.
+
+### iOS App Store Connect
+
+The `release-ios-signed.yml` workflow validates the distribution certificate and provisioning profile for bundle ID `rw.beboss.ios`, builds the physical-device archive and exports a signed IPA.
+
+To also upload that IPA to App Store Connect, configure these protected secrets:
+
+- `APP_STORE_CONNECT_API_KEY_ID`
+- `APP_STORE_CONNECT_ISSUER_ID`
+- `APP_STORE_CONNECT_API_PRIVATE_KEY_BASE64` — base64-encoded contents of the downloaded Team API `.p8` private key
+
+Then manually dispatch **Sign and export BeBoss iPhone IPA** and set `upload_to_app_store_connect=true`. The uploader removes the temporary private-key file during cleanup. Upload means Apple receives the signed build for processing; it does not submit the build for App Review, approve it, or release it publicly. Complete the App Store Connect build processing, compliance, TestFlight/App Review and release steps in Apple's portal. The admin iOS version/build/store URL/release notes must match the version Apple actually makes available.
+
+### Windows production desktop installer
+
+The Windows job in `build-desktop-multiplatform.yml` builds the NSIS installer, signs it with Authenticode in production mode, verifies the signing certificate thumbprint and runs a same-install upgrade preservation test.
+
+Production mode requires:
+
+- `WINDOWS_RELEASE_CERTIFICATE_PFX_BASE64`
+- `WINDOWS_RELEASE_CERTIFICATE_PASSWORD`
+- `WINDOWS_RELEASE_CERTIFICATE_SHA1`
+
+### macOS and Linux production desktop installers
+
+macOS Developer ID signing/notarization requires `APPLE_CERTIFICATE_BASE64`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`.
+
+Linux release-manifest signatures require `LINUX_RELEASE_GPG_PRIVATE_KEY_BASE64`, `LINUX_RELEASE_GPG_PRIVATE_KEY_PASSPHRASE`, `LINUX_RELEASE_GPG_KEY_ID` and `LINUX_RELEASE_GPG_KEY_FINGERPRINT`.
+
+The Windows, macOS and Linux workflow uploads platform artifacts to GitHub Actions. Publishing the verified artifact to **Admin → App Releases → Desktop releases** is a separate release-manager action.
+
+## Native Tauri updater is a separate release channel
+
+The current desktop in-app action remains a user-approved download and installer replacement. Do not mark it as a native automatic updater. Before enabling the Tauri updater, an authorized release owner must generate and escrow a dedicated Tauri updater keypair, put the public key in the desktop Tauri configuration, store the private key and its passphrase only in protected CI secrets, register the updater plugin and permission, and publish the platform-specific signed updater bundles plus their signatures through a public HTTPS updater endpoint. The updater private key must never be committed to GitHub or stored in Supabase.
+
+Key generation uses the Tauri CLI, for example:
+
+```sh
+cd desktop
+npx tauri signer generate -w "$HOME/.tauri/beboss-updater.key"
+```
+
+The public key may be embedded in the application; the private key must be backed up securely and supplied only to the signing workflow. Existing desktop installations must receive a compatible client release containing the public key before any signed native update can be installed. Until this bootstrap release and platform artifact publishing are verified, retain the installer-based update path.
+
 ## Data-preservation invariants
 
 - Preserve each platform's application identifier, signing identity, app data directory and secure credential namespace.
