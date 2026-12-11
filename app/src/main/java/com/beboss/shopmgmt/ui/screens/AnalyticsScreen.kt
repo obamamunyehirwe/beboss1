@@ -75,12 +75,17 @@ import com.beboss.shopmgmt.util.AppLanguage
 import com.beboss.shopmgmt.util.Localization
 import com.beboss.shopmgmt.util.PdfReportGenerator
 import com.beboss.shopmgmt.util.ReceiptGenerator
+import com.beboss.shopmgmt.util.ExcelCsvExporter
+import com.beboss.shopmgmt.data.model.Sale
+import com.beboss.shopmgmt.domain.AnalyticsEngine
 import java.text.NumberFormat
 import kotlin.math.ceil
 
 @Composable
 fun AnalyticsScreen(
     selectedPeriod: AnalyticsPeriod,
+    sales: List<Sale> = emptyList(),
+    branchIdFilter: String = "ALL",
     summary: ProfitLossSummary,
     chartPoints: List<DailyAnalyticsPoint>,
     topProducts: List<TopProductReport>,
@@ -97,10 +102,15 @@ fun AnalyticsScreen(
     onCreatePurchaseOrder: (ReorderSuggestion) -> Unit = {},
     onExportCustomerAgingCsv: () -> Unit = {}
 ) {
-    val canViewProfit = currentUser?.canViewCostAndProfit ?: true
+    val canViewProfit = currentUser?.canViewCostAndProfit ?: true    val canViewProfit = currentUser?.canViewCostAndProfit ?: true
     val canExport = currentUser?.canExportReports ?: true
     val canManageInv = currentUser?.canManageInventory ?: true
     val context = LocalContext.current
+    val (reportPeriodStart, reportPeriodEnd) = selectedPeriod.getRange()
+    val reportSales = AnalyticsEngine.filterSalesByBranch(
+        sales.filter { it.saleDate >= reportPeriodStart && it.saleDate <= reportPeriodEnd },
+        branchIdFilter
+    )
     val periods = listOf(
         AnalyticsPeriod.TODAY,
         AnalyticsPeriod.THIS_WEEK,
@@ -141,7 +151,7 @@ fun AnalyticsScreen(
                     if (canExport) {
                         ReportExportActionsCard(
                             context, selectedPeriod, summary, topProducts, categoryShares, shopProfile, language,
-                            branchPerformanceMetrics, staffPerformanceMetrics, customerAgingSummary, reorderSuggestions,
+                            reportSales, branchIdFilter, branchPerformanceMetrics, staffPerformanceMetrics, customerAgingSummary, reorderSuggestions,
                             canViewProfit
                         )
                     }
@@ -187,7 +197,7 @@ fun AnalyticsScreen(
                 if (canExport) {
                     item { ReportExportActionsCard(
                             context, selectedPeriod, summary, topProducts, categoryShares, shopProfile, language,
-                            branchPerformanceMetrics, staffPerformanceMetrics, customerAgingSummary, reorderSuggestions,
+                            reportSales, branchIdFilter, branchPerformanceMetrics, staffPerformanceMetrics, customerAgingSummary, reorderSuggestions,
                             canViewProfit
                         ) }
                 }
@@ -639,6 +649,8 @@ private fun ReportExportActionsCard(
     categoryShares: List<CategorySalesShare>,
     shopProfile: ShopProfile,
     language: AppLanguage,
+    sales: List<Sale>,
+    branchIdFilter: String,
     branchMetrics: List<BranchPerformanceMetric>,
     staffMetrics: List<StaffPerformanceMetric>,
     customerAgingSummary: CustomerAgingSummary,
@@ -646,6 +658,40 @@ private fun ReportExportActionsCard(
     includeFinancials: Boolean
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(
+            onClick = {
+                try {
+                    val file = ExcelCsvExporter.exportEnterpriseAnalyticsCsv(
+                        context = context,
+                        period = selectedPeriod,
+                        branchIdFilter = branchIdFilter,
+                        sales = sales,
+                        branchMetrics = branchMetrics,
+                        staffMetrics = staffMetrics,
+                        customerAging = customerAgingSummary,
+                        reorderSuggestions = reorderSuggestions,
+                        includeFinancials = includeFinancials
+                    )
+                    PdfReportGenerator.shareFileToWhatsAppOrChooser(
+                        context = context,
+                        file = file,
+                        mimeType = "text/csv",
+                        caption = "BeBoss enterprise business intelligence · ${selectedPeriod.displayName}",
+                        targetPhone = "",
+                        chooserTitle = "Share complete business intelligence CSV"
+                    )
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Could not export BI CSV: ${e.safeMessage()}", Toast.LENGTH_LONG).show()
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp), tint = OrangePrimary)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Export complete BI CSV", fontWeight = FontWeight.SemiBold, color = OrangePrimary)
+        }
+
         Button(
             onClick = {
                 try {

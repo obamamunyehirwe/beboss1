@@ -782,6 +782,8 @@ private fun BeBossMainContent(
                         AppScreen.ANALYTICS -> {
                             AnalyticsScreen(
                                 selectedPeriod = selectedPeriod,
+                                sales = allSales,
+                                branchIdFilter = if (currentUser?.role?.name == "OWNER") selectedBranchId else currentUser?.assignedBranchId ?: selectedBranchId,
                                 summary = profitLossSummary,
                                 chartPoints = dailyChartPoints,
                                 topProducts = topProducts,
