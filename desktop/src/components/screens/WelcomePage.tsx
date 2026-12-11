@@ -198,7 +198,7 @@ export function WelcomePage({ cloud, snapshot, offline, revenueToday, profitToda
   ];
   const verified = cloud.verifiedChunks > 0;
   return <div className="page-stack welcome-page welcome-dashboard">
-    <PageHeading eyebrow={t.eyebrow} title={greeting + ", " + firstName} action={<div className="heading-actions welcome-heading-actions}>
+    <PageHeading eyebrow={t.eyebrow} title={greeting + ", " + firstName} action={<div className="heading-actions welcome-heading-actions">
       <button type="button" className="btn-outline small" onClick={onOpenCommand} title="Quick commands · Ctrl+K"><Command size={15}/>{t.commands}</button>
       <button type="button" className="btn-outline small" onClick={() => void onRefresh()} disabled={refreshing} aria-label={t.refresh} title={t.refresh}><RefreshCw size={15} className={refreshing ? "spin" : ""}/></button>
       <button type="button" className="btn-primary" onClick={() => onNavigate("checkout")}><ShoppingCart size={16}/>{t.newSale}</button>
