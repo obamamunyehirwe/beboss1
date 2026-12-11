@@ -216,7 +216,9 @@ class AnalyticsEngine(
                 val progress = if (targetDenominator > 0.0) (rev / targetDenominator * 100.0).coerceAtLeast(0.0) else 0.0
                 val targetScore = if (period == AnalyticsPeriod.ALL_TIME || targetDenominator <= 0.0) 50.0 else progress.coerceIn(0.0, 100.0)
                 val marginScore = (marginPct / 30.0 * 100.0).coerceIn(0.0, 100.0)
-                val performanceScore = (0.6 * targetScore + 0.4 * marginScore).roundToInt()
+                val performanceScore = if (branchSales.isNotEmpty()) {
+                    (0.6 * targetScore + 0.4 * marginScore).roundToInt()
+                } else 0
                 BranchPerformanceMetric(
                     branchId = branch.id,
                     branchName = branch.name,

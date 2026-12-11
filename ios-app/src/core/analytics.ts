@@ -64,7 +64,7 @@ export function computeBranchPerformance(
       marginPercent, salesCount: branchSales.length,
       stockValueRwf: liveStock > 0 ? liveStock : Number(branch.stockValueRwf || 0),
       dailyTargetRwf: daily, monthlyTargetRwf: monthly, targetProgressPercent,
-      performanceScore: Math.round(0.6 * targetScore + 0.4 * marginScore)
+      performanceScore: branchSales.length > 0 ? Math.round(0.6 * targetScore + 0.4 * marginScore) : 0
     };
   }).sort((a, b) => b.revenue - a.revenue);
 }

@@ -317,10 +317,10 @@ export function ReportsPage({ snapshot }: { snapshot: Snapshot | null }) {
       revenue: branchRevenue, profit: branchProfit, stockCost,
       margin: branchRevenue > 0 ? branchProfit / branchRevenue * 100 : 0,
       target, targetProgress: target > 0 ? branchRevenue / target * 100 : null,
-      performanceScore: Math.round(
+      performanceScore: branchSales.length > 0 ? Math.round(
         0.6 * (target > 0 ? clampScore(branchRevenue / target * 100) : 50) +
         0.4 * clampScore((branchRevenue > 0 ? branchProfit / branchRevenue * 100 : 0) / 30 * 100)
-      )
+      ) : 0
     };
   }).sort((a, b) => b.revenue - a.revenue);
 

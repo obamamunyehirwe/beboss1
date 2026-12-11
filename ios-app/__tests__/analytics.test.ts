@@ -49,6 +49,10 @@ describe('Android analytics parity', () => {
     expect(result[0].performanceScore).toBeGreaterThanOrEqual(0);
     expect(result[0].performanceScore).toBeLessThanOrEqual(100);
   });
+  it('scores branches with no transactions as zero rather than neutral target attainment', () => {
+    const result = computeBranchPerformance([branch('a')], [], [], 'ALL_TIME', now);
+    expect(result[0].performanceScore).toBe(0);
+  });
   it('ranks staff by revenue and captures discounts', () => {
     const result = computeStaffPerformance(sales, 'THIS_MONTH', 'ALL', now);
     expect(result[0].cashierId).toBe('cashier-1');
