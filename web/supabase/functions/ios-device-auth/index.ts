@@ -926,7 +926,17 @@ function scopeIosSnapshotForDeviceDownload(snapshot: Snapshot, device: IosDevice
     (device.role === "MANAGER"
       ? text(row.role).toUpperCase() === "CASHIER"
       : text(row.id || row.user_id) === device.assignedUserId)
-  );
+  ).map(row => ({
+    ...row,
+    id: text(row.id || row.user_id),
+    name: text(row.name || row.fullName || row.full_name),
+    role: device.role === "MANAGER" ? "CASHIER" : text(row.role).toUpperCase(),
+    branchId: device.branchId,
+    branchName: text(row.branchName || row.assignedBranchName || row.assigned_branch_name || branch.name),
+    assignedBranchId: device.branchId,
+    assignedBranchName: text(row.assignedBranchName || row.assigned_branch_name || row.branchName || branch.name),
+    isActive: row.isActive !== false && row.is_active !== false
+  }));
   const customers = arrayRows(snapshot.customers);
   if (device.role === "MANAGER") {
     return {
