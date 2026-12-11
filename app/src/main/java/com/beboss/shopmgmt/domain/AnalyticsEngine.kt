@@ -197,7 +197,8 @@ class AnalyticsEngine(
         ): List<BranchPerformanceMetric> {
             val (startTime, _) = period.getRange()
             val periodSales = sales.filter { it.saleDate >= startTime }
-            return branches.filter { it.isActive }.map { branch ->
+            // Keep inactive/closed branches in history so owners can review their prior performance.
+            return branches.map { branch ->
                 val branchSales = periodSales.filter { matchesBranch(it.branchId, branch.id) }
                 val branchProducts = products.filter { !it.isDeleted && matchesBranch(it.branchId, branch.id) }
                 val rev = branchSales.sumOf { it.totalAmount }

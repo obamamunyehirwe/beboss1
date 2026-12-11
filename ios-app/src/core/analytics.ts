@@ -43,7 +43,8 @@ export function computeBranchPerformance(
   branches: Branch[], sales: Sale[], products: Product[], period: AnalyticsPeriod, nowMs = Date.now()
 ): BranchPerformanceMetric[] {
   const start = periodStart(period, nowMs);
-  return branches.filter(branch => branch.isActive).map(branch => {
+  // Include inactive branches in historical reports; operationalStatus conveys current state.
+  return branches.map(branch => {
     const branchSales = sales.filter(sale => sale.saleDate >= start && sale.saleDate <= nowMs && sale.branchId === branch.id);
     const branchProducts = products.filter(product => !product.isDeleted && product.branchId === branch.id);
     const revenue = branchSales.reduce((sum, sale) => sum + sale.totalAmount, 0);
