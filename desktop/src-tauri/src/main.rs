@@ -2252,6 +2252,134 @@ mod database_encryption_tests {
     }
 
     #[test]
+    fn encrypted_schema_upgrade_preserves_pending_outbox_and_secure_values() {
+        let path = test_path("encrypted-outbox-upgrade");
+        let mut connection = open_keyed_database(&path, "stable-upgrade-key")
+            .expect("existing encrypted database should open with its original key");
+        connection.execute_batch(
+            r#"
+            CREATE TABLE sync_outbox (
+                id TEXT PRIMARY KEY NOT NULL,
+                operation TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                hlc INTEGER NOT NULL,
+                device_id TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'PENDING',
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT NOT NULL DEFAULT '',
+                expected_updated_at INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE secure_values (
+                key TEXT PRIMARY KEY NOT NULL,
+                value TEXT NOT NULL
+            );
+            INSERT INTO sync_outbox (
+                id, operation, payload, hlc, device_id, status, attempts,
+                last_error, expected_updated_at, created_at
+            ) VALUES (
+                'offline-sale-001', 'SALE',
+                '{"saleId":"sale-001","totalRwf":12500}',
+                7001, 'desktop-device-001', 'PENDING', 2,
+                'network unavailable', 0, 1790000000000
+            );
+            "#,
+        ).expect("existing encrypted outbox and secure-value schema should be created");
+
+        let retained_secret = encrypt_payload(
+            "refresh-token-value-that-must-survive-the-upgrade",
+            "stable-upgrade-key",
+        ).expect("credential payload should be encrypted before storage");
+        connection.execute(
+            "INSERT INTO secure_values(key, value) VALUES (?1, ?2)",
+            params!["cloud-refresh-token", retained_secret],
+        ).expect("encrypted credential should be stored");
+
+        migrate_local_database_schema(&mut connection)
+            .expect("encrypted database schema upgrade should succeed");
+
+        let schema_version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("upgraded schema version should be readable");
+        assert_eq!(schema_version, LOCAL_DATABASE_SCHEMA_VERSION);
+
+        let outbox: (String, String, String, i64, String, String, i64, String, i64, i64) =
+            connection.query_row(
+                "SELECT id, operation, payload, hlc, device_id, status, attempts, last_error, expected_updated_at, created_at
+                 FROM sync_outbox WHERE id = 'offline-sale-001'",
+                [],
+                |row| Ok((
+                    row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?,
+                    row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?
+                )),
+            ).expect("pending offline operation should remain readable after migration");
+        assert_eq!(outbox.0, "offline-sale-001");
+        assert_eq!(outbox.1, "SALE");
+        assert_eq!(outbox.2, r#"{"saleId":"sale-001","totalRwf":12500}"#);
+        assert_eq!(outbox.3, 7001);
+        assert_eq!(outbox.4, "desktop-device-001");
+        assert_eq!(outbox.5, "PENDING");
+        assert_eq!(outbox.6, 2);
+        assert_eq!(outbox.7, "network unavailable");
+        assert_eq!(outbox.8, 0);
+        assert_eq!(outbox.9, 1790000000000);
+
+        let legacy_tenant: String = connection.query_row(
+            "SELECT tenant_id FROM sync_outbox WHERE id = 'offline-sale-001'",
+            [],
+            |row| row.get(0),
+        ).expect("additive tenant migration should retain the legacy outbox row");
+        assert_eq!(legacy_tenant, "", "an unassigned legacy write must remain quarantined");
+
+        let stored_secret: String = connection.query_row(
+            "SELECT value FROM secure_values WHERE key = 'cloud-refresh-token'",
+            [],
+            |row| row.get(0),
+        ).expect("encrypted credential payload should remain present");
+        assert_eq!(
+            decrypt_payload(&stored_secret, "stable-upgrade-key")
+                .expect("credential must remain decryptable with the original database key"),
+            "refresh-token-value-that-must-survive-the-upgrade"
+        );
+
+        drop(connection);
+        let reopened = open_keyed_database(&path, "stable-upgrade-key")
+            .expect("the upgraded database must reopen with the same key after restart");
+        assert_eq!(
+            database_integrity_check(&reopened).expect("upgraded database should pass SQLCipher quick_check"),
+            "ok"
+        );
+        let pending_count: i64 = reopened.query_row(
+            "SELECT COUNT(*) FROM sync_outbox WHERE status = 'PENDING'",
+            [],
+            |row| row.get(0),
+        ).expect("pending queue should remain queryable after reopen");
+        assert_eq!(pending_count, 1);
+
+        drop(reopened);
+        let directory = path.parent().expect("test path has a parent");
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_credential_manager_round_trips_an_existing_named_secret() {
+        let name = format!("upgrade-acceptance-{}", Uuid::new_v4().simple());
+        let entry = Entry::new(KEYRING_SERVICE, &name)
+            .expect("Windows Credential Manager entry should initialize");
+        let original_secret = Uuid::new_v4().simple().to_string();
+        entry.set_password(&original_secret)
+            .expect("Windows Credential Manager should store the test secret");
+
+        let read_back = entry.get_password()
+            .expect("existing Windows Credential Manager secret should remain readable");
+        assert_eq!(read_back, original_secret);
+
+        entry.delete_credential()
+            .expect("temporary Windows Credential Manager test entry should be removed");
+    }
+
+    #[test]
     fn shop_scope_rejects_invalid_keys_and_namespaces_local_state() {
         assert_eq!(scoped_snapshot_key("shop_123456").unwrap(), "snapshot:shop_123456");
         assert_eq!(scoped_hlc_key("shop_123456").unwrap(), "last-hlc:shop_123456");
