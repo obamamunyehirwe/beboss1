@@ -703,11 +703,20 @@ private fun ReportExportActionsCard(
                     "${shopProfile.shopName.uppercase()} · $periodLabel\nRevenue: ${ReceiptGenerator.formatMoney(summary.totalRevenue, shopProfile)}\nCost and profit details are restricted by your account permissions.\nOrders: ${summary.totalSalesCount}"
                 }
                 try {
+                    val shareSummary = if (includeFinancials) summary else summary.copy(
+                        totalCost = 0.0,
+                        netProfit = 0.0,
+                        profitMarginPercent = 0.0,
+                        isProfitable = true
+                    )
+                    val shareTopProducts = if (includeFinancials) topProducts else topProducts.map {
+                        it.copy(totalProfit = 0.0)
+                    }
                     val cardFile = com.beboss.shopmgmt.util.BrandedShareCardGenerator.generateAnalyticsCardPng(
                         context = context,
                         periodName = periodLabel,
-                        summary = summary,
-                        topProducts = topProducts,
+                        summary = shareSummary,
+                        topProducts = shareTopProducts,
                         profile = shopProfile
                     )
                     PdfReportGenerator.shareFileToWhatsAppOrChooser(
