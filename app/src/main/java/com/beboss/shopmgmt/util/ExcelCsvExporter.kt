@@ -13,7 +13,6 @@ import com.beboss.shopmgmt.data.model.Sale
 import com.beboss.shopmgmt.data.model.StaffPerformanceMetric
 import com.beboss.shopmgmt.data.model.InventoryValuation
 import com.beboss.shopmgmt.data.model.Product
-import com.beboss.shopmgmt.data.model.Sale
 import com.beboss.shopmgmt.data.model.ShopProfile
 import java.io.File
 import java.io.FileWriter

@@ -102,7 +102,7 @@ fun AnalyticsScreen(
     onCreatePurchaseOrder: (ReorderSuggestion) -> Unit = {},
     onExportCustomerAgingCsv: () -> Unit = {}
 ) {
-    val canViewProfit = currentUser?.canViewCostAndProfit ?: true    val canViewProfit = currentUser?.canViewCostAndProfit ?: true
+    val canViewProfit = currentUser?.canViewCostAndProfit ?: true
     val canExport = currentUser?.canExportReports ?: true
     val canManageInv = currentUser?.canManageInventory ?: true
     val context = LocalContext.current
