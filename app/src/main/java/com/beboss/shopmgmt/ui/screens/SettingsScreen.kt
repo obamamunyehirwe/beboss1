@@ -159,6 +159,7 @@ import com.beboss.shopmgmt.data.model.Sale
 import com.beboss.shopmgmt.data.model.ShopDevice
 import com.beboss.shopmgmt.data.model.ShopProfile
 import com.beboss.shopmgmt.data.model.User
+import com.beboss.shopmgmt.util.SupabaseBranchStaffInviteDto
 import com.beboss.shopmgmt.data.model.UserRole
 import com.beboss.shopmgmt.ui.theme.DarkNavy
 import com.beboss.shopmgmt.ui.theme.InkDark
@@ -261,6 +262,7 @@ fun SettingsScreen(
     onSelectActiveBranch: (String) -> Unit = {},
     onSaveUser: (User) -> Unit = {},
     onDeleteUser: (String) -> Unit = {},
+    onCreateCashierInvite: (String, String, String, (SupabaseBranchStaffInviteDto) -> Unit) -> Unit = { _, _, _, _ -> },
     onImportPackage: (ShopImportSummary) -> Unit = {},
     onImportBranchToken: ((String, (Boolean, String) -> Unit) -> Unit)? = null,
     onRequestLegacyShareOtp: (((Boolean, String) -> Unit) -> Unit)? = null,
@@ -935,6 +937,7 @@ fun SettingsScreen(
         language = language,
         onSaveUser = onSaveUser,
         onDeleteUser = onDeleteUser,
+        onCreateCashierInvite = onCreateCashierInvite,
         onDismiss = { showStaffDialog = false }
     )
 
