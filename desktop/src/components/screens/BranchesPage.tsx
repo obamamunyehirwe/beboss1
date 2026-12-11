@@ -1,7 +1,7 @@
 import type React from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useMemo, useState } from "react";
-import { Activity, Building2, Check, MapPin, Pencil, Plus, Search, Store, Trash2, Users, Warehouse } from "lucide-react";
+import { Activity, Building2, MapPin, Package, Pencil, Plus, Search, Store, Trash2, Truck, Users, Warehouse } from "lucide-react";
 import { downloadCsv, errorText, id, money, n, rows, s } from "../../lib/format";
 import type { CloudAction, CloudState, NavKey, Row, Snapshot } from "../../lib/types";
 import { Empty, Modal, PageHeading, StatCard, StatusPill } from "../ui";
@@ -65,11 +65,7 @@ export function BranchesPage({ cloud, snapshot, onAction, onRefresh, onNavigate,
     return result;
   }, [snapshot?.sales]);
 
-  const activeCount = list.filter((branch) =>
-    branch.is_active !== false && s(branch.operational_status).toUpperCase() === "OPEN"
-  ).length;
   const totalStock = list.reduce((sum, branch) => sum + n(branch.stock_value_rwf), 0);
-  const networkRevenue = Array.from(salesByBranch.values()).reduce((sum, item) => sum + item.total, 0);
   const managedStaff = rows(cloud.staff).filter((user) => user.is_active !== false).length;
   const warehouses = list.filter((branch) =>
     s(branch.location_type).toUpperCase() === "WAREHOUSE" && branch.is_active !== false
