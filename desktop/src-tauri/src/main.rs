@@ -2047,6 +2047,39 @@ fn validate_desktop_update_request(
     Ok(())
 }
 
+
+/// Verify a downloaded desktop package with bounded memory before it is opened or installed.
+fn verify_desktop_update_file(
+    package_path: &std::path::Path,
+    expected_sha256: &str,
+    expected_size_bytes: u64,
+) -> Result<(), String> {
+    const MAX_INSTALLER_BYTES: u64 = 536_870_912;
+    let mut package_file = fs::File::open(package_path)
+        .map_err(|error| format!("Could not read the downloaded BeBoss update package: {error}"))?;
+    let package_size = package_file.metadata()
+        .map_err(|error| format!("Could not inspect the downloaded BeBoss update package: {error}"))?
+        .len();
+    if package_size == 0 || package_size > MAX_INSTALLER_BYTES || package_size != expected_size_bytes {
+        return Err("The downloaded BeBoss package size does not match its published release metadata.".into());
+    }
+
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let bytes_read = package_file.read(&mut buffer)
+            .map_err(|error| format!("Could not verify the downloaded BeBoss update package: {error}"))?;
+        if bytes_read == 0 { break; }
+        hasher.update(&buffer[..bytes_read]);
+    }
+
+    let actual_sha256 = format!("{:x}", hasher.finalize());
+    if !actual_sha256.eq_ignore_ascii_case(expected_sha256) {
+        return Err("The downloaded BeBoss package failed its SHA-256 integrity check.".into());
+    }
+    Ok(())
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn download_verified_desktop_package(
     app: &tauri::AppHandle,
@@ -2085,19 +2118,9 @@ fn download_verified_desktop_package(
         });
     }
 
-    let package_bytes = fs::read(&package_path)
-        .map_err(|error| format!("Could not read the downloaded BeBoss update package: {error}"))?;
-    if package_bytes.is_empty()
-        || package_bytes.len() as u64 > MAX_INSTALLER_BYTES
-        || package_bytes.len() as u64 != expected_size_bytes
-    {
+    if let Err(error) = verify_desktop_update_file(&package_path, expected_sha256, expected_size_bytes) {
         let _ = fs::remove_file(&package_path);
-        return Err("The downloaded BeBoss package size does not match the published release metadata.".into());
-    }
-    let actual_sha256 = format!("{:x}", Sha256::digest(&package_bytes));
-    if !actual_sha256.eq_ignore_ascii_case(expected_sha256) {
-        let _ = fs::remove_file(&package_path);
-        return Err("The downloaded BeBoss package failed its SHA-256 integrity check.".into());
+        return Err(error);
     }
     Ok(package_path)
 }
@@ -2154,19 +2177,9 @@ fn install_desktop_update(
             });
         }
 
-        let installer_bytes = fs::read(&installer_path)
-            .map_err(|error| format!("Could not read the downloaded BeBoss installer: {error}"))?;
-        if installer_bytes.is_empty()
-            || installer_bytes.len() as u64 > MAX_INSTALLER_BYTES
-            || installer_bytes.len() as u64 != expected_size_bytes
-        {
+        if let Err(error) = verify_desktop_update_file(&installer_path, &expected_sha256, expected_size_bytes) {
             let _ = fs::remove_file(&installer_path);
-            return Err("The downloaded BeBoss installer size does not match its published release metadata.".into());
-        }
-        let actual_sha256 = format!("{:x}", Sha256::digest(&installer_bytes));
-        if !actual_sha256.eq_ignore_ascii_case(&expected_sha256) {
-            let _ = fs::remove_file(&installer_path);
-            return Err("The downloaded BeBoss installer failed its SHA-256 integrity check.".into());
+            return Err(error);
         }
         Command::new(&installer_path).spawn()
             .map_err(|error| format!("The verified BeBoss installer could not be started: {error}"))?;
@@ -2229,6 +2242,10 @@ fn install_desktop_update(
                 "The update was verified but could not be staged beside the installed AppImage. Check write permission for {}: {error}",
                 target_parent.display()
             ))?;
+        if let Err(error) = verify_desktop_update_file(&staged_path, &expected_sha256, expected_size_bytes) {
+            let _ = fs::remove_file(&staged_path);
+            return Err(format!("The staged AppImage could not be verified before replacement: {error}"));
+        }
         let mut permissions = fs::metadata(&staged_path)
             .map_err(|error| format!("Could not inspect the staged BeBoss AppImage: {error}"))?.permissions();
         permissions.set_mode(0o755);
@@ -2263,6 +2280,29 @@ exec "$target"
                 format!("The update was verified but the in-place replacement helper could not start: {error}")
             })?;
         Ok(())
+    }
+}
+
+
+#[cfg(test)]
+mod desktop_update_file_verification_tests {
+    use super::verify_desktop_update_file;
+    use sha2::{Digest, Sha256};
+    use std::fs;
+    use uuid::Uuid;
+
+    #[test]
+    fn verifies_package_size_and_streamed_sha256() {
+        let path = std::env::temp_dir().join(format!("beboss-update-check-{}.bin", Uuid::new_v4()));
+        let content = b"BeBoss update integrity verification fixture";
+        fs::write(&path, content).expect("write test fixture");
+        let digest = format!("{:x}", Sha256::digest(content));
+
+        assert!(verify_desktop_update_file(&path, &digest, content.len() as u64).is_ok());
+        assert!(verify_desktop_update_file(&path, &"0".repeat(64), content.len() as u64).is_err());
+        assert!(verify_desktop_update_file(&path, &digest, content.len() as u64 + 1).is_err());
+
+        fs::remove_file(&path).expect("remove test fixture");
     }
 }
 

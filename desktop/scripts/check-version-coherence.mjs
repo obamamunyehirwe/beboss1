@@ -29,12 +29,18 @@ function readCargoTomlVersion(path) {
 const packageJson = readJson("package.json");
 const packageLock = readJson("package-lock.json");
 const tauri = readJson("src-tauri/tauri.conf.json");
+const desktopBridgeSource = readFileSync(resolve(root, "src/lib/desktop.ts"), "utf8");
+const telemetrySource = readFileSync(resolve(root, "src/lib/telemetry.ts"), "utf8");
+const runtimeVersion = /version:\s*"([^"]+)"/.exec(desktopBridgeSource)?.[1];
+const telemetryVersion = /release:\s*"beboss-desktop@([^"]+)"/.exec(telemetrySource)?.[1];
 const versions = {
   "package.json": packageJson.version,
   "package-lock.json": packageLock.packages?.[""]?.version,
   "tauri.conf.json": tauri.version,
   "Cargo.toml": readCargoTomlVersion("src-tauri/Cargo.toml"),
-  "Cargo.lock": readCargoPackageVersion("src-tauri/Cargo.lock", "beboss-desktop")
+  "Cargo.lock": readCargoPackageVersion("src-tauri/Cargo.lock", "beboss-desktop"),
+  "desktop runtime bridge": runtimeVersion,
+  "desktop renderer telemetry": telemetryVersion
 };
 const invalid = Object.entries(versions).filter(([, version]) => !version);
 if (invalid.length) throw new Error(`Missing desktop versions: ${invalid.map(([name]) => name).join(", ")}`);
