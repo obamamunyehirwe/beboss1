@@ -726,10 +726,10 @@ object Localization {
             "Vifaa vya Duka"
         ),
         "add_shop_device" to locEntry(
-            "Add Device (+2,000 FRw/mo)",
-            "Ongeraho Telefoni (+2,000 FRw/ukwezi)",
-            "Ajouter Appareil (+2 000 FRw/mois)",
-            "Ongeza Kifaa (+2,000 FRw/mwezi)"
+            "Add Device (+1,000 FRw/mo)",
+            "Ongeraho Telefoni (+1,000 FRw/ukwezi)",
+            "Ajouter Appareil (+1 000 FRw/mois)",
+            "Ongeza Kifaa (+1,000 FRw/mwezi)"
         ),
         "join_existing_shop" to locEntry(
             "Join Existing Shop",
@@ -750,10 +750,10 @@ object Localization {
             "Msimbo wa Kujiunga"
         ),
         "device_fee_addon_note" to locEntry(
-            "1st owner device is included free. Each extra paired device with a user adds 2,000 FRw/month and auto-syncs all shop data.",
-            "Telefoni ya mbere y'umuyobozi iri mu ifatabuguzi. Buri telefoni nshya n'umukozi yongeraho 2,000 FRw/ukwezi kandi ihuza amakuru yose.",
-            "Le 1er appareil propriétaire est inclus. Chaque appareil supplémentaire avec utilisateur ajoute 2 000 FRw/mois avec synchronisation auto.",
-            "Kifaa cha kwanza cha mmiliki kimejumuishwa. Kila kifaa cha ziada na mtumiaji huongeza 2,000 FRw/mwezi na kusawazisha data zote."
+            "1st owner device is included free. Each extra paired device with a user adds 1,000 FRw/month and auto-syncs all shop data.",
+            "Telefoni ya mbere y'umuyobozi iri mu ifatabuguzi. Buri telefoni nshya n'umukozi yongeraho 1,000 FRw/ukwezi kandi ihuza amakuru yose.",
+            "Le 1er appareil propriétaire est inclus. Chaque appareil supplémentaire avec utilisateur ajoute 1 000 FRw/mois avec synchronisation auto.",
+            "Kifaa cha kwanza cha mmiliki kimejumuishwa. Kila kifaa cha ziada na mtumiaji huongeza 1,000 FRw/mwezi na kusawazisha data zote."
         ),
         "payer_full_name_label" to locEntry(
             "Full Names on Sender Phone (MoMo/Airtel) *",

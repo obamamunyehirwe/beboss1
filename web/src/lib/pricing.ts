@@ -3,7 +3,7 @@
 
 export const DAY_MS = 86_400_000;
 export const TRIAL_DAYS = 4;
-export const DEFAULT_PER_DEVICE_FEE = 2000;
+export const DEFAULT_PER_DEVICE_FEE = 1000;
 
 export type TierCode = "SINGLE" | "DUAL" | "MULTI" | "ANNUAL";
 
@@ -36,9 +36,7 @@ export function branchFeeFor(branches: number): number {
 export function workerFeeFor(workers: number): number {
   const w = clampInt(workers);
   if (w <= 1) return 0;
-  if (w <= 3) return 2000;
-  if (w <= 5) return 4000;
-  return 4000 + (w - 5) * 1000;
+  return (w - 1) * 1000;
 }
 
 export function discountFor(months: number): number {

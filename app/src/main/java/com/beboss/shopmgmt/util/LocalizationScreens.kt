@@ -1755,7 +1755,7 @@ internal object LocalizationScreens {
         "sub_workers_admin" to locEntry("Shop Workers Administered:", "Umubare w'Abakozi:", "Employés Gérés :", "Wafanyakazi Wanaosimamiwa:"),
         "sub_dec_staff_cd" to locEntry("Decrease staff count", "Gabanya abakozi", "Réduire le personnel", "Punguza wafanyakazi"),
         "sub_inc_staff_cd" to locEntry("Increase staff count", "Ongera abakozi", "Augmenter le personnel", "Ongeza wafanyakazi"),
-        "sub_devices_addon_fmt" to locEntry("%s (+2,000 FRw/added):", "%s (+2,000 FRw/imwe):", "%s (+2 000 FRw/suppl.) :", "%s (+2,000 FRw/kifaa):"),
+        "sub_devices_addon_fmt" to locEntry("%s (+1,000 FRw/added):", "%s (+1,000 FRw/imwe):", "%s (+1 000 FRw/suppl.) :", "%s (+1,000 FRw/kifaa):"),
         "sub_dec_device_cd" to locEntry("Decrease device count", "Gabanya telefoni", "Réduire appareils", "Punguza vifaa"),
         "sub_inc_device_cd" to locEntry("Increase device count", "Ongera telefoni", "Augmenter appareils", "Ongeza vifaa"),
         "sub_3_mo_short" to locEntry("3 Mo (-10%)", "Amezi 3 (-10%)", "3 Mois (-10%)", "Miezi 3 (-10%)"),

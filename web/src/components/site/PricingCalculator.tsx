@@ -20,7 +20,7 @@ export function PricingCalculator({ config }: Props) {
   const [months, setMonths] = useState(1);
   const [copied, setCopied] = useState<string | null>(null);
   const cfg = config ?? {};
-  const calc = useMemo(() => calculateSubscriptionFee(branches, workers, months, devices, Number(cfg.per_device_fee_rwf) || 2000), [branches, workers, months, devices, cfg.per_device_fee_rwf]);
+  const calc = useMemo(() => calculateSubscriptionFee(branches, workers, months, devices, Number(cfg.per_device_fee_rwf) || 1000), [branches, workers, months, devices, cfg.per_device_fee_rwf]);
   const mtn = buildMtnUssd(calc.total, cfg);
   const airtel = buildAirtelUssd(calc.total, cfg);
 

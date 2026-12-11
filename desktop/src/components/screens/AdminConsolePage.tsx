@@ -76,8 +76,8 @@ function feePlan(request: Row) {
     throw new Error("Saved subscription plan parameters are invalid; this payment cannot be approved.");
   }
   const branchFee = branches === 1 ? 5000 : branches === 2 ? 10000 : 20000;
-  const workerFee = workers <= 1 ? 0 : workers <= 3 ? 2000 : workers <= 5 ? 4000 : 4000 + (workers - 5) * 1000;
-  const monthly = branchFee + workerFee + (devices - 1) * 2000;
+  const workerFee = (workers - 1) * 1000;
+  const monthly = branchFee + workerFee + (devices - 1) * 1000;
   const gross = monthly * months;
   const discount = months === 12 ? 20 : months === 3 ? 10 : 0;
   const total = gross - Math.floor(gross * discount / 100);
@@ -537,8 +537,8 @@ export function AdminConsolePage({ onExit, theme = "dark" }: { onExit?: () => vo
       setError("Branch, staff or device limits are outside the allowed range."); return;
     }
     const monthly = (d.branches === 1 ? 5000 : d.branches === 2 ? 10000 : 20000) +
-      (d.workers <= 1 ? 0 : d.workers <= 3 ? 2000 : d.workers <= 5 ? 4000 : 4000 + (d.workers - 5) * 1000) +
-      (d.devices - 1) * 2000;
+      ((d.workers - 1) * 1000) +
+      (d.devices - 1) * 1000;
     await runAction("shop-controls:" + d.id, "UPDATE_SHOP_CONTROLS", d.id,
       "Updated " + d.name + " quotas and remote controls", async () => {
         const { error: updateError } = await masterAdminAuthClient.from("shop_accounts").update({
@@ -563,7 +563,7 @@ export function AdminConsolePage({ onExit, theme = "dark" }: { onExit?: () => vo
     }
     await runAction("app-config", "SAVE_APP_CONFIG", "global", "Saved global BeBoss app configuration", async () => {
       const { error: updateError } = await masterAdminAuthClient.from("app_config").upsert({
-        id: "global", ...configDraft, per_device_fee_rwf: 2000,
+        id: "global", ...configDraft, per_device_fee_rwf: 1000,
         min_app_version: configDraft.min_app_version.trim() || "2.3.0", updated_at: Date.now()
       });
       if (updateError) throw new Error(updateError.message);
@@ -1034,7 +1034,7 @@ export function AdminConsolePage({ onExit, theme = "dark" }: { onExit?: () => vo
       <label>Minimum app version<input value={configDraft.min_app_version} onChange={(e)=>setConfigDraft({...configDraft,min_app_version:e.target.value})}/></label>
       <label className="field-wide">APK download URL<input type="url" value={configDraft.apk_download_url} onChange={(e)=>setConfigDraft({...configDraft,apk_download_url:e.target.value})}/></label>
       <label className="field-wide">Support email<input type="email" value={configDraft.support_email} onChange={(e)=>setConfigDraft({...configDraft,support_email:e.target.value})}/></label>
-      <p className="panel-hint field-wide">Per-device fee is fixed at FRw 2,000/month by the subscription policy and cannot be overridden here. BB3 private signing keys are not exposed to the desktop client.</p>
+      <p className="panel-hint field-wide">Per-device fee is fixed at FRw 1,000/month by the subscription policy and cannot be overridden here. BB3 private signing keys are not exposed to the desktop client.</p>
       <div className="form-actions field-wide"><button type="submit" className="btn-primary" disabled={!!busyKey}>{busyKey==="app-config"?"Saving…":"Save global configuration"}</button></div>
     </form></section>}
 

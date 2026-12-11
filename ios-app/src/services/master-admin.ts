@@ -244,8 +244,8 @@ function digits(value: unknown): string {
 }
 function subscriptionPricing(branches: number, workers: number, devices: number, months: number) {
   const branchFee = branches <= 1 ? 5000 : branches === 2 ? 10000 : 20000;
-  const workerFee = workers <= 1 ? 0 : workers <= 3 ? 2000 : workers <= 5 ? 4000 : 4000 + (workers - 5) * 1000;
-  const monthly = branchFee + workerFee + Math.max(0, devices - 1) * 2000;
+  const workerFee = (workers - 1) * 1000;
+  const monthly = branchFee + workerFee + Math.max(0, devices - 1) * 1000;
   const gross = monthly * months;
   const discount = months === 12 ? 20 : months === 3 ? 10 : 0;
   return { monthly, expected: gross - Math.floor(gross * discount / 100) };
@@ -591,7 +591,7 @@ export async function saveMasterPaymentConfiguration(input: {
   const result = await api.from('app_config').upsert({
     id: 'global',
     admin_whatsapp_number: input.whatsapp.trim(),
-    per_device_fee_rwf: 2000,
+    per_device_fee_rwf: 1000,
     mtn_momo_code: input.mtnCode.trim(),
     mtn_momo_phone: input.mtnPhone.trim(),
     mtn_recipient_name: input.mtnName.trim(),

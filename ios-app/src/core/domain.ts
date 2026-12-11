@@ -181,8 +181,8 @@ export function calculateSubscriptionQuote(
   const workerCount = Math.max(1, Math.floor(workerCountInput));
   const deviceCount = Math.max(1, Math.floor(deviceCountInput));
   const branchBasePrice = branchCount === 1 ? 5000 : branchCount === 2 ? 10000 : 20000;
-  const workerFee = workerCount <= 1 ? 0 : workerCount <= 3 ? 2000 : workerCount <= 5 ? 4000 : 4000 + (workerCount - 5) * 1000;
-  const deviceFee = (deviceCount - 1) * 2000;
+  const workerFee = (workerCount - 1) * 1000;
+  const deviceFee = (deviceCount - 1) * 1000;
   const monthlySubtotal = branchBasePrice + workerFee + deviceFee;
   const rawTotal = monthlySubtotal * durationMonths;
   const discountPercent = durationMonths === 3 ? 10 : durationMonths === 12 ? 20 : 0;

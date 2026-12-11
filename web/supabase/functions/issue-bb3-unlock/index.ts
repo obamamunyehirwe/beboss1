@@ -239,7 +239,7 @@ Deno.serve(async (request: Request) => {
     const feePerDevice = 2_000;
 
     const branchFee = branches === 1 ? 5000 : branches === 2 ? 10000 : 20000;
-    const workerFee = workers <= 1 ? 0 : workers <= 3 ? 2000 : workers <= 5 ? 4000 : 4000 + (workers - 5) * 1000;
+    const workerFee = (workers - 1) * 1000;
     const deviceFee = Math.max(0, devices - 1) * feePerDevice;
     const monthly = branchFee + workerFee + deviceFee;
     const gross = monthly * months;

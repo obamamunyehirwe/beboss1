@@ -1706,7 +1706,7 @@ fun ActiveUserTeamCard(
             Icon(Icons.Default.Devices, contentDescription = null, modifier = Modifier.size(17.dp), tint = ProfitGreen)
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "${Localization.get("shop_devices_title", language)} (${shopDevices.count { it.isActive }.coerceAtLeast(1)}) \u2022 +2,000 FRw/extra",
+                text = "${Localization.get("shop_devices_title", language)} (${shopDevices.count { it.isActive }.coerceAtLeast(1)}) \u2022 +1,000 FRw/extra",
                 fontSize = 12.sp,
                 color = ProfitGreen,
                 fontWeight = FontWeight.Bold

@@ -77,7 +77,7 @@ function ShopDetail() {
 
   const eff = effectiveShopStatus(shop);
   const dl = daysLeft(shop.subscription_expires_at);
-  const calc = calculateSubscriptionFee(q.branches, q.workers, 1, q.devices, Number(cfg?.per_device_fee_rwf) || 2000);
+  const calc = calculateSubscriptionFee(q.branches, q.workers, 1, q.devices, Number(cfg?.per_device_fee_rwf) || 1000);
   const shopDevices = (devices.data ?? []).filter((d) => d.shop_sync_key === shopId);
   const shopEvents = (events.data ?? []).filter((e) => e.shop_sync_key === shopId);
   const flags = canViewPayments && canViewCodes ? licenseFlags(shop, codes.data ?? [], pays.data ?? []) : [];

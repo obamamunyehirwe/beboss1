@@ -90,7 +90,7 @@ data class User(
                     canCollectDebt = true,
                     canDeleteRecords = false,
                     canExportReports = true,
-                    canManageCollaborators = false,
+                    canManageCollaborators = true,
                     canManageShopSettings = false,
                     canExportImportData = false
                 )

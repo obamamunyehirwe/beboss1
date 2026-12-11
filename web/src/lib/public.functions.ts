@@ -436,7 +436,7 @@ export const addMyShopDevice = createServerFn({ method: "POST" })
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(joinCode)));
     const codeHash = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
 
-    const feePerDevice = Math.max(0, Number(configResult.data?.per_device_fee_rwf) || 2000);
+    const feePerDevice = Math.max(0, Number(configResult.data?.per_device_fee_rwf) || 1000);
     const { data: slot, error: slotError } = await sb.from("shop_devices").insert({
       id: deviceId,
       shop_sync_key: key,

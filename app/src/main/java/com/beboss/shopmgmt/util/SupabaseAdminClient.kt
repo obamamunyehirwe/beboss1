@@ -133,7 +133,7 @@ data class SupabasePaymentRequestDto(
     val branchCount: Int,
     val workerCount: Int,
     val deviceCount: Int = 1,
-    val feePerDeviceRwf: Int = 2000,
+    val feePerDeviceRwf: Int = 1000,
     val status: String,
     val approvalMode: String = "",
     val generatedUnlockCode: String,
@@ -4129,7 +4129,7 @@ object SupabaseAdminClient {
             branchName = o.optCleanString("branch_name", "Main Store"),
             isOwnerPrimary = o.optBoolean("is_owner_primary", false),
             isActive = o.optBoolean("is_active", true),
-            monthlyFeeAddonRwf = o.optInt("monthly_fee_addon_rwf", 2000),
+            monthlyFeeAddonRwf = o.optInt("monthly_fee_addon_rwf", 1000),
             lastSyncedAt = o.optLong("last_synced_at", 0L),
             createdAt = o.optLong("created_at", 0L),
             updatedAt = o.optLong("updated_at", 0L)

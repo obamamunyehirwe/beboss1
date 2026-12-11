@@ -65,7 +65,7 @@ function PaymentsPage() {
   }, [rows]);
   const filtered = rows.filter((r) => (status === "ALL" || r.status === status) && (source === "ALL" || (r.source || "APP") === source) && matches(q, r.shop_name, r.owner_username, r.owner_phone, r.payer_phone, r.payer_full_name, r.generated_unlock_code, r.payment_note, r.admin_verification_note, r.gateway_reference, r.gateway_transaction_id));
   const pending = rows.filter((r) => r.status === "PENDING_VERIFICATION");
-  const rate = Number(cfg?.per_device_fee_rwf) || 2000;
+  const rate = Number(cfg?.per_device_fee_rwf) || 1000;
 
   const doApprove = (r: PaymentRequest, note: string) => {
     const providerNote = note.trim() || (

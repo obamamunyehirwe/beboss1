@@ -1007,7 +1007,7 @@ export const saveAppConfig = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
     await requireAdmin(ctx);
-    const { error } = await ctx.supabase.from("app_config").upsert({ id: "global", ...data, per_device_fee_rwf: 2_000, min_app_version: data.min_app_version || "2.3.0", updated_at: Date.now() });
+    const { error } = await ctx.supabase.from("app_config").upsert({ id: "global", ...data, per_device_fee_rwf: 1_000, min_app_version: data.min_app_version || "2.3.0", updated_at: Date.now() });
     if (error) throw new Error(error.message);
     // The database trigger records this mutation atomically with the config row.
     return { ok: true };

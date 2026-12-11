@@ -2012,7 +2012,7 @@ fun AdminVerificationConsoleDialog(
                         }
 
                         7 -> {
-                            // SHOP DEVICES REGISTRY (+2,000 FRw/mo per added secondary device)
+                            // SHOP DEVICES REGISTRY (+1,000 FRw/mo per added secondary device)
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = deviceSearchQuery,
@@ -2239,7 +2239,7 @@ fun AdminVerificationConsoleDialog(
                                         shape = RoundedCornerShape(12.dp)
                                     )
                                     OutlinedTextField(
-                                        value = "2,000 FRw / month",
+                                        value = "1,000 FRw / month",
                                         onValueChange = {},
                                         readOnly = true,
                                         label = { Text("Fixed fee per extra POS device") },

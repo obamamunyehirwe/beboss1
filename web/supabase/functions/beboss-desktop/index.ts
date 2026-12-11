@@ -2769,12 +2769,12 @@ if (action === "submit_payment_proof") {
       const workers = Math.max(1, number(owner.shop.worker_count));
       const devices = Math.max(1, number(owner.shop.device_count));
       const configuredDeviceFee = number(configRow.per_device_fee_rwf);
-      const feePerDevice = configuredDeviceFee === 0 ? 2000 : configuredDeviceFee;
+      const feePerDevice = configuredDeviceFee === 0 ? 1000 : configuredDeviceFee;
       if (!Number.isSafeInteger(feePerDevice) || feePerDevice < 0) {
         throw new Error("The registered subscription price configuration is invalid. Contact BeBoss support.");
       }
       const branchFee = branches <= 1 ? 5000 : branches === 2 ? 10000 : 20000;
-      const workerFee = workers <= 1 ? 0 : workers <= 3 ? 2000 : workers <= 5 ? 4000 : 4000 + (workers - 5) * 1000;
+      const workerFee = (workers - 1) * 1000;
       const extraDeviceFee = Math.max(0, devices - 1) * feePerDevice;
       const gross = (branchFee + workerFee + extraDeviceFee) * months;
       const discount = months === 12 ? 20 : months === 3 ? 10 : 0;

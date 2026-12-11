@@ -120,10 +120,10 @@ export class OwnerAuthorizationError extends Error {
 export class DeviceFeeConfirmationRequired extends Error {
   readonly monthlyAddonRwf: number;
 
-  constructor(monthlyAddonRwf = 2_000, message = "A new desktop requires owner approval for the monthly device add-on.") {
+  constructor(monthlyAddonRwf = 1_000, message = "A new desktop requires owner approval for the monthly device add-on.") {
     super(message);
     this.name = "DeviceFeeConfirmationRequired";
-    this.monthlyAddonRwf = Number.isFinite(monthlyAddonRwf) && monthlyAddonRwf > 0 ? Math.floor(monthlyAddonRwf) : 2_000;
+    this.monthlyAddonRwf = Number.isFinite(monthlyAddonRwf) && monthlyAddonRwf > 0 ? Math.floor(monthlyAddonRwf) : 1_000;
   }
 }
 
@@ -359,7 +359,7 @@ export async function callDesktopApi<T = Record<string, unknown>>(
       const responseMessage = typeof details?.message === "string" ? details.message : "";
       if (details?.requiresDeviceFeeConfirmation === true) {
         throw new DeviceFeeConfirmationRequired(
-          Number(details.monthlyAddonRwf) || 2_000,
+          Number(details.monthlyAddonRwf) || 1_000,
           responseMessage || "This additional desktop requires approval for its monthly device fee."
         );
       }

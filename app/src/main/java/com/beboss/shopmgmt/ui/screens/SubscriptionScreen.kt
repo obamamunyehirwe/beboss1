@@ -429,7 +429,7 @@ fun SubscriptionScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Paired Shop Devices Stepper (+2,000 FRw/month per added device)
+                    // Paired Shop Devices Stepper (+1,000 FRw/month per added device)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

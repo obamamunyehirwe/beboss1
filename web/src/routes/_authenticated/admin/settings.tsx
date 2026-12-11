@@ -86,9 +86,9 @@ function SettingsPage() {
             <div className="space-y-1.5">
               <Label>Extra POS terminal fee (FRw / month)</Label>
               <div className="flex h-10 items-center rounded-md border border-input bg-muted px-3 text-sm font-semibold">
-                2,000 FRw per additional paired device
+                1,000 FRw per additional worker or paired device
               </div>
-              <p className="text-xs text-muted-foreground">The primary owner terminal is included. Every additional active POS device is billed at a fixed 2,000 FRw each month.</p>
+              <p className="text-xs text-muted-foreground">The primary owner terminal is included. Every additional active POS device is billed at a fixed 1,000 FRw each month.</p>
             </div>
             <F label="Admin WhatsApp (with country code)" v={cfg.admin_whatsapp_number} on={(v) => set("admin_whatsapp_number", v)} inputMode="tel" hint="e.g. 250788123456" />
             <F label="Support email" v={cfg.support_email} on={(v) => set("support_email", v)} inputMode="email" />

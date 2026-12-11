@@ -17,7 +17,7 @@ data class AdminPaymentConfig(
     val mtnRecipientName: String = "",
     val airtelMoneyPhone: String = "",
     val airtelRecipientName: String = "",
-    val perDeviceFeeRwf: Int = 2000,
+    val perDeviceFeeRwf: Int = 1000,
     val apkDownloadUrl: String = "",
     val apkVersion: String = "2.1.0",
     val updatedAt: Long = 0L
@@ -78,7 +78,7 @@ object OfflineSubscriptionManager {
     private const val KEY_APK_VERSION = "apk_version"
     private const val KEY_UPDATED_AT = "updated_at"
 
-    const val PER_EXTRA_DEVICE_FEE_RWF = 2000
+    const val PER_EXTRA_DEVICE_FEE_RWF = 1000
 
     @Volatile
     private var cachedConfig: AdminPaymentConfig = AdminPaymentConfig()
@@ -192,12 +192,10 @@ object OfflineSubscriptionManager {
      * - >2 Branches (3+): 20,000 RWF
      * - Worker Administration:
      *   * 1 worker: Included (+0 RWF)
-     *   * 2-3 workers: +2,000 RWF/mo
-     *   * 4-5 workers: +4,000 RWF/mo
-     *   * 6+ workers: +4,000 + (workers - 5) * 1,000 RWF/mo
+     *   * Each additional worker after the first: +1,000 RWF/mo
      * - Multi-Device Auto-Sync Addon:
      *   * 1st owner device: Included (+0 RWF)
-     *   * Each additional added device with user: +2,000 RWF/mo
+     *   * Each additional added device with user: +1,000 RWF/mo
      */
     fun calculateSubscriptionPrice(
         branchCount: Int,
@@ -219,18 +217,12 @@ object OfflineSubscriptionManager {
             else -> Pair(20000, "Enterprise Multi-Branch ($effectiveBranches Branches - 20,000 FRw/mo)")
         }
 
-        // 2. Staff / Worker Administration Addon
-        val (workerFee, workerTierName) = when {
-            effectiveWorkers <= 1 -> Pair(0, "Solo Operator (Included)")
-            effectiveWorkers in 2..3 -> Pair(2000, "Small Team ($effectiveWorkers Workers • +2,000 FRw/mo)")
-            effectiveWorkers in 4..5 -> Pair(4000, "Medium Team ($effectiveWorkers Workers • +4,000 FRw/mo)")
-            else -> {
-                val addon = 4000 + (effectiveWorkers - 5) * 1000
-                Pair(addon, "Large Team ($effectiveWorkers Workers • +$addon FRw/mo)")
-            }
-        }
+        // 2. Each additional worker after the included first worker costs 1,000 FRw/month.
+        val workerFee = (effectiveWorkers - 1) * 1000
+        val workerTierName = if (workerFee == 0) "Solo Operator (Included)"
+            else "$effectiveWorkers Workers (+$workerFee FRw/mo • 1,000 per added worker)"
 
-        // 3. Added Devices Multi-Terminal Sync Addon (+2,000 FRw/device/mo)
+        // 3. Added Devices Multi-Terminal Sync Addon (+1,000 FRw/device/mo)
         val deviceFee = extraDevices * perDeviceRate
         val deviceTierName = if (extraDevices == 0) {
             "1st Owner Device Included"

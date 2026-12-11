@@ -105,6 +105,14 @@ fun StaffManagementDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val isBranchManager = currentUser?.role == UserRole.MANAGER
+    val managerBranchId = currentUser?.assignedBranchId.orEmpty()
+    val visibleBranches = remember(branches, isBranchManager, managerBranchId) {
+        if (isBranchManager) branches.filter { it.id == managerBranchId && it.isActive } else branches
+    }
+    val visibleUsers = remember(allUsers, isBranchManager, managerBranchId) {
+        if (isBranchManager) allUsers.filter { it.role == UserRole.CASHIER && it.assignedBranchId == managerBranchId } else allUsers
+    }
     var userToEdit by remember { mutableStateOf<User?>(null) }
     var isAddingNew by remember { mutableStateOf(false) }
 
@@ -147,7 +155,7 @@ fun StaffManagementDialog(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (language == AppLanguage.KINYARWANDA) "${allUsers.size} Abakozi Banditse" else "${allUsers.size} Registered Workers",
+                                text = if (language == AppLanguage.KINYARWANDA) "${visibleUsers.size} Abakozi Banditse" else "${visibleUsers.size} Registered Workers",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -188,7 +196,7 @@ fun StaffManagementDialog(
                         .height(350.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(allUsers) { user ->
+                    items(visibleUsers) { user ->
                         val isSelf = currentUser?.id == user.id
                         val assignedBranch = branches.firstOrNull { it.id == user.assignedBranchId }
                         val activePermsCount = listOf(
@@ -365,7 +373,7 @@ fun StaffManagementDialog(
                                         ) {
                                             Icon(Icons.Default.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
                                         }
-                                        if (!isSelf) {
+                                        if (!isSelf && !isBranchManager) {
                                             IconButton(
                                                 onClick = { onDeleteUser(user.id) },
                                                 modifier = Modifier.size(48.dp)
@@ -387,7 +395,8 @@ fun StaffManagementDialog(
         StaffFormDialog(
             initialUser = userToEdit,
             allUsers = allUsers,
-            branches = branches,
+            branches = visibleBranches,
+            currentUser = currentUser,
             language = language,
             onSave = { u ->
                 onSaveUser(u)
@@ -408,6 +417,7 @@ fun StaffFormDialog(
     initialUser: User?,
     allUsers: List<User> = emptyList(),
     branches: List<Branch> = emptyList(),
+    currentUser: User? = null,
     language: AppLanguage = AppLanguage.ENGLISH,
     onSave: (User) -> Unit,
     onDismiss: () -> Unit
@@ -422,8 +432,10 @@ fun StaffFormDialog(
     var phone by remember { mutableStateOf(initialUser?.phone ?: "") }
     var pin by remember { mutableStateOf(if (initialUser != null && initialUser.pinHash.length <= 6) initialUser.pinHash else "") }
     var showPin by remember { mutableStateOf(false) }
-    var role by remember { mutableStateOf(initialUser?.role ?: UserRole.CASHIER) }
-    var selectedBranchId by remember { mutableStateOf(initialUser?.assignedBranchId ?: (branches.firstOrNull { it.isMainBranch }?.id ?: "")) }
+    val isBranchManager = currentUser?.role == UserRole.MANAGER
+    val managerBranchId = currentUser?.assignedBranchId.orEmpty()
+    var role by remember { mutableStateOf(if (isBranchManager) UserRole.CASHIER else initialUser?.role ?: UserRole.CASHIER) }
+    var selectedBranchId by remember { mutableStateOf(if (isBranchManager) managerBranchId else initialUser?.assignedBranchId ?: (branches.firstOrNull { it.isMainBranch }?.id ?: "")) }
     var branchDropdownExpanded by remember { mutableStateOf(false) }
 
     // Granular permissions
@@ -441,8 +453,9 @@ fun StaffFormDialog(
     var canExportImportData by remember { mutableStateOf(initialUser?.canExportImportData ?: (role == UserRole.OWNER)) }
 
     fun applyRoleDefaults(r: UserRole) {
-        role = r
-        val template = User.defaultForRole("tmp", "tmp", r)
+        val allowedRole = if (isBranchManager) UserRole.CASHIER else r
+        role = allowedRole
+        val template = User.defaultForRole("tmp", "tmp", allowedRole)
         canSellPOS = template.canSellPOS
         canApplyDiscounts = template.canApplyDiscounts
         canManageInventory = template.canManageInventory
@@ -611,8 +624,8 @@ fun StaffFormDialog(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Assigned Branch Dropdown
-                if (branches.isNotEmpty()) {
+                // Assigned Branch Dropdown. Managers are permanently scoped to their own branch.
+                if (branches.isNotEmpty() && !isBranchManager) {
                     ExposedDropdownMenuBox(
                         expanded = branchDropdownExpanded,
                         onExpandedChange = { branchDropdownExpanded = !branchDropdownExpanded }
@@ -667,7 +680,7 @@ fun StaffFormDialog(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    UserRole.values().forEach { r ->
+                    (if (isBranchManager) listOf(UserRole.CASHIER) else UserRole.values().toList()).forEach { r ->
                         FilterChip(
                             selected = role == r,
                             onClick = { applyRoleDefaults(r) },
@@ -723,7 +736,9 @@ fun StaffFormDialog(
                 } else {
                     pin.isNotBlank() && pinValidation != null && pinValidation.isValid
                 }
-                val isFormValid = name.isNotBlank() && usernameFormatValid && !usernameConflict && isPinValid
+                val branchAllowed = if (isBranchManager) selectedBranchId == managerBranchId && managerBranchId.isNotBlank() else true
+                val roleAllowed = !isBranchManager || role == UserRole.CASHIER
+                val isFormValid = name.isNotBlank() && usernameFormatValid && !usernameConflict && isPinValid && branchAllowed && roleAllowed
 
                 Button(
                     onClick = {
@@ -739,8 +754,8 @@ fun StaffFormDialog(
                                 username = normalizedUsername,
                                 phone = phone.trim(),
                                 pinHash = finalPinHash,
-                                role = role,
-                                assignedBranchId = selectedBranchId,
+                                role = if (isBranchManager) UserRole.CASHIER else role,
+                                assignedBranchId = if (isBranchManager) managerBranchId else selectedBranchId,
                                 assignedBranchName = finalBranch?.name ?: "Main Store",
                                 profileColorHex = when (role) {
                                     UserRole.OWNER -> "#FF6B1A"
@@ -754,11 +769,11 @@ fun StaffFormDialog(
                                 canViewAnalytics = canViewAnalytics,
                                 canManageCustomers = canManageCustomers,
                                 canCollectDebt = canCollectDebt,
-                                canDeleteRecords = canDeleteRecords,
+                                canDeleteRecords = if (isBranchManager) false else canDeleteRecords,
                                 canExportReports = canExportReports,
-                                canManageCollaborators = canManageCollaborators,
-                                canManageShopSettings = canManageShopSettings,
-                                canExportImportData = canExportImportData
+                                canManageCollaborators = if (isBranchManager) false else canManageCollaborators,
+                                canManageShopSettings = if (isBranchManager) false else canManageShopSettings,
+                                canExportImportData = if (isBranchManager) false else canExportImportData
                             )
                             onSave(u)
                         }

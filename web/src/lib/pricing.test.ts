@@ -9,19 +9,20 @@ describe("BeBoss subscription pricing", () => {
     expect(calculateSubscriptionFee(2, 1, 1).monthly).toBe(10000);
     expect(calculateSubscriptionFee(5, 1, 1).monthly).toBe(20000);
   });
-  it("worker add-on: 2-3 = +2,000, 4-5 = +4,000, 7 workers = +6,000", () => {
+  it("charges 1,000 FRw for each worker after the first", () => {
+    expect(calculateSubscriptionFee(1, 2, 1).workerFee).toBe(1000);
     expect(calculateSubscriptionFee(1, 3, 1).workerFee).toBe(2000);
-    expect(calculateSubscriptionFee(1, 5, 1).workerFee).toBe(4000);
+    expect(calculateSubscriptionFee(1, 4, 1).workerFee).toBe(3000);
     expect(calculateSubscriptionFee(1, 7, 1).workerFee).toBe(6000);
   });
-  it("each extra device adds exactly 2,000 FRw even when a stale client rate is supplied", () => {
-    expect(calculateSubscriptionFee(1, 1, 1, 3).deviceFee).toBe(4000);
-    expect(calculateSubscriptionFee(1, 1, 1, 2, 500).deviceFee).toBe(2000);
-    expect(calculateSubscriptionFee(1, 1, 1, 2, 9000).deviceFee).toBe(2000);
+  it("each extra device adds exactly 1,000 FRw and ignores client rates", () => {
+    expect(calculateSubscriptionFee(1, 1, 1, 3).deviceFee).toBe(2000);
+    expect(calculateSubscriptionFee(1, 1, 1, 2, 500).deviceFee).toBe(1000);
+    expect(calculateSubscriptionFee(1, 1, 1, 2, 9000).deviceFee).toBe(1000);
   });
   it("3 months gets 10% off and 12 months 20% off", () => {
-    // matches the server-side trigger result verified against the database (43,200)
-    expect(calculateSubscriptionFee(2, 4, 3, 2).total).toBe(43200);
+    // 10,000 branch base + 3,000 workers + 1,000 device = 14,000/month; 10% off
+    expect(calculateSubscriptionFee(2, 4, 3, 2).total).toBe(37800);
     expect(calculateSubscriptionFee(1, 1, 12).total).toBe(48000);
     expect(calculateSubscriptionFee(1, 1, 12).tier).toBe("ANNUAL");
   });

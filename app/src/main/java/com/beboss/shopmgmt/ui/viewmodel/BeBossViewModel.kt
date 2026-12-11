@@ -891,7 +891,7 @@ class BeBossViewModel(application: Application) : AndroidViewModel(application) 
                 )
                 scheduleAutoBranchSync()
                 _snackbarMessage.emit(
-                    "Added device '${created.deviceName}' (Join Code: ${created.joinCode} • +2,000 FRw/mo)"
+                    "Added device '${created.deviceName}' (Join Code: ${created.joinCode} • +1,000 FRw/mo)"
                 )
                 onCreated(created)
             } catch (e: CancellationException) {
@@ -915,7 +915,7 @@ class BeBossViewModel(application: Application) : AndroidViewModel(application) 
                 )
                 scheduleAutoBranchSync()
                 _snackbarMessage.emit(
-                    if (isActive) "Shop device enabled (+2,000 FRw/mo when active)."
+                    if (isActive) "Shop device enabled (+1,000 FRw/mo when active)."
                     else "Shop device paused."
                 )
             } catch (e: CancellationException) {

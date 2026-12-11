@@ -32,7 +32,7 @@ data class ShopDevice(
     val branchName: String = "Main Store",
     val isOwnerPrimary: Boolean = false,
     val isActive: Boolean = true,
-    val monthlyFeeAddonRwf: Int = 2000,
+    val monthlyFeeAddonRwf: Int = 1000,
     val lastSyncedAt: Long = 0L,
     val syncedToSupabase: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),

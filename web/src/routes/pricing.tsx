@@ -27,7 +27,7 @@ export const Route = createFileRoute("/pricing")({
 function PricingPage() {
   const { t, p } = useI18n();
   const { data } = useSuspenseQuery(publicSiteQuery);
-  const rate = Number(data.config?.per_device_fee_rwf) || 2000;
+  const rate = Number(data.config?.per_device_fee_rwf) || 1000;
   const tiers = [5000, 10000, 20000].map((price, i) => ({ price, name: p.pricing.tiers[i]?.name ?? "", note: p.pricing.tiers[i]?.note ?? "" }));
   return (
     <SiteLayout>
