@@ -58,9 +58,9 @@ jobs:
         run: bash ./gradlew -p shared :linkReleaseFrameworkIosArm64
 
       - name: Set up Android SDK for the Android cross-check
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
-          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
       - name: Build Android app against the exact same shared Kotlin module
         run: bash ./gradlew :app:compileDebugKotlin
