@@ -92,32 +92,36 @@ export function applyIosAdminReleaseMetadata(
   appleOffer: IosAppStoreUpdate,
   adminRelease: IosAdminReleaseMetadata | null | undefined,
 ): IosAppStoreUpdate | null {
-  if (!adminRelease?.version || !adminRelease.storeUrl) return appleOffer;
+  if (!adminRelease?.version) return appleOffer;
   if (compareIosAppVersions(adminRelease.version, appleOffer.version) !== 0) return null;
 
-  let configuredUrl: URL;
-  let appleUrl: URL;
-  try {
-    configuredUrl = new URL(adminRelease.storeUrl);
-    appleUrl = new URL(appleOffer.trackViewUrl);
-  } catch {
-    return null;
-  }
+  let storeUrl = appleOffer.trackViewUrl;
+  if (adminRelease.storeUrl) {
+    let configuredUrl: URL;
+    let appleUrl: URL;
+    try {
+      configuredUrl = new URL(adminRelease.storeUrl);
+      appleUrl = new URL(appleOffer.trackViewUrl);
+    } catch {
+      return null;
+    }
 
-  if (
-    configuredUrl.protocol !== 'https:' ||
-    configuredUrl.hostname !== 'apps.apple.com' ||
-    !configuredUrl.pathname.includes('/app/') ||
-    configuredUrl.pathname !== appleUrl.pathname ||
-    appleUrl.protocol !== 'https:' ||
-    appleUrl.hostname !== 'apps.apple.com'
-  ) {
-    return null;
+    if (
+      configuredUrl.protocol !== 'https:' ||
+      configuredUrl.hostname !== 'apps.apple.com' ||
+      !configuredUrl.pathname.includes('/app/') ||
+      configuredUrl.pathname !== appleUrl.pathname ||
+      appleUrl.protocol !== 'https:' ||
+      appleUrl.hostname !== 'apps.apple.com'
+    ) {
+      return null;
+    }
+    storeUrl = configuredUrl.toString();
   }
 
   return {
     ...appleOffer,
-    trackViewUrl: configuredUrl.toString(),
+    trackViewUrl: storeUrl,
     releaseNotes: adminRelease.releaseNotes?.trim().slice(0, 3000) || appleOffer.releaseNotes,
   };
 }
