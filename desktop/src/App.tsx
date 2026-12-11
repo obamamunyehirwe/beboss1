@@ -741,7 +741,8 @@ function NativeDesktopApp() {
       const pending = await window.beBossDesktop.local.pending(latest.shopId);
       if (pending.length) {
         for (const queued of pending) {
-          normalized = mergeSnapshots(normalized, ensureSnapshot(queued.payload as Snapshot)).snapshot as Snapshot;
+          const queuedSnapshot = ensureSnapshot(queued.payload as Snapshot) ?? normalized;
+          normalized = mergeSnapshots(normalized, queuedSnapshot).snapshot as Snapshot;
         }
         normalized.metadata = { ...normalized.metadata, schemaVersion: 3, timestamp: Math.max(Date.now(), n(normalized.metadata?.timestamp)), exportedBy: "BeBoss Desktop · Branch Staff" };
         const uploaded = await callDesktopStaffAction(latest, "sync_upload", {
