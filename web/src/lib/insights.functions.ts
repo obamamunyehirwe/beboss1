@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { computeRetailInsights, decodeShareToken, extractShopRecords, mergeShareJson, parseShareToken, pickLatestChunkSet, type RetailInsights, type ShopRecords } from "./snapshot-analytics";
-import { invokeSupabaseEdgeFunction, requireAdminPermission, requireStaffRole, writeAudit, type AdminCtx } from "./admin-guard.server";
+import { invokeSupabaseEdgeFunction, requireAdminPermission, requireStaffRole, type AdminCtx } from "./admin-guard.server";
 
 const SNAPSHOT_PAGE_SIZE = 1000;
 
