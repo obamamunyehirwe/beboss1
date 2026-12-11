@@ -343,6 +343,9 @@ export type IosCloudSyncStatus = {
   branchId: string;
   branchName: string;
   canUpload: boolean;
+  subscriptionStatus: 'TRIAL' | 'ACTIVE' | 'EXPIRED' | 'SUSPENDED';
+  subscriptionExpiresAt: number;
+  serverTime: number;
   latestUpdatedAt: number;
   reason: string;
 };
@@ -449,18 +452,67 @@ export async function fetchIosLanSecret(): Promise<{ shopId: string; secret: str
   return { shopId: reply.shopId, secret: reply.secret, role: reply.role, branchId: reply.branchId || '' };
 }
 
+export type IosUnlockRedemption = {
+  redeemed: true;
+  alreadyRedeemed: boolean;
+  tier: string;
+  days: number;
+  amountRwf: number;
+  redeemedAt: number;
+  subscriptionStatus: 'ACTIVE';
+  subscriptionExpiresAt: number;
+  serverTime: number;
+};
+
+export async function redeemIosUnlockCode(code: string): Promise<IosUnlockRedemption> {
+  const normalized = code.trim();
+  if (!/^BB3-[A-Za-z0-9-]{20,500}$/.test(normalized)) {
+    throw new Error('Enter a complete signed BeBoss BB3 activation code.');
+  }
+  const reply = await postIosDeviceAction<{
+    ok: true;
+    redeemed: true;
+    alreadyRedeemed?: boolean;
+    tier: string;
+    days: number;
+    amountRwf: number;
+    redeemedAt: number;
+    subscriptionStatus: 'ACTIVE';
+    subscriptionExpiresAt: number;
+    serverTime: number;
+  }>('redeem_unlock_code', { code: normalized });
+  if (reply.redeemed !== true || reply.subscriptionStatus !== 'ACTIVE' ||
+      !Number.isFinite(Number(reply.subscriptionExpiresAt)) ||
+      Number(reply.subscriptionExpiresAt) <= Number(reply.serverTime || Date.now())) {
+    throw new Error('The server did not return a valid active BeBoss subscription after redemption.');
+  }
+  return {
+    redeemed: true,
+    alreadyRedeemed: reply.alreadyRedeemed === true,
+    tier: String(reply.tier || ''),
+    days: Math.max(1, Number(reply.days) || 1),
+    amountRwf: Math.max(0, Number(reply.amountRwf) || 0),
+    redeemedAt: Math.max(0, Number(reply.redeemedAt) || 0),
+    subscriptionStatus: 'ACTIVE',
+    subscriptionExpiresAt: Number(reply.subscriptionExpiresAt),
+    serverTime: Math.max(0, Number(reply.serverTime) || Date.now())
+  };
+}
+
 export async function getIosCloudSyncStatus(): Promise<IosCloudSyncStatus> {
   const credential = await getIosDeviceCredential();
   if (!credential) {
     return {
       ready: false, enrolledDevice: false, role: 'CASHIER', branchId: '', branchName: '',
-      canUpload: false, latestUpdatedAt: 0,
+      canUpload: false, subscriptionStatus: 'EXPIRED', subscriptionExpiresAt: 0,
+      serverTime: Date.now(), latestUpdatedAt: 0,
       reason: 'Enroll this iPhone with an active owner-issued device invitation first.'
     };
   }
   const reply = await postIosDeviceAction<{
     ok: true; role: IosCloudSyncStatus['role']; branchId: string; branchName: string;
-    canUpload: boolean; latestUpdatedAt: number; reason?: string;
+    canUpload: boolean; subscriptionStatus: IosCloudSyncStatus['subscriptionStatus'];
+    subscriptionExpiresAt: number; serverTime: number; latestUpdatedAt: number; reason?: string;
   }>('sync_status');
   return {
     ready: true,
@@ -469,6 +521,10 @@ export async function getIosCloudSyncStatus(): Promise<IosCloudSyncStatus> {
     branchId: reply.branchId || '',
     branchName: reply.branchName || '',
     canUpload: reply.canUpload === true,
+    subscriptionStatus: ['TRIAL', 'ACTIVE', 'EXPIRED', 'SUSPENDED'].includes(String(reply.subscriptionStatus).toUpperCase())
+      ? String(reply.subscriptionStatus).toUpperCase() as IosCloudSyncStatus['subscriptionStatus'] : 'EXPIRED',
+    subscriptionExpiresAt: Math.max(0, Number(reply.subscriptionExpiresAt) || 0),
+    serverTime: Math.max(0, Number(reply.serverTime) || Date.now()),
     latestUpdatedAt: Math.max(0, Number(reply.latestUpdatedAt) || 0),
     reason: reply.reason || 'This enrolled iPhone can securely synchronize its authorized shop data.'
   };
