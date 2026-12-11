@@ -8,9 +8,9 @@ import java.security.MessageDigest
 class AndroidAppReleaseTest {
     private val release = AndroidAppRelease(
         id = "2f9d4de0-a015-48ea-baa2-c61edb5dca72",
-        versionName = "2.6.0",
-        versionCode = 20L,
-        fileName = "BeBoss-2.6.0.apk",
+        versionName = "2.6.1",
+        versionCode = 21L,
+        fileName = "BeBoss-2.6.1.apk",
         sizeBytes = 1024L,
         sha256 = "a".repeat(64),
         minimumAndroid = "Android 7.0+",
@@ -19,9 +19,9 @@ class AndroidAppReleaseTest {
 
     @Test
     fun newerReleaseIsOfferedOnlyForHigherVersionCodes() {
-        assertTrue(release.isNewerThan(19L))
-        assertFalse(release.isNewerThan(20L))
+        assertTrue(release.isNewerThan(20L))
         assertFalse(release.isNewerThan(21L))
+        assertFalse(release.isNewerThan(22L))
     }
 
     @Test

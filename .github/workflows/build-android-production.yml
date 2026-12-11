@@ -102,7 +102,7 @@ jobs:
       - name: Upload signed production APK and checksum
         uses: actions/upload-artifact@v4
         with:
-          name: BeBoss-Android-2.6.0-${{ github.run_number }}
+          name: BeBoss-Android-2.6.1-${{ github.run_number }}
           path: |
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/apk/release/app-release.apk.sha256

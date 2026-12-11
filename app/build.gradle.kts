@@ -178,9 +178,9 @@ android {
     applicationId = "com.beboss.shopmgmt"
     minSdk = 24
     targetSdk = 36
-    // First direct-production secure build; no legacy migration install base is assumed.
-    versionCode = 20
-    versionName = "2.6.0"
+    // Next secure in-place update after the published 2.6.0 / versionCode 20 release.
+    versionCode = 21
+    versionName = "2.6.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

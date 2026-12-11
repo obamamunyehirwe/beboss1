@@ -501,8 +501,8 @@ function ReleasesPage() {
             <div className="min-w-0">
               <h3 className="font-semibold">Build the Android release locally</h3>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">Build the secure production variant locally using the BeBoss signing key. Do not upload a debug APK or the migration-only transition variant.</p>
-              <code className="mt-3 block overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs">.\\gradlew.bat :app:assembleSecureRelease</code>
-              <p className="mt-2 text-xs text-muted-foreground">First production build: <strong>2.6.0 / versionCode 20</strong>. Expected output: <code>app\\build\\outputs\\apk\\secure\\release\\app-secure-release.apk</code>. For every later release, increase the secure flavor version name/code, rebuild, and enter the exact same values below. Keep the .p12 keystore and passwords outside source control.</p>
+              <code className="mt-3 block overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs">.\\gradlew.bat :app:assembleRelease</code>
+              <p className="mt-2 text-xs text-muted-foreground">Next in-place update: <strong>2.6.1 / versionCode 21</strong> (published baseline: 2.6.0 / code 20). Expected output: <code>app\\build\\outputs\\apk\\release\\app-release.apk</code>. Build with the existing release-signing identity, verify its certificate matches the installed version, then publish these exact version values. Never uninstall the previous app or clear its data.</p>
             </div>
           </div>
         </div>
