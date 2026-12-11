@@ -171,6 +171,10 @@ export type Database = {
           apk_download_url: string
           apk_version: string
           id: string
+          ios_app_version: string
+          ios_app_build: string
+          ios_app_store_url: string
+          ios_release_notes: string
           mtn_momo_code: string
           mtn_momo_phone: string
           mtn_recipient_name: string
@@ -186,6 +190,10 @@ export type Database = {
           apk_download_url?: string
           apk_version?: string
           id?: string
+          ios_app_version?: string
+          ios_app_build?: string
+          ios_app_store_url?: string
+          ios_release_notes?: string
           mtn_momo_code?: string
           mtn_momo_phone?: string
           mtn_recipient_name?: string
@@ -201,6 +209,10 @@ export type Database = {
           apk_download_url?: string
           apk_version?: string
           id?: string
+          ios_app_version?: string
+          ios_app_build?: string
+          ios_app_store_url?: string
+          ios_release_notes?: string
           mtn_momo_code?: string
           mtn_momo_phone?: string
           mtn_recipient_name?: string
