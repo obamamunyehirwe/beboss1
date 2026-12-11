@@ -2795,6 +2795,7 @@ export async function redeemBB3Voucher(
     subscriptionExpiresAt: number;
     serverTime: number;
     redeemedAt: number;
+    alreadyRedeemed?: boolean;
   }
 ): Promise<VoucherRedemptionResult> {
   if (!actor.isActive || actor.role !== 'OWNER') {
@@ -2815,7 +2816,9 @@ export async function redeemBB3Voucher(
   const previousClock = await first<Row>('SELECT value FROM app_meta WHERE key=?', ['voucher_clock_highwater_ms']);
   const lastTrustedNow = Number(previousClock?.value || 0);
   const effectiveTrustedNow = Math.max(trustedNow, lastTrustedNow);
-  const validation = verifyBB3Voucher(voucherInput, username, phone, effectiveTrustedNow);
+  const validation = verifyBB3Voucher(
+    voucherInput, username, phone, effectiveTrustedNow, authoritative.alreadyRedeemed === true
+  );
   if (!validation.valid) throw new Error(validation.message);
 
   const tierNames: Record<string, string> = {
