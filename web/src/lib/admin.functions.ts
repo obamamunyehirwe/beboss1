@@ -998,6 +998,18 @@ const configSchema = z.object({
   apk_download_url: z.string().trim().max(500),
   apk_version: z.string().trim().max(20),
   min_app_version: z.string().trim().max(20),
+  ios_app_version: z.string().trim().max(20).regex(/^\d+(?:\.\d+){1,2}$/, "Enter a valid iOS marketing version."),
+  ios_app_build: z.string().trim().max(20).regex(/^\d+$/, "Enter a numeric iOS build number."),
+  ios_app_store_url: z.string().trim().max(500).refine((value) => {
+    if (!value) return true;
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === "https:" && parsed.hostname === "apps.apple.com" && parsed.pathname.includes("/app/");
+    } catch {
+      return false;
+    }
+  }, "Use the official HTTPS apps.apple.com listing URL."),
+  ios_release_notes: z.string().trim().max(3000),
   support_email: z.string().trim().max(200),
 });
 
