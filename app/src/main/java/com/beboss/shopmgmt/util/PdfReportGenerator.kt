@@ -459,110 +459,160 @@ object PdfReportGenerator {
 
         pdfDoc.finishPage(page)
 
-        if (branchMetrics.isNotEmpty() || staffMetrics.isNotEmpty() || customerAgingSummary.entries.isNotEmpty() || reorderSuggestions.isNotEmpty()) {
-            val biPageInfo = PdfDocument.PageInfo.Builder(595, 842, 2).create()
-            val biPage = pdfDoc.startPage(biPageInfo)
-            val biCanvas = biPage.canvas
+        data class BiPdfRow(
+            val label: String,
+            val count: String,
+            val amount: String,
+            val status: String
+        )
+        val biSections = buildList<Pair<String, List<BiPdfRow>>> {
+            if (branchMetrics.isNotEmpty()) add(
+                "BRANCH PERFORMANCE" to branchMetrics.sortedByDescending { it.revenue }.map { metric ->
+                    BiPdfRow(
+                        label = "${metric.branchName} · ${metric.branchCode}",
+                        count = "${metric.salesCount} sales",
+                        amount = ReceiptGenerator.formatMoney(metric.revenue, profile),
+                        status = if (includeFinancials) "${metric.performanceScore}/100" else metric.operationalStatus
+                    )
+                }
+            )
+            if (staffMetrics.isNotEmpty()) add(
+                "WORKER PERFORMANCE BY BRANCH" to staffMetrics.sortedWith(
+                    compareBy<StaffPerformanceMetric> { it.branchName }.thenByDescending { it.revenue }
+                ).map { metric ->
+                    BiPdfRow(
+                        label = "${metric.cashierName} · ${metric.branchName}",
+                        count = "${metric.salesCount} sales",
+                        amount = ReceiptGenerator.formatMoney(metric.avgOrderValue, profile),
+                        status = if (includeFinancials) "${metric.performanceScore}/100" else "Staff performance"
+                    )
+                }
+            )
+            if (customerAgingSummary.entries.isNotEmpty()) add(
+                "CUSTOMER RECEIVABLES & CREDIT RISK" to customerAgingSummary.entries
+                    .sortedWith(compareByDescending<CustomerAgingEntry> { it.isOverLimit }.thenByDescending { it.debtBalance })
+                    .map { entry ->
+                        BiPdfRow(
+                            label = "${entry.customerName} · ${entry.phone}",
+                            count = "${entry.oldestUnpaidDays} days",
+                            amount = ReceiptGenerator.formatMoney(entry.debtBalance, profile),
+                            status = if (entry.isOverLimit) "OVER CREDIT LIMIT" else entry.agingBucket
+                        )
+                    }
+            )
+            if (reorderSuggestions.isNotEmpty()) add(
+                "DEMAND-BASED REORDER RECOMMENDATIONS" to reorderSuggestions.sortedWith(
+                    compareBy<ReorderSuggestion> {
+                        when (it.urgency.uppercase()) {
+                            "CRITICAL" -> 0
+                            "REORDER" -> 1
+                            else -> 2
+                        }
+                    }.thenByDescending { it.suggestedOrderQty }
+                ).map { suggestion ->
+                    BiPdfRow(
+                        label = "${suggestion.productName} · ${suggestion.branchId}",
+                        count = "Stock ${suggestion.currentStock.toInt()}",
+                        amount = "Order ${suggestion.suggestedOrderQty.toInt()} ${suggestion.unit}",
+                        status = "${suggestion.urgency} · ${suggestion.forecastConfidence}"
+                    )
+                }
+            )
+        }
+
+        if (biSections.isNotEmpty()) {
+            var pageNumber = 2
+            var biPage = pdfDoc.startPage(PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
+            var biCanvas = biPage.canvas
             val biPaint = Paint().apply { isAntiAlias = true }
-            biPaint.color = primaryOrange
-            biCanvas.drawRect(0f, 0f, 595f, 68f, biPaint)
-            biPaint.color = Color.WHITE
-            biPaint.textSize = 17f
-            biPaint.typeface = Typeface.DEFAULT_BOLD
-            biCanvas.drawText("BRANCH, TEAM & OPERATIONS INTELLIGENCE", 30f, 34f, biPaint)
-            biPaint.textSize = 10f
-            biPaint.typeface = Typeface.DEFAULT
-            biCanvas.drawText("Generated ${SimpleDateFormat("dd MMM yyyy HH:mm", Locale.getDefault()).format(Date())}", 30f, 52f, biPaint)
-            var y = 94f
-            fun section(title: String) {
+
+            fun drawBiPageHeader() {
                 biPaint.color = primaryOrange
-                biPaint.textSize = 12.5f
+                biCanvas.drawRect(0f, 0f, 595f, 68f, biPaint)
+                biPaint.color = Color.WHITE
+                biPaint.textSize = 16f
                 biPaint.typeface = Typeface.DEFAULT_BOLD
-                biCanvas.drawText(title, 30f, y, biPaint)
-                y += 14f
+                biCanvas.drawText("BRANCH, TEAM & OPERATIONS INTELLIGENCE", 30f, 32f, biPaint)
+                biPaint.textSize = 9.5f
+                biPaint.typeface = Typeface.DEFAULT
+                biCanvas.drawText(
+                    "Generated ${SimpleDateFormat("dd MMM yyyy HH:mm", Locale.getDefault()).format(Date())} · Page $pageNumber",
+                    30f, 51f, biPaint
+                )
+            }
+
+            var y = 94f
+            fun drawSectionHeader(title: String) {
+                biPaint.color = primaryOrange
+                biPaint.textSize = 11.5f
+                biPaint.typeface = Typeface.DEFAULT_BOLD
+                biCanvas.drawText(title.take(60), 30f, y, biPaint)
+                y += 15f
                 biPaint.color = darkInk
                 biCanvas.drawRoundRect(RectF(30f, y - 11f, 565f, y + 10f), 4f, 4f, biPaint)
                 biPaint.color = Color.WHITE
-                biPaint.textSize = 9f
+                biPaint.textSize = 8.5f
                 biPaint.typeface = Typeface.DEFAULT_BOLD
                 biCanvas.drawText("BRANCH / PERSON / ITEM", 40f, y + 3f, biPaint)
-                biCanvas.drawText("SALES / STOCK", 270f, y + 3f, biPaint)
+                biCanvas.drawText("COUNT / STOCK", 275f, y + 3f, biPaint)
                 biCanvas.drawText("REVENUE / ORDER", 365f, y + 3f, biPaint)
                 biCanvas.drawText("RATING / STATUS", 475f, y + 3f, biPaint)
                 y += 22f
             }
-            fun row(label: String, count: String, amount: String, status: String) {
+
+            fun drawBiRow(row: BiPdfRow) {
                 biPaint.color = if (((y.toInt() / 22) % 2) == 0) lightGray else Color.WHITE
                 biCanvas.drawRect(30f, y - 12f, 565f, y + 11f, biPaint)
                 biPaint.color = darkInk
-                biPaint.textSize = 9f
+                biPaint.textSize = 8.4f
                 biPaint.typeface = Typeface.DEFAULT_BOLD
-                biCanvas.drawText(label.take(34), 40f, y + 3f, biPaint)
+                biCanvas.drawText(row.label.take(42), 40f, y + 3f, biPaint)
                 biPaint.typeface = Typeface.DEFAULT
                 biPaint.color = grayMedium
-                biCanvas.drawText(count.take(14), 270f, y + 3f, biPaint)
+                biCanvas.drawText(row.count.take(15), 275f, y + 3f, biPaint)
                 biPaint.color = darkInk
-                biCanvas.drawText(amount.take(17), 365f, y + 3f, biPaint)
+                biCanvas.drawText(row.amount.take(17), 365f, y + 3f, biPaint)
                 biPaint.color = grayMedium
-                biCanvas.drawText(status.take(16), 475f, y + 3f, biPaint)
+                biCanvas.drawText(row.status.take(17), 475f, y + 3f, biPaint)
                 y += 22f
             }
 
-            if (branchMetrics.isNotEmpty() && y < 700f) {
-                section("BRANCH PERFORMANCE")
-                branchMetrics.sortedByDescending { it.revenue }.take(7).forEach { metric ->
-                    if (y < 720f) row(
-                        metric.branchName + " · " + metric.branchCode,
-                        metric.salesCount.toString(),
-                        ReceiptGenerator.formatMoney(metric.revenue, profile),
-                        if (includeFinancials) "${metric.performanceScore}/100" else metric.operationalStatus
-                    )
-                }
-            }
-            if (staffMetrics.isNotEmpty() && y < 700f) {
-                section("WORKER PERFORMANCE BY BRANCH")
-                staffMetrics.sortedByDescending { it.revenue }.take(8).forEach { metric ->
-                    if (y < 720f) row(
-                        metric.cashierName + " · " + metric.branchName,
-                        metric.salesCount.toString(),
-                        ReceiptGenerator.formatMoney(metric.avgOrderValue, profile),
-                        if (includeFinancials) "${metric.performanceScore}/100" else "Staff performance"
-                    )
-                }
-            }
-            if (customerAgingSummary.entries.isNotEmpty() && y < 700f) {
-                section("CUSTOMER RECEIVABLES & CREDIT RISK")
-                val buckets = listOf(
-                    "0–30 days" to customerAgingSummary.bucket0To30,
-                    "31–60 days" to customerAgingSummary.bucket31To60,
-                    "61–90 days" to customerAgingSummary.bucket61To90,
-                    "90+ days" to customerAgingSummary.bucket90Plus
+            fun startNextBiPage() {
+                biPaint.color = grayMedium
+                biPaint.textSize = 8f
+                biPaint.typeface = Typeface.DEFAULT
+                biCanvas.drawText(
+                    "BeBoss enterprise BI · Historical and synchronized operational data",
+                    30f, 810f, biPaint
                 )
-                buckets.forEach { (label, amount) ->
-                    if (y < 720f) row(label, "", ReceiptGenerator.formatMoney(amount, profile), "AGING BUCKET")
-                }
-                if (y < 720f) row(
-                    "Total receivables · ${customerAgingSummary.overLimitCount} over limit",
-                    customerAgingSummary.entries.size.toString(),
-                    ReceiptGenerator.formatMoney(customerAgingSummary.totalReceivable, profile),
-                    "CREDIT RISK"
-                )
+                pdfDoc.finishPage(biPage)
+                pageNumber += 1
+                biPage = pdfDoc.startPage(PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
+                biCanvas = biPage.canvas
+                drawBiPageHeader()
+                y = 94f
             }
-            if (reorderSuggestions.isNotEmpty() && y < 700f) {
-                section("DEMAND-BASED REORDER RECOMMENDATIONS")
-                reorderSuggestions.take(7).forEach { suggestion ->
-                    if (y < 720f) row(
-                        suggestion.productName + " · " + suggestion.branchId,
-                        "Stock ${suggestion.currentStock.toInt()}",
-                        "Order ${suggestion.suggestedOrderQty.toInt()}",
-                        suggestion.forecastConfidence
-                    )
+
+            drawBiPageHeader()
+            biSections.forEach { (title, rows) ->
+                if (y > 740f) startNextBiPage()
+                drawSectionHeader(title)
+                rows.forEach { row ->
+                    if (y > 770f) {
+                        startNextBiPage()
+                        drawSectionHeader("$title (CONTINUED)")
+                    }
+                    drawBiRow(row)
                 }
+                y += 12f
             }
             biPaint.color = grayMedium
-            biPaint.textSize = 8.5f
+            biPaint.textSize = 8f
             biPaint.typeface = Typeface.DEFAULT
-            biCanvas.drawText("BeBoss enterprise BI · Historical and live metrics from the local synchronized ledger", 30f, 810f, biPaint)
+            biCanvas.drawText(
+                "BeBoss enterprise BI · Historical and synchronized operational data",
+                30f, 810f, biPaint
+            )
             pdfDoc.finishPage(biPage)
         }
 
