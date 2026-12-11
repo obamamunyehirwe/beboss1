@@ -940,6 +940,9 @@ private fun BeBossMainContent(
                                 onSelectActiveBranch = { branchId -> viewModel.selectBranch(branchId) },
                                 onSaveUser = { u -> viewModel.saveUser(u) },
                                 onDeleteUser = { uId -> viewModel.deleteUser(uId) },
+                                onCreateCashierInvite = { fullName, username, phone, onCreated ->
+                                    viewModel.createBranchCashierInvitation(fullName, username, phone, onCreated)
+                                },
                                 onImportPackage = { summary -> viewModel.importShopPackage(summary) },
                                 onImportBranchToken = { token, onDone -> viewModel.importBranchShareToken(token, onDone) },
                                 onRequestLegacyShareOtp = { onDone -> viewModel.requestLegacyBranchShareOtp(onDone) },
