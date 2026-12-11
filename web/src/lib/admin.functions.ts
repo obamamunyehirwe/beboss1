@@ -348,13 +348,14 @@ export const directAutoUnlock = createServerFn({ method: "POST" })
     }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
+    await requireAdmin(ctx);
     const { data: req, error } = await ctx.supabase
       .from("payment_requests")
-      .select("id,shop_name,owner_username,owner_phone,provider,payer_phone,payer_full_name,amount_rwf,duration_months,branch_count,worker_count,device_count,fee_per_device_rwf,payment_time_ms,payment_note,status,approval_mode,generated_unlock_code,verified_by_admin,rejection_reason,source,created_at,updated_at,gateway_provider,gateway_reference,gateway_transaction_id,gateway_amount_rwf,gateway_currency,gateway_verified_at")
+      .select("id,shop_name,owner_username,owner_phone,provider,payer_phone,payer_full_name,amount_rwf,duration_months,branch_count,worker_count,device_count,status,approval_mode,generated_unlock_code,created_at,gateway_provider,gateway_reference,gateway_transaction_id,gateway_amount_rwf,gateway_currency,gateway_verified_at")
       .eq("id", data.requestId)
       .maybeSingle();
     if (error || !req) throw new Error("Payment request not found.");
+
     const gatewayVerified = Number(req.gateway_verified_at) > 0 &&
       String(req.gateway_currency ?? "") === "RWF" &&
       Number(req.gateway_amount_rwf) === Number(req.amount_rwf) &&
@@ -362,139 +363,53 @@ export const directAutoUnlock = createServerFn({ method: "POST" })
       Boolean(String(req.gateway_transaction_id ?? "").trim());
     const manualVerificationNote = String(data.verificationNote ?? "").trim();
     const alreadyFinalized = req.status === "APPROVED";
-    if (!alreadyFinalized && !gatewayVerified && (data.providerVerified !== true || manualVerificationNote.length < 5)) {
+    if (!alreadyFinalized && !gatewayVerified &&
+        (data.providerVerified !== true || manualVerificationNote.length < 5)) {
       throw new Error("This payment has no verified gateway settlement. Record the provider transaction check before activating the shop.");
     }
     const verificationNote = gatewayVerified
       ? `Automated ${String(req.gateway_provider)} verification: reference ${String(req.gateway_reference)}; transaction ${String(req.gateway_transaction_id)}; amount ${Number(req.gateway_amount_rwf)} RWF; verified ${new Date(Number(req.gateway_verified_at)).toISOString()}.`
       : manualVerificationNote;
 
-    const { shopId } = await requireRegisteredPaymentShop(ctx, req);
-    const feePerDeviceRwf = 2_000;
+    await requireRegisteredPaymentShop(ctx, req);
     const calc = calculateSubscriptionFee(
       req.branch_count,
       req.worker_count,
       req.duration_months,
       req.device_count || 1,
-      feePerDeviceRwf,
     );
     if (Number(req.amount_rwf) !== calc.total) {
       throw new Error(`Payment amount mismatch. Submitted ${Number(req.amount_rwf || 0)} FRw; this plan calculates to ${calc.total} FRw. Refresh and verify the payment details before activating the shop.`);
     }
 
-    if (req.status === "APPROVED") {
-      if (req.approval_mode !== "DIRECT_AUTO_UNLOCK" || req.generated_unlock_code) {
-        throw new Error("This payment has already been approved with a BB3 code or another approval method.");
-      }
-      const existingShop = await getShop(ctx, shopId);
-      if (!existingShop || String(existingShop.subscription_status) !== "ACTIVE") {
-        throw new Error("The payment is marked as directly approved, but the shop is not active. Refresh the shop record and contact the master administrator.");
-      }
-      return {
-        direct: true,
-        alreadyApproved: true,
-        days: calc.days,
-        tier: calc.tier,
-        total: calc.total,
-        expiresAt: Number(existingShop.subscription_expires_at ?? 0),
-        shopName: req.shop_name,
-        username: req.owner_username,
-        phone: String(req.payer_phone || req.owner_phone),
-      };
+    // The database function locks the payment and shop rows, re-checks the
+    // server price and master-admin identity, then commits both state changes
+    // together with their sensitive-row audit events.
+    const { data: activationRows, error: activationError } = await ctx.supabase.rpc(
+      "admin_direct_auto_unlock_payment_atomic",
+      { p_request_id: req.id, p_verification_note: verificationNote },
+    );
+    if (activationError) {
+      throw new Error(activationError.message || "The verified payment could not be atomically applied to the shop entitlement.");
     }
-    if (![ "PENDING_VERIFICATION", "REJECTED" ].includes(String(req.status))) {
-      throw new Error(`This payment claim is ${String(req.status).toLowerCase().replaceAll("_", " ")} and cannot be directly approved.`);
-    }
-
-    const now = Date.now();
-    const claim = await ctx.supabase
-      .from("payment_requests")
-      .update({
-        status: "APPROVED",
-        approval_mode: "DIRECT_AUTO_UNLOCK",
-        generated_unlock_code: "",
-        verified_by_admin: admin.label,
-        admin_verification_note: verificationNote,
-        rejection_reason: "",
-        updated_at: now,
-      })
-      .eq("id", req.id)
-      .eq("status", req.status)
-      .select("id")
-      .maybeSingle();
-
-    if (claim.error || !claim.data) {
-      const { data: latest } = await ctx.supabase
-        .from("payment_requests")
-        .select("status,approval_mode,generated_unlock_code")
-        .eq("id", req.id)
-        .maybeSingle();
-      if (latest?.status === "APPROVED" &&
-          latest.approval_mode === "DIRECT_AUTO_UNLOCK" &&
-          !latest.generated_unlock_code) {
-        const currentShop = await getShop(ctx, shopId);
-        if (currentShop?.subscription_status === "ACTIVE") {
-          return {
-            direct: true,
-            alreadyApproved: true,
-            days: calc.days,
-            tier: calc.tier,
-            total: calc.total,
-            expiresAt: Number(currentShop.subscription_expires_at ?? 0),
-            shopName: req.shop_name,
-            username: req.owner_username,
-            phone: String(req.payer_phone || req.owner_phone),
-          };
-        }
-      }
-      if ((latest?.status === "APPROVED" || latest?.status === "REDEEMED") && latest.generated_unlock_code) {
-        throw new Error(latest.status === "REDEEMED"
-          ? "This payment was already redeemed with its existing unlock code. A second cloud activation was not performed."
-          : "This payment was already approved with an unlock code. Deliver the existing code instead of activating it a second time.");
-      }
-      throw new Error("The payment changed while direct activation was being saved. Refresh the queue and inspect the current status.");
-    }
-
-    let expiresAt: number;
-    try {
-      expiresAt = await activateShop(ctx, shopId, {
-        addDays: calc.days,
-        branches: req.branch_count,
-        workers: req.worker_count,
-        devices: req.device_count || 1,
-        monthly: calc.monthly,
-        autoUnlock: true,
-      });
-    } catch (activationError) {
-      await ctx.supabase
-        .from("payment_requests")
-        .update({
-          status: req.status,
-          approval_mode: req.approval_mode || "",
-          generated_unlock_code: req.generated_unlock_code || "",
-          verified_by_admin: req.verified_by_admin || "",
-          rejection_reason: req.rejection_reason || "",
-          updated_at: Date.now(),
-        })
-        .eq("id", req.id)
-        .eq("status", "APPROVED")
-        .eq("approval_mode", "DIRECT_AUTO_UNLOCK");
-      throw new Error(`Payment was verified, but direct shop activation did not complete. The claim was returned for retry: ${activationError instanceof Error ? activationError.message : "activation failed"}`);
+    const activation = Array.isArray(activationRows) ? activationRows[0] : activationRows;
+    const expiresAt = Number(activation?.subscription_expires_at);
+    if (!activation || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      throw new Error("BeBoss Cloud did not confirm an active subscription after direct payment approval.");
     }
 
     return {
       direct: true,
-      alreadyApproved: false,
-      days: calc.days,
+      alreadyApproved: activation.already_approved === true,
+      days: Number(activation.days) || calc.days,
       tier: calc.tier,
-      total: calc.total,
+      total: Number(activation.total_rwf) || calc.total,
       expiresAt,
       shopName: req.shop_name,
       username: req.owner_username,
       phone: String(req.payer_phone || req.owner_phone),
     };
   });
-
 export const rejectPayment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: { requestId: string; reason: string }) => z.object({ requestId: z.string().min(1).max(200), reason: z.string().max(500) }).parse(d))

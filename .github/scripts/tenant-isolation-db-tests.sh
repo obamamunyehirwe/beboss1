@@ -127,6 +127,8 @@ echo "Running normalized owner Auth phone lookup regression tests."
 psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/owner_auth_phone_lookup.sql
 echo "Running payment gateway state-transition regression tests."
 psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/payment_gateway_state_transitions.sql
+echo "Running atomic direct-admin payment unlock regression tests."
+psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/payment_direct_auto_unlock_atomicity.sql
 echo "Running MTN MoMo server-only provider ledger regression tests."
 psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/mtn_momo_collection_provider.sql
 echo "Tenant-isolation database regression tests passed."
