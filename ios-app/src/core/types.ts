@@ -289,7 +289,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permissions> = {
     canSellPOS: true, canApplyDiscounts: true, canManageInventory: true,
     canViewCostAndProfit: true, canViewAnalytics: true, canManageCustomers: true,
     canCollectDebt: true, canDeleteRecords: false, canExportReports: true,
-    canManageCollaborators: false, canManageShopSettings: false, canExportImportData: false
+    canManageCollaborators: true, canManageShopSettings: false, canExportImportData: false
   },
   CASHIER: {
     canSellPOS: true, canApplyDiscounts: false, canManageInventory: false,
