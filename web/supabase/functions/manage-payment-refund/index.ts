@@ -244,18 +244,26 @@ Deno.serve(async (request: Request) => {
     }
 
     const finalized = await finalize(reservation.refund_id, state, providerRefundId, providerStatus);
-    await db("admin_audit_logs", {
-      method: "POST",
-      headers: { Prefer: "return=minimal" },
-      body: JSON.stringify({
-        id: crypto.randomUUID(),
-        admin_email: admin.email,
-        action: "GATEWAY_REFUND_" + state,
-        target_id: requestId,
-        details: "Refund " + reservation.refund_id + ": " + amount + " RWF; provider " + reservation.provider + "; status " + providerStatus + ".",
-        created_at: Date.now(),
-      }),
-    });
+    // The payment_gateway_refunds database trigger writes the authoritative audit
+    // event atomically with finalize_payment_gateway_refund. This second, richer
+    // log is supplementary only and must never turn a committed refund into a
+    // failed HTTP response that could encourage an unsafe operator retry.
+    try {
+      await db("admin_audit_logs", {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          id: crypto.randomUUID(),
+          admin_email: admin.email,
+          action: "GATEWAY_REFUND_" + state,
+          target_id: requestId,
+          details: "Refund " + reservation.refund_id + ": " + amount + " RWF; provider " + reservation.provider + "; status " + providerStatus + ".",
+          created_at: Date.now(),
+        }),
+      });
+    } catch {
+      console.error("[manage-payment-refund] Supplementary audit insert failed; atomic refund-state audit remains committed.");
+    }
     return response(state === "PENDING" ? 202 : 200, { ok: true, refund: finalized });
   } catch (error) {
     console.error("[manage-payment-refund]", error);
