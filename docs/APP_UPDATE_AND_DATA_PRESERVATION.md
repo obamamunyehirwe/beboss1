@@ -40,10 +40,14 @@ The script refuses to run when the package ID, increasing version code, signing-
 
 ### Windows, macOS and Linux desktop
 
-1. Admin publishes a signed platform installer in **Admin → App Releases → Desktop releases**.
-2. BeBoss checks the server-side public release endpoint and validates the platform, newer semantic version, installer filename, size metadata, SHA-256 format and trusted same-origin HTTPS download URL. The current desktop client does not independently re-hash the downloaded installer bytes, so do not describe the download as client-side checksum-verified.
-3. The app opens the BeBoss installer download from the trusted release endpoint. The user runs the installer over the existing installation. Windows uses the current-user NSIS in-place upgrade; macOS uses the signed/notarized app bundle; Linux replaces the distributed AppImage.
-4. The present desktop flow is a **user-approved installer update**, not a silent Tauri binary updater. Do not describe it as an automatic background install. Tauri's native updater must remain disabled until a separate updater keypair, signed updater artifacts and release endpoint are provisioned.
+1. Admin publishes a platform-specific release in **Admin → App Releases → Desktop releases**. The client polls the public release endpoint and presents **Update now** and **Later**; it never installs a release without the user's action.
+2. The native updater command revalidates the official HTTPS download URL, platform extension, version, expected size and SHA-256 metadata before touching the installed application.
+3. **Windows:** BeBoss downloads the NSIS installer, requires a valid Windows Authenticode signature, independently checks the exact byte count and SHA-256, then starts the current-user installer. NSIS upgrades the existing installation; do not uninstall first.
+4. **macOS:** BeBoss downloads the DMG, verifies its exact size and SHA-256, asks Gatekeeper to assess it, then opens the verified disk image. Quit BeBoss, drag the updated app over the existing app in Applications and choose **Replace**. Do not uninstall or delete the existing app data.
+5. **Linux AppImage:** BeBoss verifies the downloaded AppImage's size and SHA-256, stages it beside the currently running AppImage, and starts a helper that waits for BeBoss to exit, atomically replaces that same AppImage file and relaunches it. If the desktop installation is not running from an AppImage, the verified download is retained and the user is told to replace the existing package manually; the running installation is not modified.
+6. All three native flows preserve the user's application-data directories, SQLCipher database, operating-system credential vault and pending sync queue. A failed download, size/hash check or platform trust check stops before replacement. The app does not force-close during an active sale; the Linux replacement completes after the user closes the app.
+
+The desktop update command is now a **verified native package update flow**, not the Tauri updater plugin. Windows Authenticode and macOS Gatekeeper provide platform publisher trust in addition to the HTTPS release metadata and byte-level hash checks. Linux AppImage updates currently rely on the official HTTPS release metadata and SHA-256 integrity check; they do not have a separate detached GPG signature check in the running client.
 
 ## Release pipeline credentials and publication gates
 
