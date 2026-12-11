@@ -225,6 +225,112 @@ async function enrollDevice(req: Request, body: Row, config: { url: string; publ
   };
 }
 
+async function enrollDeviceFromInvitation(
+  body: Row,
+  config: { url: string; serviceKey: string; publishableKey: string },
+  admin: ReturnType<typeof createClient>
+) {
+  const username = text(body.username).trim().toLowerCase();
+  const phone = ownerPhoneE164(text(body.phone));
+  const shopId = ownerKey(username, phone);
+  const deviceId = text(body.deviceId).trim();
+  const deviceName = text(body.deviceName).trim().slice(0, 120);
+  const joinCode = text(body.joinCode).trim().toUpperCase();
+  if (!/^IOS:[0-9a-fA-F-]{36}$/.test(deviceId) || !deviceName ||
+      !/^[A-Z0-9-]{8,100}$/.test(joinCode)) {
+    throw new Error("The iPhone identity, shop details or single-use invitation code is invalid.");
+  }
+
+  const { data: shop, error: shopError } = await admin.from("shop_accounts")
+    .select("id,shop_name,owner_name,owner_username,owner_phone,remote_kill_switch")
+    .eq("id", shopId).maybeSingle();
+  if (shopError || !shop || shop.remote_kill_switch === true ||
+      text(shop.owner_username).trim().toLowerCase() !== username ||
+      normalizePhone(text(shop.owner_phone)) !== normalizePhone(phone)) {
+    throw new Error("The shop username and registered phone do not identify an available BeBoss business.");
+  }
+
+  // The invitation is the enrolment authority. SQL guarantees that only an owner
+  // or the manager for the target branch can issue it, and that its hash is
+  // one-time, expires quickly, and is bound to one pre-authorized device slot.
+  const tenantAdmin = createClient(config.url, config.serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { "X-Shop-Sync-Key": shopId } }
+  });
+  const { data: redeemed, error: redeemError } = await tenantAdmin.rpc("redeem_shop_device_invite", {
+    p_shop_sync_key: shopId,
+    p_code_hash: await sha256Hex(joinCode),
+    p_device_id: deviceId,
+    p_device_name: deviceName
+  });
+  const device = redeemed && typeof redeemed === "object" ? redeemed as Row : null;
+  if (redeemError || !device) {
+    throw new Error("This invitation is invalid, expired, already used, revoked, or no longer assigned to an available device slot.");
+  }
+
+  const deviceRecordId = text(device.id);
+  const assignedUserId = text(device.assigned_user_id);
+  const role = text(device.role).toUpperCase();
+  const branchId = text(device.branch_id);
+  if (!deviceRecordId || !assignedUserId || !["MANAGER", "CASHIER"].includes(role) || !branchId) {
+    throw new Error("The invitation did not resolve to an active branch staff assignment.");
+  }
+  const [assignedResult, branchResult] = await Promise.all([
+    admin.from("shop_users")
+      .select("user_id,username,full_name,phone,role,is_active,assigned_branch_id,assigned_branch_name")
+      .eq("shop_sync_key", shopId).eq("user_id", assignedUserId).maybeSingle(),
+    admin.from("shop_branches").select("id,name,is_active")
+      .eq("shop_sync_key", shopId).eq("id", branchId).maybeSingle()
+  ]);
+  const assigned = assignedResult.data as Row | null;
+  const branch = branchResult.data as Row | null;
+  if (assignedResult.error || !assigned || assigned.is_active !== true ||
+      text(assigned.role).toUpperCase() !== role ||
+      text(assigned.assigned_branch_id) !== branchId ||
+      branchResult.error || !branch || branch.is_active !== true ||
+      !text(assigned.username).trim()) {
+    throw new Error("The assigned staff account or branch is inactive, mismatched, or has been revoked.");
+  }
+
+  const accessToken = createDeviceToken();
+  const refreshToken = createDeviceToken();
+  const now = Date.now();
+  const accessExpiresAt = now + DEVICE_ACCESS_TTL_MS;
+  const refreshExpiresAt = now + DEVICE_REFRESH_TTL_MS;
+  const { data: issued, error: issueError } = await admin.rpc("issue_android_device_credential", {
+    p_shop_id: shopId,
+    p_device_id: deviceId,
+    p_device_record_id: deviceRecordId,
+    p_access_token_hash: await sha256Hex(accessToken),
+    p_refresh_token_hash: await sha256Hex(refreshToken),
+    p_access_expires_at: accessExpiresAt,
+    p_refresh_expires_at: refreshExpiresAt
+  });
+  if (issueError || !issued || (issued as Row).issued !== true) {
+    throw new Error("The secure device credential could not be issued for this invitation.");
+  }
+  return {
+    ok: true,
+    shopId,
+    shopName: text(shop.shop_name),
+    ownerUsername: username,
+    ownerPhone: text(shop.owner_phone),
+    deviceId,
+    deviceRecordId,
+    assignedUserId,
+    assignedUsername: text(assigned.username).trim().toLowerCase(),
+    assignedUserName: text(assigned.full_name),
+    assignedPhone: text(assigned.phone),
+    role,
+    branchId,
+    branchName: text(branch.name || assigned.assigned_branch_name),
+    accessToken,
+    refreshToken,
+    accessExpiresAt,
+    refreshExpiresAt
+  };
+}
+
 async function refreshDevice(body: Row, admin: ReturnType<typeof createClient>) {
   const shopId = text(body.shopId).trim();
   const deviceId = text(body.deviceId).trim();
@@ -1463,6 +1569,10 @@ Deno.serve(async (req: Request) => {
     const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
     if (body.action === "enroll") {
       const result = await enrollDevice(req, body, { url, serviceKey, publishableKey }, admin);
+      return json(200, result);
+    }
+    if (body.action === "enroll_invite") {
+      const result = await enrollDeviceFromInvitation(body, { url, serviceKey, publishableKey }, admin);
       return json(200, result);
     }
     if (body.action === "refresh") {
