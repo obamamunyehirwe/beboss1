@@ -58,7 +58,7 @@ select set_config('request.jwt.claim.sub', '91000000-0000-4000-8000-000000000001
 select set_config('request.jwt.claim.role', 'authenticated', true);
 select set_config(
   'request.jwt.claims',
-  '{"sub":"91000000-0000-4000-8000-000000000001","role":"authenticated","email":"team-admin-a@beboss.invalid"}',
+  '{"sub":"91000000-0000-4000-8000-000000000001","role":"authenticated","is_anonymous":false,"email":"team-admin-a@beboss.invalid"}',
   true
 );
 
@@ -177,7 +177,7 @@ $test$;
 select set_config('request.jwt.claim.sub', '91000000-0000-4000-8000-000000000003', true);
 select set_config(
   'request.jwt.claims',
-  '{"sub":"91000000-0000-4000-8000-000000000003","role":"authenticated","email":"team-target@beboss.invalid"}',
+  '{"sub":"91000000-0000-4000-8000-000000000003","role":"authenticated","is_anonymous":false,"email":"team-target@beboss.invalid"}',
   true
 );
 

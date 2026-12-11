@@ -18,7 +18,7 @@ select set_config('request.jwt.claim.sub', '91000000-0000-4000-8000-000000000099
 select set_config('request.jwt.claim.role', 'authenticated', true);
 select set_config(
   'request.jwt.claims',
-  '{"sub":"91000000-0000-4000-8000-000000000099","role":"authenticated","email":"audit-admin@beboss.invalid"}',
+  '{"sub":"91000000-0000-4000-8000-000000000099","role":"authenticated","is_anonymous":false,"email":"audit-admin@beboss.invalid"}',
   true
 );
 
@@ -116,7 +116,7 @@ select set_config('request.jwt.claim.sub', '91000000-0000-4000-8000-000000000099
 select set_config('request.jwt.claim.role', 'authenticated', true);
 select set_config(
   'request.jwt.claims',
-  '{"sub":"91000000-0000-4000-8000-000000000099","role":"authenticated","email":"audit-admin@beboss.invalid"}',
+  '{"sub":"91000000-0000-4000-8000-000000000099","role":"authenticated","is_anonymous":false,"email":"audit-admin@beboss.invalid"}',
   true
 );
 select * from public.admin_revoke_shop_owner_membership_atomic(
@@ -129,7 +129,7 @@ select * from public.admin_revoke_shop_owner_membership_atomic(
 select set_config('request.jwt.claim.sub', '91000000-0000-4000-8000-000000000098', true);
 select set_config(
   'request.jwt.claims',
-  '{"sub":"91000000-0000-4000-8000-000000000098","role":"authenticated","email":"audit-member@beboss.invalid"}',
+  '{"sub":"91000000-0000-4000-8000-000000000098","role":"authenticated","is_anonymous":false,"email":"audit-member@beboss.invalid"}',
   true
 );
 do $test$

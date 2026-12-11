@@ -3,7 +3,7 @@ begin;
 
 select set_config(
   'request.jwt.claims',
-  '{"sub":"00000000-0000-4000-8000-000000000123","role":"authenticated","email":"audit-regression@example.invalid"}',
+  '{"sub":"00000000-0000-4000-8000-000000000123","role":"authenticated","is_anonymous":false,"email":"audit-regression@example.invalid"}',
   true
 );
 select set_config('request.jwt.claim.role', 'authenticated', true);

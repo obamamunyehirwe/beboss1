@@ -33,7 +33,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000123
 select set_config('request.jwt.claim.role', 'authenticated', true);
 select set_config(
   'request.jwt.claims',
-  '{"sub":"00000000-0000-4000-8000-000000000123","role":"authenticated"}',
+  '{"sub":"00000000-0000-4000-8000-000000000123","role":"authenticated","is_anonymous":false}',
   true
 );
 
