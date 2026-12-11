@@ -1,7 +1,7 @@
 // First-admin bootstrap is deliberately limited to the one email in
 // public.admin_bootstrap_emails. CORS is transport policy, not authorization:
 // no caller can supply an email, role, or password.
-const ADMIN_ORIGIN = "https://admin.beboss.rw";
+const ADMIN_ORIGIN = "https://be.bossi.workers.dev";
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-api-version",
