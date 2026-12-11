@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,6 +61,7 @@ fun AppSplashScreen(
     isDarkTheme: Boolean = false,
     language: AppLanguage = AppLanguage.ENGLISH,
     durationMs: Long = 520L,
+    startupStatus: String? = null,
     onSplashFinished: () -> Unit = {}
 ) {
     val logoScale = remember { Animatable(0.86f) }
@@ -170,6 +172,24 @@ fun AppSplashScreen(
                 color = muted,
                 letterSpacing = 0.4.sp
             )
+
+            if (!startupStatus.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(22.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = OrangePrimary,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = startupStatus,
+                        fontSize = 12.sp,
+                        color = muted,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
         }
 
         Surface(

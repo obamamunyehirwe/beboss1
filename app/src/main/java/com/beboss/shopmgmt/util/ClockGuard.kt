@@ -53,7 +53,7 @@ object ClockGuard {
     fun init(context: Context) {
         if (!initialized) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val savedEpoch = prefs.getLong(KEY_HIGH_WATER_EPOCH, 0L)
+            val savedEpoch = readLongPreference(prefs, KEY_HIGH_WATER_EPOCH, 0L)
             val now = System.currentTimeMillis()
             val elapsed = safeElapsedRealtime()
             val initialHighWater = maxOf(savedEpoch, now)
@@ -166,11 +166,12 @@ object ClockGuard {
         val expectedMonotonic = if (prev > 0L) prev + elapsedDelta else sysNow
         val prefs = context?.applicationContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-        val savedServerMs = verifiedServerMs ?: prefs?.getLong(KEY_LAST_SERVER_MS, 0L) ?: 0L
-        var count = prefs?.getInt(KEY_ROLLBACK_COUNT, 0) ?: _tamperStatus.value.incidentCount
-        var activeLock = prefs?.getBoolean(KEY_ACTIVE_LOCK, false) ?: _tamperStatus.value.activeTamperLock
-        var reason = prefs?.getString(KEY_ROLLBACK_REASON, "").orEmpty().ifBlank { _tamperStatus.value.reason }
-        val logEntries = prefs?.getString(KEY_INCIDENT_LOG, "")
+        val savedServerMs = verifiedServerMs ?: prefs?.let { readLongPreference(it, KEY_LAST_SERVER_MS, 0L) } ?: 0L
+        var count = prefs?.let { readIntPreference(it, KEY_ROLLBACK_COUNT, 0) } ?: _tamperStatus.value.incidentCount
+        var activeLock = prefs?.let { readBooleanPreference(it, KEY_ACTIVE_LOCK, false) } ?: _tamperStatus.value.activeTamperLock
+        var reason = prefs?.let { readStringPreference(it, KEY_ROLLBACK_REASON, "") }
+            .orEmpty().ifBlank { _tamperStatus.value.reason }
+        val logEntries = prefs?.let { readStringPreference(it, KEY_INCIDENT_LOG, "") }
             ?.split("\n")
             ?.filter { it.isNotBlank() }
             ?.toMutableList()
@@ -252,6 +253,69 @@ object ClockGuard {
             .putString(KEY_ROLLBACK_REASON, "")
             .apply()
         return reInspectNow(context, verifiedServerMs)
+    }
+
+    private fun markClockStateCorrupt(prefs: android.content.SharedPreferences, key: String) {
+        try {
+            prefs.edit()
+                .remove(key)
+                .putBoolean(KEY_ACTIVE_LOCK, true)
+                .putString(
+                    KEY_ROLLBACK_REASON,
+                    "Clock integrity data was unreadable. Reconnect to verify trusted server time before using protected actions."
+                )
+                .apply()
+        } catch (_: Exception) {
+            // The in-memory state below remains fail-closed even when preferences cannot be repaired.
+        }
+    }
+
+    private fun readLongPreference(
+        prefs: android.content.SharedPreferences,
+        key: String,
+        defaultValue: Long
+    ): Long = try {
+        prefs.getLong(key, defaultValue)
+    } catch (_: ClassCastException) {
+        markClockStateCorrupt(prefs, key)
+        defaultValue
+    }
+
+    private fun readIntPreference(
+        prefs: android.content.SharedPreferences,
+        key: String,
+        defaultValue: Int
+    ): Int = try {
+        prefs.getInt(key, defaultValue)
+    } catch (_: ClassCastException) {
+        markClockStateCorrupt(prefs, key)
+        defaultValue
+    }
+
+    private fun readBooleanPreference(
+        prefs: android.content.SharedPreferences,
+        key: String,
+        defaultValue: Boolean
+    ): Boolean = try {
+        prefs.getBoolean(key, defaultValue)
+    } catch (_: ClassCastException) {
+        markClockStateCorrupt(prefs, key)
+        true
+    }
+
+    private fun readStringPreference(
+        prefs: android.content.SharedPreferences,
+        key: String,
+        defaultValue: String
+    ): String = try {
+        prefs.getString(key, defaultValue).orEmpty()
+    } catch (_: ClassCastException) {
+        markClockStateCorrupt(prefs, key)
+        if (key == KEY_ROLLBACK_REASON) {
+            "Clock integrity data was unreadable. Reconnect to verify trusted server time."
+        } else {
+            defaultValue
+        }
     }
 
     private fun safeElapsedRealtime(): Long {

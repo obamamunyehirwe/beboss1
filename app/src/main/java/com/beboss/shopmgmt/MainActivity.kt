@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.beboss.shopmgmt.util.safeMessage
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -112,6 +113,8 @@ import com.beboss.shopmgmt.util.Localization
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
 import java.util.concurrent.atomic.AtomicLong
 
 private const val ANDROID_UPDATE_RECHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
@@ -121,10 +124,14 @@ class MainActivity : ComponentActivity() {
     @Volatile
     private var activeViewModel: BeBossViewModel? = null
 
+    /** True only after encrypted storage and the AndroidViewModel have initialized. */
+    internal val isMainUiReady: Boolean
+        get() = activeViewModel != null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AndroidDeviceCredentialStore.initialize(applicationContext)
-        ClockGuard.init(this)
+        // ClockGuard is initialized by BeBossApplication inside its guarded startup boundary.
         // Enterprise hardening: FLAG_SECURE, screenshot prevention and touch filtering apply to
         // release builds. Debug builds keep virtual-display rendering enabled so emulator previews
         // and local debugging can display the app instead of a black FLAG_SECURE surface.
@@ -141,29 +148,38 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            var databaseReady by remember { mutableStateOf(false) }
+            var startupViewModel by remember { mutableStateOf<BeBossViewModel?>(null) }
             var startupError by remember { mutableStateOf<String?>(null) }
             var startupAttempt by remember { mutableStateOf(0) }
 
-            // Open the encrypted Room database before constructing the ViewModel.
-            // Previously the ViewModel was created first and database errors were
-            // swallowed, which could leave emulator/BlueStacks users with a blank
-            // screen and no actionable error.
+            // Room.databaseBuilder(...).build() is lazy: it does not open SQLCipher
+            // or run Room migrations. Force the real encrypted open and quick_check
+            // before constructing any screen state, and keep both steps inside this
+            // recoverable startup boundary.
             LaunchedEffect(startupAttempt) {
-                databaseReady = false
+                startupViewModel = null
                 startupError = null
                 try {
-                    withContext(Dispatchers.IO) {
-                        AppDatabase.getDatabase(applicationContext)
+                    withTimeout(60_000L) {
+                        withContext(Dispatchers.IO) {
+                            AppDatabase.openAndVerify(applicationContext)
+                        }
+                        // AndroidViewModel construction can itself initialize device,
+                        // repository and security state. Do it here so platform failures
+                        // become a visible recovery screen instead of a process crash.
+                        startupViewModel = ViewModelProvider(this@MainActivity)[BeBossViewModel::class.java]
                     }
-                    databaseReady = true
+                } catch (error: TimeoutCancellationException) {
+                    startupError = "Secure local storage did not finish opening within 60 seconds. Your saved shop files were not deleted. Retry or contact BeBoss support."
+                } catch (error: CancellationException) {
+                    throw error
                 } catch (error: Throwable) {
                     startupError = error.safeMessage(error.javaClass.simpleName)
                 }
             }
 
-            if (databaseReady) {
-                val viewModel: BeBossViewModel = viewModel()
+            if (startupViewModel != null) {
+                val viewModel = requireNotNull(startupViewModel)
                 val isDarkTheme by viewModel.isDarkTheme.collectAsState(initial = false)
                 SideEffect {
                     val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -188,6 +204,7 @@ class MainActivity : ComponentActivity() {
                 MyApplicationTheme(darkTheme = false) {
                     AppSplashScreen(
                         durationMs = 0L,
+                        startupStatus = "Preparing encrypted local storage…",
                         onSplashFinished = {}
                     )
                 }
@@ -211,7 +228,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.size(42.dp)
                             )
                             Text(
-                                "BeBoss could not open its local database",
+                                "BeBoss could not finish startup",
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center,

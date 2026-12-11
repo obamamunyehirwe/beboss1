@@ -95,6 +95,37 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        /**
+         * Opens the real SQLCipher database, runs pending Room migrations and performs
+         * a read-only SQLite integrity check before the UI is allowed to start.
+         *
+         * On failure, only the in-memory Room instance is discarded. Existing database,
+         * WAL, backup and recovery files are deliberately left untouched.
+         */
+        fun openAndVerify(context: Context): AppDatabase {
+            val database = getDatabase(context)
+            try {
+                val opened = database.openHelper.writableDatabase
+                opened.query("PRAGMA quick_check(1)").use { cursor ->
+                    check(cursor.moveToFirst() && cursor.getString(0).equals("ok", ignoreCase = true)) {
+                        "The encrypted local database failed its integrity check."
+                    }
+                }
+                return database
+            } catch (error: Throwable) {
+                synchronized(this) {
+                    if (INSTANCE === database) {
+                        INSTANCE = null
+                        runCatching { database.close() }
+                    }
+                }
+                throw IllegalStateException(
+                    "The encrypted local database could not be opened or verified. Existing shop data was preserved.",
+                    error
+                )
+            }
+        }
+
         @OptIn(androidx.room.ExperimentalRoomApi::class)
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
