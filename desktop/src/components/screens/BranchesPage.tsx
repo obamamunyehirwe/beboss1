@@ -1,7 +1,7 @@
 import type React from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useMemo, useState } from "react";
-import { Activity, Building2, MapPin, Package, Pencil, Plus, Search, Store, Trash2, Truck, Users, Warehouse } from "lucide-react";
+import { Activity, Building2, Check, MapPin, Package, Pencil, Plus, Search, Store, Trash2, Truck, Users, Warehouse } from "lucide-react";
 import { downloadCsv, errorText, id, money, n, rows, s } from "../../lib/format";
 import type { CloudAction, CloudState, NavKey, Row, Snapshot } from "../../lib/types";
 import { Empty, Modal, PageHeading, StatCard, StatusPill } from "../ui";
