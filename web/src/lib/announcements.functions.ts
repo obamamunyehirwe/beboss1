@@ -63,7 +63,7 @@ export const deleteAnnouncement = createServerFn({ method: "POST" })
   .validator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as AdminCtx;
-    const admin = await requireAdminPermission(ctx, "announcements.manage");
+    await requireAdminPermission(ctx, "announcements.manage");
     const { data: deleted, error } = await ctx.supabase
       .from("announcements")
       .delete()

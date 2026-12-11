@@ -108,7 +108,7 @@ export const setDatashareKey = createServerFn({ method: "POST" })
   .validator((d: { value: string }) => z.object({ value: z.string().trim().min(8, "Use at least 8 characters").max(500) }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as AdminCtx;
-    const admin = await requireStaffRole(ctx, true);
+    await requireStaffRole(ctx, true);
     await invokeSupabaseEdgeFunction(
       ctx,
       "manage-app-secrets",
