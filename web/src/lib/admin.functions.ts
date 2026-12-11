@@ -25,30 +25,6 @@ async function requirePermission(context: Ctx, permission: string) {
 
 
 
-/**
- * Post-mutation audit write for sensitive administrative actions that have not
- * yet been moved to transactional database RPCs. This request runs after the
- * underlying data write, so a failure does NOT roll back that earlier write.
- * Callers must tell operators to refresh state before retrying. Migrate each
- * remaining caller to a single database transaction with its audit row.
- */
-async function auditCritical(context: Ctx, email: string, action: string, target: string, details: string) {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { error } = await supabaseAdmin.from("admin_audit_logs").insert({
-    id: crypto.randomUUID(),
-    admin_email: email,
-    action,
-    target_id: target,
-    details,
-    created_at: Date.now(),
-  });
-  if (error) {
-    throw new Error(
-      `The ${action} change may already have been committed, but its critical audit record could not be saved. Refresh the affected record before retrying. ${error.message}`,
-    );
-  }
-}
-
 type Bb3Input = {
   requestId: string;
   username: string;
@@ -1063,14 +1039,14 @@ export const setSigningSecret = createServerFn({ method: "POST" })
   .validator((d: { value: string }) => z.object({ value: z.string().trim().min(120, "Paste a complete PKCS#8 P-256 private key PEM").max(2000) }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
+    await requireAdmin(ctx);
     const result = await invokeSupabaseEdgeFunction<{ ok: boolean; message?: string }>(
       ctx,
       "manage-app-secrets",
       { action: "bb3_save", value: data.value },
     );
     if (result.ok !== true) throw new Error(result.message || "The BB3 private key could not be saved.");
-    await auditCritical(ctx, admin.email, "SET_BB3_PRIVATE_KEY", "BEBOSS_UNLOCK_ECDSA_PRIVATE_KEY_PEM", "Android-matching BB3 private key verified and stored in Supabase (value never logged)");
+    // The app_secrets database trigger records a PII-free audit event atomically.
     return { ok: true };
   });
 

@@ -76,6 +76,53 @@ begin
   if v_count <> 1 then
     raise exception 'Expected one inbox-delete audit event; received %', v_count;
   end if;
+
+  insert into public.app_secrets(name, value, updated_by, updated_at)
+  values ('TEST_ATOMIC_SECRET_AUDIT_REGRESSION', 'private-secret-value-never-log', 'audit-regression@example.invalid', now());
+
+  select count(*), max(details)
+    into v_count, v_details
+  from public.admin_audit_logs
+  where target_id = 'TEST_ATOMIC_SECRET_AUDIT_REGRESSION'
+    and action = 'APP_SECRET_INSERT'
+    and admin_email = 'audit-regression@example.invalid';
+
+  if v_count <> 1
+     or position('value' in coalesce(v_details, '')) = 0
+     or position('private-secret-value-never-log' in coalesce(v_details, '')) > 0 then
+    raise exception 'Server-secret audit must record changed field names, never the secret value.';
+  end if;
+
+  update public.app_secrets
+  set value = 'rotated-private-secret-value-never-log',
+      updated_by = 'audit-regression@example.invalid',
+      updated_at = now()
+  where name = 'TEST_ATOMIC_SECRET_AUDIT_REGRESSION';
+
+  select count(*), max(details)
+    into v_count, v_details
+  from public.admin_audit_logs
+  where target_id = 'TEST_ATOMIC_SECRET_AUDIT_REGRESSION'
+    and action = 'APP_SECRET_UPDATE'
+    and admin_email = 'audit-regression@example.invalid';
+
+  if v_count <> 1
+     or position('rotated-private-secret-value-never-log' in coalesce(v_details, '')) > 0 then
+    raise exception 'Server-secret update audit must never store the secret value.';
+  end if;
+
+  delete from public.app_secrets
+  where name = 'TEST_ATOMIC_SECRET_AUDIT_REGRESSION';
+
+  select count(*) into v_count
+  from public.admin_audit_logs
+  where target_id = 'TEST_ATOMIC_SECRET_AUDIT_REGRESSION'
+    and action = 'APP_SECRET_DELETE'
+    and admin_email = 'audit-regression@example.invalid';
+
+  if v_count <> 1 then
+    raise exception 'Expected one server-secret deletion audit event; received %', v_count;
+  end if;
 end
 $test$;
 
