@@ -254,6 +254,24 @@ export type EnrolledIosStaffAssignment = {
   branchName: string;
 };
 
+export type EnrolledIosShopBootstrap = {
+  shopName: string;
+  ownerName: string;
+  username: string;
+  phone: string;
+  address?: string;
+  businessType?: string;
+  currencyCode?: string;
+  currencySymbol?: string;
+  subscriptionStatus: ShopProfile['subscriptionStatus'];
+  subscriptionExpiresAt: number;
+  monthlyFeeRwf?: number;
+  deviceLimit: number;
+  lastPaymentRef?: string;
+  lastPaymentAmount?: number;
+  lastPaymentDate?: number;
+};
+
 export async function prepareEnrolledDeviceStaff(
   assignment: EnrolledIosStaffAssignment,
   localCredentials: { pin: string; password: string },
