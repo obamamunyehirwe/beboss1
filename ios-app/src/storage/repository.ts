@@ -1370,7 +1370,6 @@ export async function applyCloudSubscriptionEntitlement(input: {
     throw new Error('BeBoss Cloud returned an active subscription with an expired timestamp.');
   }
   const seenAt = serverTime || Date.now();
-  let result: ShopProfile | null = null;
   await transaction(async tx => {
     const row = await first<Row>('SELECT data FROM shop_profile WHERE id=1', [], tx);
     if (!row) throw new Error('The local BeBoss shop profile is missing.');
@@ -1389,10 +1388,10 @@ export async function applyCloudSubscriptionEntitlement(input: {
       ['cloud_subscription_checked_at_ms', String(seenAt)],
       tx
     );
-    result = updated;
   });
-  if (!result) throw new Error('The server subscription state could not be saved locally.');
-  return result;
+  const saved = await currentProfile();
+  if (!saved) throw new Error('The server subscription state could not be saved locally.');
+  return saved;
 }
 
 export async function saveShopSettings(input: Partial<ShopProfile>, actor: Staff): Promise<ShopProfile> {
@@ -2819,7 +2818,6 @@ export async function redeemBB3Voucher(
   const validation = verifyBB3Voucher(voucherInput, username, phone, effectiveTrustedNow);
   if (!validation.valid) throw new Error(validation.message);
 
-  const existing = await first<Row>('SELECT fingerprint FROM redeemed_vouchers WHERE fingerprint=?', [validation.fingerprint]);
   const tierNames: Record<string, string> = {
     SINGLE: 'Single Store Standard Plan',
     DUAL: 'Dual Branch Plan',
