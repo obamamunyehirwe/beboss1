@@ -265,12 +265,9 @@ class BranchTransferManager(
     }
 
     suspend fun ensureDefaultBranches(): List<Branch> = withContext(Dispatchers.IO) {
-        // Remove stale mock branches from old demo data
-        val mockIds = setOf("branch_kimironko", "branch_nyabugogo")
-        branchDao.getAllActiveBranchesList()
-            .filter { it.id in mockIds }
-            .forEach { branchDao.softDeleteBranch(it.id) }
-
+        // Never delete a branch by a hard-coded identifier during startup.
+        // Legacy IDs may now belong to real shops with inventory or transfers;
+        // archival must go through the permission-checked branch management flow.
         if (branchDao.getBranchCount() == 0) {
             val profile = shopProfileDao.getShopProfileDirect()
             val shopName = profile?.shopName?.ifBlank { "Main Store" } ?: "Main Store"

@@ -35,6 +35,55 @@ class BranchTransferConcurrencyTest {
     }
 
     @Test
+    fun `startup preserves legacy branch identifiers with live inventory and transfers`() = runBlocking {
+        val db = inMemoryDatabase()
+        try {
+            val repository = BeBossRepository(db)
+            db.branchDao().insertAllBranches(
+                listOf(
+                    Branch(id = "branch_kimironko", name = "Kimironko Store", code = "KMR"),
+                    Branch(id = "branch_nyabugogo", name = "Nyabugogo Store", code = "NYB")
+                )
+            )
+            db.productDao().insertProduct(
+                Product(
+                    id = "legacy-branch-stock",
+                    name = "Rice",
+                    quantityInStock = 12.0,
+                    branchId = "branch_kimironko"
+                )
+            )
+            db.stockTransferDao().insertTransfer(
+                StockTransfer(
+                    id = "legacy-branch-transfer",
+                    transferNumber = "TRF-LEGACY-BRANCH",
+                    productId = "legacy-branch-stock",
+                    productName = "Rice",
+                    fromBranchId = "branch_kimironko",
+                    fromBranchName = "Kimironko Store",
+                    toBranchId = "branch_nyabugogo",
+                    toBranchName = "Nyabugogo Store",
+                    quantity = 4.0,
+                    status = "IN_TRANSIT"
+                )
+            )
+
+            val activeBranches = repository.ensureDefaultBranches()
+
+            assertEquals(
+                setOf("branch_kimironko", "branch_nyabugogo"),
+                activeBranches.map { it.id }.toSet()
+            )
+            assertTrue(db.branchDao().getBranchById("branch_kimironko")!!.isActive)
+            assertTrue(db.branchDao().getBranchById("branch_nyabugogo")!!.isActive)
+            assertEquals("branch_kimironko", db.productDao().getProductById("legacy-branch-stock")!!.branchId)
+            assertEquals("IN_TRANSIT", db.stockTransferDao().getTransferById("legacy-branch-transfer")!!.status)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun `concurrent transfers cannot oversell source inventory`() = runBlocking {
         val db = inMemoryDatabase()
         try {
