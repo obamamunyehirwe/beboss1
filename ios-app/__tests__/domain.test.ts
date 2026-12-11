@@ -46,10 +46,15 @@ describe('BeBoss HLC and subscription rules', () => {
       { hlc: '0', updatedAt: 100, version: 2, deviceId: 'b' }
     )).toBeGreaterThan(0);
   });
-  it('does not permit locally expired or suspended access', () => {
+  it('does not permit locally expired, suspended or unknown subscription states', () => {
     expect(isSubscriptionActive({ subscriptionStatus: 'TRIAL', subscriptionExpiresAt: 2000 }, 1000)).toBe(true);
+    expect(isSubscriptionActive({ subscriptionStatus: 'ACTIVE', subscriptionExpiresAt: 2000 }, 1000)).toBe(true);
     expect(isSubscriptionActive({ subscriptionStatus: 'TRIAL', subscriptionExpiresAt: 1000 }, 1000)).toBe(false);
     expect(isSubscriptionActive({ subscriptionStatus: 'SUSPENDED', subscriptionExpiresAt: 3000 }, 1000)).toBe(false);
+    expect(isSubscriptionActive({ subscriptionStatus: 'EXPIRED', subscriptionExpiresAt: 3000 }, 1000)).toBe(false);
+    expect(isSubscriptionActive({ subscriptionStatus: 'CANCELLED', subscriptionExpiresAt: 3000 }, 1000)).toBe(false);
+    expect(isSubscriptionActive({ subscriptionStatus: 'UNKNOWN', subscriptionExpiresAt: 3000 }, 1000)).toBe(false);
+    expect(isSubscriptionActive({ subscriptionStatus: 'ACTIVE', subscriptionExpiresAt: Number.NaN }, 1000)).toBe(false);
   });
 });
 
