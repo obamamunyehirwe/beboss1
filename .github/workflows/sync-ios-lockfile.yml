@@ -1,0 +1,54 @@
+name: Synchronize BeBoss iOS npm lockfile
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios-app/package.json"
+      - "ios-app/package-lock.json"
+      - ".github/workflows/sync-ios-lockfile.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: beboss-ios-lockfile-main
+  cancel-in-progress: false
+
+jobs:
+  synchronize:
+    name: Generate and commit the iOS npm lockfile
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ios-app/package-lock.json
+
+      - name: Synchronize package-lock.json without running package scripts
+        working-directory: ios-app
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Commit the synchronized lockfile when it changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- ios-app/package-lock.json; then
+            echo "The iOS npm lockfile already matches package.json."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ios-app/package-lock.json
+          git commit -m "build(ios): synchronize npm lockfile [skip ci]"
+          git push origin HEAD:main
