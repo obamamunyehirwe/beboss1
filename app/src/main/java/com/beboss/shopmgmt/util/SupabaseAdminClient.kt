@@ -560,10 +560,20 @@ object SupabaseAdminClient {
 
     fun getOrCreateDeviceId(context: Context): String {
         val prefs = context.getSharedPreferences("beboss_sync_prefs", Context.MODE_PRIVATE)
-        val existing = prefs.getString("device_sync_id", null)
+        val existing = try {
+            prefs.getString("device_sync_id", null)
+        } catch (_: ClassCastException) {
+            // Only the local device-ID cache is malformed. Replacing it creates a
+            // new terminal identity; old enrollment tokens must then fail their
+            // device-ID match and require explicit owner re-enrollment.
+            runCatching { prefs.edit().remove("device_sync_id").commit() }
+            null
+        }
         if (!existing.isNullOrBlank()) return existing
         val created = "DEV-${UUID.randomUUID().toString().take(8).uppercase(Locale.ROOT)}"
-        prefs.edit().putString("device_sync_id", created).apply()
+        check(prefs.edit().putString("device_sync_id", created).commit()) {
+            "BeBoss could not persist a stable device identity."
+        }
         return created
     }
 

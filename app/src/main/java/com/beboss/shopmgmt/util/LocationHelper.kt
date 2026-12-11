@@ -73,18 +73,55 @@ object LocationHelper {
 
     fun loadCachedLocation(context: Context): CapturedLocation {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val ts = prefs.getLong(KEY_TS, 0L)
-        val cached = CapturedLocation(
-            latitude = Double.fromBits(prefs.getLong(KEY_LAT, 0L)),
-            longitude = Double.fromBits(prefs.getLong(KEY_LON, 0L)),
-            accuracyMeters = prefs.getFloat(KEY_ACC, 0f),
-            locality = prefs.getString(KEY_LOC, "").orEmpty(),
-            addressLine = prefs.getString(KEY_ADDR, "").orEmpty(),
-            provider = prefs.getString(KEY_PROV, "").orEmpty(),
-            capturedAtMs = ts
-        )
-        _lastLocation.value = cached
-        return cached
+        val cached = try {
+            CapturedLocation(
+                latitude = Double.fromBits(prefs.getLong(KEY_LAT, 0L)),
+                longitude = Double.fromBits(prefs.getLong(KEY_LON, 0L)),
+                accuracyMeters = prefs.getFloat(KEY_ACC, 0f),
+                locality = prefs.getString(KEY_LOC, "").orEmpty(),
+                addressLine = prefs.getString(KEY_ADDR, "").orEmpty(),
+                provider = prefs.getString(KEY_PROV, "").orEmpty(),
+                capturedAtMs = prefs.getLong(KEY_TS, 0L)
+            )
+        } catch (_: ClassCastException) {
+            clearInvalidCachedLocation(prefs)
+            CapturedLocation()
+        } catch (_: Exception) {
+            // GPS/address telemetry is optional and must never prevent POS startup.
+            CapturedLocation()
+        }
+
+        val timestampValid = cached.capturedAtMs == 0L ||
+            cached.capturedAtMs in 1L..(System.currentTimeMillis() + 5L * 60L * 1000L)
+        val coordinatesValid = cached.latitude.isFinite() &&
+            cached.longitude.isFinite() &&
+            cached.latitude in -90.0..90.0 &&
+            cached.longitude in -180.0..180.0
+        val accuracyValid = cached.accuracyMeters.isFinite() && cached.accuracyMeters >= 0f
+
+        val result = if (timestampValid && coordinatesValid && accuracyValid) {
+            cached
+        } else {
+            clearInvalidCachedLocation(prefs)
+            CapturedLocation()
+        }
+        _lastLocation.value = result
+        return result
+    }
+
+    private fun clearInvalidCachedLocation(prefs: android.content.SharedPreferences) {
+        runCatching {
+            prefs.edit()
+                .remove(KEY_LAT)
+                .remove(KEY_LON)
+                .remove(KEY_ACC)
+                .remove(KEY_LOC)
+                .remove(KEY_ADDR)
+                .remove(KEY_PROV)
+                .remove(KEY_TS)
+                .commit()
+        }
+        _lastLocation.value = CapturedLocation()
     }
 
     private fun saveCachedLocation(context: Context, loc: CapturedLocation) {

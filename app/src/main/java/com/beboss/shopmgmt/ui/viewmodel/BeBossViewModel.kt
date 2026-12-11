@@ -106,6 +106,39 @@ import java.util.UUID
 import kotlin.math.roundToLong
 import java.util.concurrent.atomic.AtomicLong
 
+private fun readIntPreferenceSafely(
+    preferences: android.content.SharedPreferences,
+    key: String,
+    defaultValue: Int
+): Int = try {
+    preferences.getInt(key, defaultValue)
+} catch (_: ClassCastException) {
+    runCatching { preferences.edit().remove(key).putInt(key, 1).commit() }
+    1
+} catch (_: Exception) {
+    defaultValue
+}
+
+private fun readStringPreferenceSafely(
+    preferences: android.content.SharedPreferences,
+    key: String,
+    defaultValue: String
+): String = try {
+    preferences.getString(key, defaultValue) ?: defaultValue
+} catch (_: Exception) {
+    defaultValue
+}
+
+private fun readBooleanPreferenceSafely(
+    preferences: android.content.SharedPreferences,
+    key: String,
+    defaultValue: Boolean
+): Boolean = try {
+    preferences.getBoolean(key, defaultValue)
+} catch (_: Exception) {
+    defaultValue
+}
+
 enum class AppScreen(val stringKey: String, val title: String) {
     DASHBOARD("dashboard", "Dashboard"),
     SALES_POS("sales_pos", "POS Sale"),
@@ -218,7 +251,7 @@ class BeBossViewModel(application: Application) : AndroidViewModel(application) 
     private val blurToken = AtomicLong(0L)
 
     private var idleLockJob: Job? = null
-    private val _idleLockMinutes = MutableStateFlow(prefs.getInt("idle_lock_minutes", 5).coerceIn(1, 60))
+    private val _idleLockMinutes = MutableStateFlow(readIntPreferenceSafely(prefs, "idle_lock_minutes", 5).coerceIn(1, 60))
     val idleLockMinutes: StateFlow<Int> = _idleLockMinutes.asStateFlow()
 
     private val _snackbarMessage = MutableSharedFlow<String>()
@@ -226,11 +259,11 @@ class BeBossViewModel(application: Application) : AndroidViewModel(application) 
 
     // Language & Theme State (EN / RW / FR / SW — 100% local offline translations)
     private val _currentLanguage = MutableStateFlow(
-        AppLanguage.fromCode(prefs.getString("lang", "en"))
+        AppLanguage.fromCode(readStringPreferenceSafely(prefs, "lang", "en"))
     )
     val currentLanguage: StateFlow<AppLanguage> = _currentLanguage.asStateFlow()
 
-    private val _isDarkTheme = MutableStateFlow(prefs.getBoolean("dark_theme", false))
+    private val _isDarkTheme = MutableStateFlow(readBooleanPreferenceSafely(prefs, "dark_theme", false))
     val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
 
     // Branch & Navigation State

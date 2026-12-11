@@ -48,9 +48,33 @@ object TransferApprovalPolicyCache {
         if (shopId.isBlank()) return null
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val prefix = key(shopId, "policy")
-        val version = prefs.getLong("$prefix.version", -1L)
-        val threshold = prefs.getLong("$prefix.threshold", -1L)
-        val fetchedAt = prefs.getLong("$prefix.fetchedAt", 0L)
+        val version: Long
+        val threshold: Long
+        val fetchedAt: Long
+        val signingKeyRegistered: Boolean
+        try {
+            version = prefs.getLong("$prefix.version", -1L)
+            threshold = prefs.getLong("$prefix.threshold", -1L)
+            fetchedAt = prefs.getLong("$prefix.fetchedAt", 0L)
+            signingKeyRegistered = prefs.getBoolean("$prefix.keyRegistered", false)
+        } catch (_: ClassCastException) {
+            // This cache is not authoritative. Remove only the affected shop's
+            // cached policy and require the next owner approval policy refresh.
+            runCatching {
+                prefs.edit()
+                    .remove("$prefix.version")
+                    .remove("$prefix.threshold")
+                    .remove("$prefix.fetchedAt")
+                    .remove("$prefix.keyRegistered")
+                    .commit()
+            }
+            return null
+        } catch (_: Exception) {
+            // Preferences can be temporarily unavailable on some OEM builds.
+            // Never fabricate a permissive transfer policy.
+            return null
+        }
+
         val now = System.currentTimeMillis()
         if (version < 0L || threshold < 0L || threshold > 10_000_000_000L ||
             fetchedAt <= 0L || fetchedAt > now + 5L * 60L * 1000L ||
@@ -59,7 +83,7 @@ object TransferApprovalPolicyCache {
             version = version,
             thresholdRwf = threshold,
             fetchedAt = fetchedAt,
-            signingKeyRegistered = prefs.getBoolean("$prefix.keyRegistered", false)
+            signingKeyRegistered = signingKeyRegistered
         )
     }
 

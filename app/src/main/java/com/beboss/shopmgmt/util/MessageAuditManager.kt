@@ -34,7 +34,14 @@ object MessageAuditManager {
 
     fun load(context: Context): List<MessageDispatchRecord> {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_RECORDS, "[]") ?: "[]"
+        val raw = try {
+            prefs.getString(KEY_RECORDS, "[]") ?: "[]"
+        } catch (_: ClassCastException) {
+            clearUnreadablePreference(prefs)
+            "[]"
+        } catch (_: Exception) {
+            "[]"
+        }
         val parsed = try {
             val arr = JSONArray(raw)
             buildList {
@@ -54,11 +61,16 @@ object MessageAuditManager {
                     )
                 }
             }
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
+            clearUnreadablePreference(prefs)
             emptyList()
         }
         _records.value = parsed
         return parsed
+    }
+
+    private fun clearUnreadablePreference(prefs: android.content.SharedPreferences) {
+        runCatching { prefs.edit().remove(KEY_RECORDS).commit() }
     }
 
     @Synchronized

@@ -166,6 +166,72 @@ class SecurityAndTelemetryRobolectricTest {
     }
 
     @Test
+    fun `location cache with wrong preference type resets telemetry without crashing`() {
+        val prefs = context.getSharedPreferences("beboss_location_cache", Context.MODE_PRIVATE)
+        prefs.edit().putString("lat", "corrupted-long-value").commit()
+
+        val cached = LocationHelper.loadCachedLocation(context)
+
+        assertFalse(cached.isAvailable)
+        assertEquals("Location not captured", cached.compactLabel())
+        assertFalse(prefs.contains("lat"))
+    }
+
+    @Test
+    fun `message audit cache with wrong preference type resets telemetry without crashing`() {
+        val prefs = context.getSharedPreferences("beboss_message_audit", Context.MODE_PRIVATE)
+        prefs.edit().putInt("dispatch_records_json", 42).commit()
+
+        val loaded = MessageAuditManager.load(context)
+
+        assertTrue(loaded.isEmpty())
+        assertFalse(prefs.contains("dispatch_records_json"))
+    }
+
+    @Test
+    fun `transfer approval cache with corrupt type fails closed and clears only this shop policy`() {
+        val shopId = "shop-cache-regression"
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(shopId.toByteArray(Charsets.UTF_8))
+        val shopKey = digest.joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+        val prefix = "$shopKey.policy"
+        val prefs = context.getSharedPreferences("beboss_transfer_approval_policy_v1", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("$prefix.version", "not-a-number")
+            .putLong("$prefix.threshold", 1_000L)
+            .putLong("$prefix.fetchedAt", System.currentTimeMillis())
+            .putBoolean("$prefix.keyRegistered", true)
+            .commit()
+
+        val policy = com.beboss.shopmgmt.util.TransferApprovalPolicyCache.load(context, shopId)
+
+        assertNull(policy)
+        assertFalse(prefs.contains("$prefix.version"))
+        assertFalse(prefs.contains("$prefix.threshold"))
+        assertFalse(prefs.contains("$prefix.fetchedAt"))
+        assertFalse(prefs.contains("$prefix.keyRegistered"))
+    }
+
+    @Test
+    fun `device credential cache with wrong identity types is treated as unpaired and fails closed`() {
+        com.beboss.shopmgmt.util.AndroidDeviceCredentialStore.initialize(context)
+        val prefs = context.getSharedPreferences(
+            "beboss_android_device_credentials_v1",
+            Context.MODE_PRIVATE
+        )
+        prefs.edit()
+            .putInt("shop_id", 7)
+            .putInt("device_id", 7)
+            .putString("access_wrapped", "encrypted-placeholder")
+            .putString("refresh_wrapped", "encrypted-placeholder")
+            .commit()
+
+        assertEquals("", com.beboss.shopmgmt.util.AndroidDeviceCredentialStore.currentShopId())
+        assertFalse(com.beboss.shopmgmt.util.AndroidDeviceCredentialStore.hasCredential("shop", "device"))
+        assertNull(com.beboss.shopmgmt.util.AndroidDeviceCredentialStore.readForShop("shop"))
+    }
+
+    @Test
     fun `notification manager creates channels and dispatches device synced alert safely`() {
         BeBossNotificationManager.createNotificationChannels(context)
         BeBossNotificationManager.sendDeviceSyncedNotification(

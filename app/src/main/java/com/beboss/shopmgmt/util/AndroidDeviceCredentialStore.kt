@@ -27,45 +27,56 @@ object AndroidDeviceCredentialStore {
         appContext = context.applicationContext
     }
 
+    private fun safeStoredString(
+        prefs: android.content.SharedPreferences,
+        key: String
+    ): String? = try {
+        prefs.getString(key, null)
+    } catch (_: ClassCastException) {
+        null
+    } catch (_: Exception) {
+        null
+    }
+
     fun hasCredential(shopId: String, deviceId: String): Boolean {
         val prefs = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE) ?: return false
-        return prefs.getString(KEY_SHOP_ID, null) == shopId &&
-            prefs.getString(KEY_DEVICE_ID, null) == deviceId &&
-            !prefs.getString(KEY_ACCESS, null).isNullOrBlank() &&
-            !prefs.getString(KEY_REFRESH, null).isNullOrBlank()
+        return safeStoredString(prefs, KEY_SHOP_ID) == shopId &&
+            safeStoredString(prefs, KEY_DEVICE_ID) == deviceId &&
+            !safeStoredString(prefs, KEY_ACCESS).isNullOrBlank() &&
+            !safeStoredString(prefs, KEY_REFRESH).isNullOrBlank()
     }
 
     /** Registered tenant id for the current paired terminal; contains no secret token. */
     fun currentShopId(): String {
         val context = appContext ?: return ""
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_SHOP_ID, "").orEmpty()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return safeStoredString(prefs, KEY_SHOP_ID).orEmpty()
     }
 
     fun readForShop(shopId: String): AndroidDeviceCredential? {
         val context = appContext ?: return null
-        val deviceId = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_DEVICE_ID, null) ?: return null
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val deviceId = safeStoredString(prefs, KEY_DEVICE_ID) ?: return null
         return read(shopId, deviceId)
     }
 
     fun hasCredentialForShop(shopId: String): Boolean {
         val context = appContext ?: return false
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return prefs.getString(KEY_SHOP_ID, null) == shopId &&
-            !prefs.getString(KEY_ACCESS, null).isNullOrBlank() &&
-            !prefs.getString(KEY_REFRESH, null).isNullOrBlank()
+        return safeStoredString(prefs, KEY_SHOP_ID) == shopId &&
+            !safeStoredString(prefs, KEY_ACCESS).isNullOrBlank() &&
+            !safeStoredString(prefs, KEY_REFRESH).isNullOrBlank()
     }
 
     fun read(shopId: String, deviceId: String): AndroidDeviceCredential? {
         val context = appContext ?: return null
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getString(KEY_SHOP_ID, null) != shopId ||
-            prefs.getString(KEY_DEVICE_ID, null) != deviceId) return null
-
-        val accessEnvelope = prefs.getString(KEY_ACCESS, null) ?: return null
-        val refreshEnvelope = prefs.getString(KEY_REFRESH, null) ?: return null
         return try {
+            if (safeStoredString(prefs, KEY_SHOP_ID) != shopId ||
+                safeStoredString(prefs, KEY_DEVICE_ID) != deviceId) return null
+
+            val accessEnvelope = safeStoredString(prefs, KEY_ACCESS) ?: return null
+            val refreshEnvelope = safeStoredString(prefs, KEY_REFRESH) ?: return null
             AndroidDeviceCredential(
                 shopId = shopId,
                 deviceId = deviceId,
