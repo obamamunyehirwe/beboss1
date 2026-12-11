@@ -80,6 +80,94 @@ class SyncResilienceTest {
     }
 
     @Test
+    fun `branch analytics use exact branch sales for items top products and category shares`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val analytics = AnalyticsEngine(db.saleDao())
+            val now = System.currentTimeMillis()
+            db.saleDao().insertSales(
+                listOf(
+                    Sale(
+                        id = "branch-analytics-a",
+                        saleDate = now,
+                        totalAmount = 100.0,
+                        totalCost = 60.0,
+                        totalProfit = 40.0,
+                        branchId = "branch-a"
+                    ),
+                    Sale(
+                        id = "branch-analytics-b",
+                        saleDate = now,
+                        totalAmount = 250.0,
+                        totalCost = 125.0,
+                        totalProfit = 125.0,
+                        branchId = "branch-b"
+                    )
+                )
+            )
+            db.saleDao().insertSaleItems(
+                listOf(
+                    SaleItem(
+                        id = "branch-analytics-item-a",
+                        saleId = "branch-analytics-a",
+                        productId = "milk",
+                        productName = "Milk",
+                        category = "Dairy",
+                        quantitySold = 2.0,
+                        subtotal = 100.0,
+                        profit = 40.0,
+                        branchId = "branch-a"
+                    ),
+                    SaleItem(
+                        id = "branch-analytics-item-b",
+                        saleId = "branch-analytics-b",
+                        productId = "rice",
+                        productName = "Rice",
+                        category = "Grains",
+                        quantitySold = 5.0,
+                        subtotal = 250.0,
+                        profit = 125.0,
+                        branchId = "branch-b"
+                    )
+                )
+            )
+
+            val branchA = analytics.getProfitLossForPeriod(AnalyticsPeriod.ALL_TIME, "branch-a").first()
+            assertEquals(100.0, branchA.totalRevenue, 0.001)
+            assertEquals(1, branchA.totalSalesCount)
+            assertEquals(2.0, branchA.totalItemsSold, 0.001)
+
+            val branchB = analytics.getProfitLossForPeriod(AnalyticsPeriod.ALL_TIME, "branch-b").first()
+            assertEquals(250.0, branchB.totalRevenue, 0.001)
+            assertEquals(5.0, branchB.totalItemsSold, 0.001)
+
+            val branchATopProducts = analytics.getTopProducts(
+                AnalyticsPeriod.ALL_TIME,
+                branchIdFilter = "branch-a"
+            ).first()
+            assertEquals(listOf("milk"), branchATopProducts.map { it.productId })
+            assertEquals(2.0, branchATopProducts.single().totalQuantitySold, 0.001)
+
+            val branchACategories = analytics.getCategorySalesBreakdown(
+                AnalyticsPeriod.ALL_TIME,
+                "branch-a"
+            ).first()
+            assertEquals(1, branchACategories.size)
+            assertEquals("Dairy", branchACategories.single().category)
+            assertEquals(100.0, branchACategories.single().percentage, 0.001)
+
+            val allBranches = analytics.getProfitLossForPeriod(AnalyticsPeriod.ALL_TIME).first()
+            assertEquals(7.0, allBranches.totalItemsSold, 0.001)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun `BBSHARE2 token replay protection accepts first use and blocks replay`() {
         val profile = ShopProfile(id = 1L, name = "Owner", shopName = "BeBoss Kigali", phone = "+250788111222")
         val json = ShopDataTransferManager.createExportJson(

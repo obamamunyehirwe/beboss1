@@ -452,13 +452,15 @@ class BeBossViewModel(application: Application) : AndroidViewModel(application) 
         repository.getDailyAnalyticsPoints(period, branchId)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val topProducts: StateFlow<List<TopProductReport>> = _selectedAnalyticsPeriod
-        .flatMapLatest { period -> repository.getTopProducts(period) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val topProducts: StateFlow<List<TopProductReport>> =
+        combine(_selectedAnalyticsPeriod, effectiveBranchId) { period, branchId -> period to branchId }
+            .flatMapLatest { (period, branchId) -> repository.getTopProducts(period, branchIdFilter = branchId) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val categoryBreakdown: StateFlow<List<CategorySalesShare>> = _selectedAnalyticsPeriod
-        .flatMapLatest { period -> repository.getCategorySalesBreakdown(period) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val categoryBreakdown: StateFlow<List<CategorySalesShare>> =
+        combine(_selectedAnalyticsPeriod, effectiveBranchId) { period, branchId -> period to branchId }
+            .flatMapLatest { (period, branchId) -> repository.getCategorySalesBreakdown(period, branchId) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val todaySummary: StateFlow<ProfitLossSummary> = effectiveBranchId
         .flatMapLatest { branchId -> repository.getProfitLossForPeriod(AnalyticsPeriod.TODAY, branchId) }

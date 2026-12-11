@@ -35,9 +35,10 @@ class AnalyticsEngine(
 ) {
     fun getProfitLossForPeriod(period: AnalyticsPeriod, branchIdFilter: String = "ALL"): Flow<ProfitLossSummary> {
         val (startTime, _) = period.getRange()
+        val scopedBranchId = if (isAllBranches(branchIdFilter)) "ALL" else branchIdFilter
         return combine(
             saleDao.getSalesByDateRange(startTime, Long.MAX_VALUE),
-            saleDao.getItemsSoldBetween(startTime, Long.MAX_VALUE)
+            saleDao.getItemsSoldBetween(startTime, Long.MAX_VALUE, scopedBranchId)
         ) { sales, itemsCount ->
             val scopedSales = filterSalesByBranch(sales, branchIdFilter)
             val totalRev = scopedSales.sumOf { it.totalAmount }
@@ -46,19 +47,13 @@ class AnalyticsEngine(
 
             val marginPct = if (totalRev > 0) (totalProfit / totalRev) * 100.0 else 0.0
             val avgOrder = if (scopedSales.isNotEmpty()) totalRev / scopedSales.size else 0.0
-            val scopedItemsCount = if (isAllBranches(branchIdFilter)) {
-                itemsCount
-            } else {
-                // Proportional/fallback approximation when Flow<Double> is global; ViewModel can also compute exact via allSaleItems
-                if (sales.isNotEmpty()) itemsCount * (scopedSales.size.toDouble() / sales.size.toDouble()) else 0.0
-            }
 
             ProfitLossSummary(
                 totalRevenue = totalRev,
                 totalCost = totalCost,
                 netProfit = totalProfit,
                 totalSalesCount = scopedSales.size,
-                totalItemsSold = scopedItemsCount,
+                totalItemsSold = itemsCount,
                 averageOrderValue = avgOrder,
                 profitMarginPercent = marginPct,
                 isProfitable = totalProfit >= 0.0,
@@ -74,9 +69,14 @@ class AnalyticsEngine(
         }
     }
 
-    fun getTopProducts(period: AnalyticsPeriod, limit: Int = 10): Flow<List<TopProductReport>> {
+    fun getTopProducts(
+        period: AnalyticsPeriod,
+        limit: Int = 10,
+        branchIdFilter: String = "ALL"
+    ): Flow<List<TopProductReport>> {
         val (startTime, _) = period.getRange()
-        return saleDao.getTopProductsByProfit(startTime, Long.MAX_VALUE, limit).map { rawList ->
+        val scopedBranchId = if (isAllBranches(branchIdFilter)) "ALL" else branchIdFilter
+        return saleDao.getTopProductsByProfit(startTime, Long.MAX_VALUE, scopedBranchId, limit).map { rawList ->
             rawList.map {
                 TopProductReport(
                     productId = it.productId,
@@ -89,9 +89,13 @@ class AnalyticsEngine(
         }
     }
 
-    fun getCategorySalesBreakdown(period: AnalyticsPeriod): Flow<List<CategorySalesShare>> {
+    fun getCategorySalesBreakdown(
+        period: AnalyticsPeriod,
+        branchIdFilter: String = "ALL"
+    ): Flow<List<CategorySalesShare>> {
         val (startTime, _) = period.getRange()
-        return saleDao.getCategorySalesBreakdown(startTime, Long.MAX_VALUE).map { rawList ->
+        val scopedBranchId = if (isAllBranches(branchIdFilter)) "ALL" else branchIdFilter
+        return saleDao.getCategorySalesBreakdown(startTime, Long.MAX_VALUE, scopedBranchId).map { rawList ->
             val totalAllCategories = rawList.sumOf { it.totalRevenue }
             rawList.map {
                 CategorySalesShare(

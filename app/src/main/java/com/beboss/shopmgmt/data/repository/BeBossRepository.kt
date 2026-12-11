@@ -553,11 +553,18 @@ class BeBossRepository(private val database: AppDatabase) {
     ): Flow<List<DailyAnalyticsPoint>> =
         analyticsEngine.getDailyAnalyticsPoints(period, branchIdFilter)
 
-    fun getTopProducts(period: AnalyticsPeriod, limit: Int = 10): Flow<List<TopProductReport>> =
-        analyticsEngine.getTopProducts(period, limit)
+    fun getTopProducts(
+        period: AnalyticsPeriod,
+        limit: Int = 10,
+        branchIdFilter: String = "ALL"
+    ): Flow<List<TopProductReport>> =
+        analyticsEngine.getTopProducts(period, limit, branchIdFilter)
 
-    fun getCategorySalesBreakdown(period: AnalyticsPeriod): Flow<List<CategorySalesShare>> =
-        analyticsEngine.getCategorySalesBreakdown(period)
+    fun getCategorySalesBreakdown(
+        period: AnalyticsPeriod,
+        branchIdFilter: String = "ALL"
+    ): Flow<List<CategorySalesShare>> =
+        analyticsEngine.getCategorySalesBreakdown(period, branchIdFilter)
 
     // -------------------------------------------------------------
     // STOCK TRANSFERS

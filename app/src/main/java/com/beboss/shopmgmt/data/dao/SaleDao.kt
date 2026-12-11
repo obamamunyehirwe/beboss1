@@ -30,9 +30,15 @@ interface SaleDao {
         SELECT COALESCE(SUM(si.quantitySold), 0.0)
         FROM sale_items si
         INNER JOIN sales s ON si.saleId = s.id
-        WHERE s.saleDate >= :startTime AND s.saleDate <= :endTime
+        WHERE s.saleDate >= :startTime
+          AND s.saleDate <= :endTime
+          AND (
+            :branchIdFilter = 'ALL'
+            OR s.branchId = :branchIdFilter
+            OR (:branchIdFilter = 'main_branch' AND LENGTH(TRIM(COALESCE(s.branchId, ''))) = 0)
+          )
     """)
-    fun getItemsSoldBetween(startTime: Long, endTime: Long): Flow<Double>
+    fun getItemsSoldBetween(startTime: Long, endTime: Long, branchIdFilter: String): Flow<Double>
 
     @Query("SELECT * FROM sales WHERE customerId = :customerId ORDER BY saleDate DESC")
     fun getSalesForCustomer(customerId: String): Flow<List<Sale>>
@@ -92,15 +98,26 @@ interface SaleDao {
     suspend fun deleteSaleItems(saleId: String)
 
     @Query("""
-        SELECT si.productId, si.productName, SUM(si.quantitySold) as totalQuantity, SUM(si.subtotal) as totalRevenue, SUM(si.profit) as totalProfit 
-        FROM sale_items si 
-        INNER JOIN sales s ON si.saleId = s.id 
-        WHERE s.saleDate >= :startTime AND s.saleDate <= :endTime 
-        GROUP BY si.productId 
-        ORDER BY totalProfit DESC 
+        SELECT si.productId, si.productName, SUM(si.quantitySold) as totalQuantity, SUM(si.subtotal) as totalRevenue, SUM(si.profit) as totalProfit
+        FROM sale_items si
+        INNER JOIN sales s ON si.saleId = s.id
+        WHERE s.saleDate >= :startTime
+          AND s.saleDate <= :endTime
+          AND (
+            :branchIdFilter = 'ALL'
+            OR s.branchId = :branchIdFilter
+            OR (:branchIdFilter = 'main_branch' AND LENGTH(TRIM(COALESCE(s.branchId, ''))) = 0)
+          )
+        GROUP BY si.productId
+        ORDER BY totalProfit DESC
         LIMIT :limit
     """)
-    fun getTopProductsByProfit(startTime: Long, endTime: Long, limit: Int = 10): Flow<List<TopProductRaw>>
+    fun getTopProductsByProfit(
+        startTime: Long,
+        endTime: Long,
+        branchIdFilter: String,
+        limit: Int = 10
+    ): Flow<List<TopProductRaw>>
 
     @Query("""
         SELECT si.productId, si.productName, SUM(si.quantitySold) as totalQuantity, SUM(si.subtotal) as totalRevenue, SUM(si.profit) as totalProfit 
@@ -114,14 +131,24 @@ interface SaleDao {
     fun getTopProductsByQuantity(startTime: Long, endTime: Long, limit: Int = 10): Flow<List<TopProductRaw>>
 
     @Query("""
-        SELECT si.category, SUM(si.subtotal) as totalRevenue 
-        FROM sale_items si 
-        INNER JOIN sales s ON si.saleId = s.id 
-        WHERE s.saleDate >= :startTime AND s.saleDate <= :endTime 
-        GROUP BY si.category 
+        SELECT si.category, SUM(si.subtotal) as totalRevenue
+        FROM sale_items si
+        INNER JOIN sales s ON si.saleId = s.id
+        WHERE s.saleDate >= :startTime
+          AND s.saleDate <= :endTime
+          AND (
+            :branchIdFilter = 'ALL'
+            OR s.branchId = :branchIdFilter
+            OR (:branchIdFilter = 'main_branch' AND LENGTH(TRIM(COALESCE(s.branchId, ''))) = 0)
+          )
+        GROUP BY si.category
         ORDER BY totalRevenue DESC
     """)
-    fun getCategorySalesBreakdown(startTime: Long, endTime: Long): Flow<List<CategorySalesRaw>>
+    fun getCategorySalesBreakdown(
+        startTime: Long,
+        endTime: Long,
+        branchIdFilter: String
+    ): Flow<List<CategorySalesRaw>>
 }
 
 data class TopProductRaw(
