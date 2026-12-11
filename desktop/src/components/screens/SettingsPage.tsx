@@ -181,11 +181,11 @@ export function SettingsPage({ snapshot, cloud, onCommit, offline, preferences, 
           </div>
           <div className="panel-subhead"><strong>Synchronization behavior</strong><small>Business transactions still save immediately; this controls recovery retries and periodic refresh.</small></div>
           <div className="settings-toggles">
-            <Toggle label="Automatic synchronization retries" description="Retry the durable outbox when internet connectivity returns." checked={preferenceDraft.autoSync} onChange={(value) => setPreferenceDraft({ ...preferenceDraft, autoSync: value })} />
+            <div className="settings-auto-sync-status"><span className="settings-auto-sync-indicator" /><span><strong>Automatic synchronization is always on</strong><small>Queued changes upload when internet returns. Branch updates arrive through secure cloud events and background checks.</small></span></div>
             <Toggle label="Reduce motion" description="Disable non-essential transitions for accessibility and lower-power systems." checked={preferenceDraft.reducedMotion} onChange={(value) => setPreferenceDraft({ ...preferenceDraft, reducedMotion: value })} />
           </div>
-          <label className="settings-select-row"><span><strong>Online data refresh</strong><small>Refresh cloud records while the workspace is open.</small></span>
-            <select value={preferenceDraft.refreshMinutes} onChange={(event) => setPreferenceDraft({ ...preferenceDraft, refreshMinutes: Number(event.target.value) as DesktopPreferences["refreshMinutes"] })}><option value={0}>Manual only</option><option value={1}>Every minute</option><option value={5}>Every 5 minutes</option><option value={15}>Every 15 minutes</option></select>
+          <label className="settings-select-row"><span><strong>Online data refresh</strong><small>Reconnect and cloud-change updates stay active; this controls the additional refresh interval.</small></span>
+            <select value={preferenceDraft.refreshMinutes} onChange={(event) => setPreferenceDraft({ ...preferenceDraft, refreshMinutes: Number(event.target.value) as DesktopPreferences["refreshMinutes"] })}><option value={0}>On change / reconnect</option><option value={1}>Every minute</option><option value={5}>Every 5 minutes</option><option value={15}>Every 15 minutes</option></select>
           </label>
           <div className="form-footer"><span className="muted small-text">Saved with native encrypted local storage</span><div className="settings-form-actions"><button className="btn-outline" type="button" onClick={() => void resetPreferences()} disabled={savingPreferences}>Reset</button><button className="btn-primary" disabled={savingPreferences}>{savingPreferences ? <RefreshCw size={15} className="spin" /> : <Check size={15} />} Save preferences</button></div></div>
         </form>

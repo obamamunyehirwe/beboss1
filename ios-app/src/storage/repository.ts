@@ -150,7 +150,8 @@ export async function loadSnapshot(userId: string | null): Promise<StoreSnapshot
   const customerRows = await query<Row>('SELECT data FROM customers WHERE deleted=0 ORDER BY name COLLATE NOCASE');
   const branchRows = await query<Row>('SELECT data FROM branches ORDER BY name COLLATE NOCASE');
   const staffRows = await query<Row>('SELECT data FROM users ORDER BY name COLLATE NOCASE');
-  const saleRows = await query<Row>('SELECT data FROM sales ORDER BY created_at DESC LIMIT 500');
+  // BI reports use the full synchronized sales ledger; filtering is applied after load.
+  const saleRows = await query<Row>('SELECT data FROM sales ORDER BY created_at DESC');
   const paymentRows = await query<Row>('SELECT data FROM customer_payments ORDER BY created_at DESC LIMIT 500');
   const purchaseRows = await query<Row>('SELECT data FROM purchases ORDER BY created_at DESC LIMIT 500');
   const transferRows = await query<Row>('SELECT data FROM stock_transfers ORDER BY created_at DESC LIMIT 500');

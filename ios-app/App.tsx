@@ -35,7 +35,7 @@ import {
 import { calculateSubscriptionQuote, isSubscriptionActive, roundMoney } from './src/core/domain';
 import { buildReorderSuggestions } from './src/core/forecast';
 import { AnalyticsPeriod, computeBranchPerformance, computeCategorySalesBreakdown, computeCustomerAging, computeStaffPerformance } from './src/core/analytics';
-import { exportCustomerDebtCsv, exportInventoryCsv, exportSalesCsv } from './src/services/reports';
+import { exportCustomerDebtCsv, exportEnterpriseBusinessIntelligenceCsv, exportInventoryCsv, exportSalesCsv } from './src/services/reports';
 import { verifyDatabaseIntegrity, optimizeDatabase } from './src/storage/database';
 import type { DatabaseIntegrityResult } from './src/storage/database';
 import { DEFAULT_IOS_DEVICE_PREFERENCES, loadIosDevicePreferences, saveIosDevicePreferences } from './src/services/device-preferences';
@@ -1877,16 +1877,34 @@ function AppRoot(): React.JSX.Element {
     const exportCurrentSales = async () => {
       try {
         requireRoleFeature('canExportReports', 'export sales reports');
-        const path = await exportSalesCsv(filteredSales, profile!);
+        const path = await exportSalesCsv(filteredSales, profile!, actor?.canViewCostAndProfit === true);
         setNotice('Sales report exported: ' + path.split('/').pop());
       } catch (caught: any) { setError(caught?.message || 'Sales report export failed.'); }
     };
     const exportCurrentInventory = async () => {
       try {
         requireRoleFeature('canExportReports', 'export inventory reports');
-        const path = await exportInventoryCsv(filteredProducts, snapshot?.branches || [], profile!);
+        const path = await exportInventoryCsv(filteredProducts, snapshot?.branches || [], profile!, actor?.canViewCostAndProfit === true);
         setNotice('Inventory report exported: ' + path.split('/').pop());
       } catch (caught: any) { setError(caught?.message || 'Inventory report export failed.'); }
+    };
+    const exportCurrentBusinessIntelligence = async () => {
+      try {
+        requireRoleFeature('canExportReports', 'export business intelligence reports');
+        const path = await exportEnterpriseBusinessIntelligenceCsv({
+          sales: filteredSales,
+          branches: branchPerformance,
+          workers: staffPerformance,
+          receivables: customerAging.entries,
+          reorderSuggestions,
+          profile: profile!,
+          period: analyticsPeriod,
+          includeFinancials: actor?.canViewCostAndProfit === true
+        });
+        setNotice('Business intelligence report exported: ' + path.split('/').pop());
+      } catch (caught: any) {
+        setError(caught?.message || 'Business intelligence export failed.');
+      }
     };
 
     return (
@@ -2017,6 +2035,7 @@ function AppRoot(): React.JSX.Element {
         ))}
         {!reorderSuggestions.length ? <EmptyState title="No current reorder alerts" subtitle="No products are below their calculated demand-based replenishment point." /> : null}
         <View style={styles.inlineActions}>
+          <ButtonSecondary title="Export complete BI report" onPress={exportCurrentBusinessIntelligence} disabled={!actor.canExportReports} />
           <ButtonSecondary title="Export sales CSV" onPress={exportCurrentSales} disabled={!actor.canExportReports} />
           <ButtonSecondary title="Export inventory CSV" onPress={exportCurrentInventory} disabled={!actor.canExportReports} />
         </View>

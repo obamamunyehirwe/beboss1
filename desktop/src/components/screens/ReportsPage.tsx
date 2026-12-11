@@ -40,6 +40,14 @@ function localDayStart(timestamp: number) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 }
 
+function clampScore(value: number) {
+  return Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+}
+
+function performanceRatingLabel(score: number) {
+  return score >= 90 ? "Excellent" : score >= 75 ? "Strong" : score >= 60 ? "Developing" : "Needs attention";
+}
+
 /**
  * Mirrors the offline Android statistical forecast: 56 daily observations,
  * a 28-day half-life, a bounded trend blend, weekday shrinkage and 90% safety stock.
@@ -144,13 +152,15 @@ function forecastProduct(product: Row, sales: Row[], items: Row[], branchFilter:
   };
 }
 
-export function ReportsPage({ snapshot }: { snapshot: Snapshot | null }) {
+export function ReportsPage({ snapshot, staffRoster = [] }: { snapshot: Snapshot | null; staffRoster?: Row[] }) {
   const [range, setRange] = useState("30D");
   const [branchFilter, setBranchFilter] = useState("ALL");
   const allSales = rows(snapshot?.sales);
   const allItems = rows(snapshot?.saleItems);
   const allCustomers = rows(snapshot?.customers).filter((customer) => customer.isDeleted !== true);
-  const allBranches = rows(snapshot?.branches).filter((branch) => branch.isActive !== false);
+  // Historical reporting keeps closed/inactive branches visible; the status column still
+  // distinguishes current operating state from prior performance.
+  const allBranches = rows(snapshot?.branches);
   const rangeDays = range === "7D" ? 7 : range === "30D" ? 30 : range === "90D" ? 90 : range === "365D" ? 365 : 0;
   const periodStart = rangeDays ? Date.now() - rangeDays * DAY_MS : 0;
   const sales = allSales.filter((sale) => (!periodStart || n(sale.saleDate) >= periodStart) && matchesBranch(sale.branchId, branchFilter));
@@ -222,17 +232,55 @@ export function ReportsPage({ snapshot }: { snapshot: Snapshot | null }) {
   }
   const paymentMix = [...methods.entries()].sort((a, b) => b[1] - a[1]);
 
-  const staff = new Map<string, { revenue: number; profit: number; discounts: number; count: number }>();
+  const staff = new Map<string, { branchId: string; cashierId: string; cashierName: string; revenue: number; profit: number; discounts: number; count: number }>();
   for (const sale of sales) {
-    const key = s(sale.cashierId) || s(sale.cashierName) || "Unknown";
-    const current = staff.get(key) ?? { revenue: 0, profit: 0, discounts: 0, count: 0 };
+    const branchId = s(sale.branchId) || "main_branch";
+    const cashierName = s(sale.cashierName) || "Unknown operator";
+    const cashierId = s(sale.cashierId) || cashierName;
+    const key = branchId + "\\u001f" + cashierId;
+    const current = staff.get(key) ?? { branchId, cashierId, cashierName, revenue: 0, profit: 0, discounts: 0, count: 0 };
     current.revenue += n(sale.totalAmount);
     current.profit += n(sale.totalProfit);
     current.discounts += n(sale.discountAmount);
     current.count += 1;
     staff.set(key, current);
   }
-  const staffRanking = [...staff.entries()].sort((a, b) => b[1].revenue - a[1].revenue).slice(0, 12);
+  const localRoster = rows(snapshot?.users);
+  const canonicalRoster = staffRoster.length ? staffRoster : localRoster;
+  for (const user of canonicalRoster) {
+    if (user.isActive === false || user.is_active === false || s(user.role).toUpperCase() === "OWNER") continue;
+    const cashierId = s(user.user_id) || s(user.id) || s(user.username);
+    const cashierName = s(user.full_name) || s(user.name) || s(user.fullName) || s(user.username) || "Staff member";
+    if (!cashierId) continue;
+    const assignedBranchId = s(user.assigned_branch_id) || s(user.assignedBranchId) || s(user.branchId);
+    const branchId = assignedBranchId || "unassigned";
+    if (branchFilter !== "ALL" && branchId !== branchFilter) continue;
+    const key = branchId + "\\u001f" + cashierId;
+    if (!staff.has(key)) staff.set(key, {
+      branchId, cashierId, cashierName, revenue: 0, profit: 0, discounts: 0, count: 0
+    });
+  }
+  const staffRows = [...staff.values()];
+  const staffByBranch = new Map<string, typeof staffRows>();
+  for (const row of staffRows) staffByBranch.set(row.branchId, [...(staffByBranch.get(row.branchId) ?? []), row]);
+  const staffRanking = staffRows.map((row) => {
+    const peers = staffByBranch.get(row.branchId) ?? [row];
+    const maxSales = Math.max(1, ...peers.map((peer) => peer.count));
+    const maxAverageOrder = Math.max(1, ...peers.map((peer) => peer.revenue / Math.max(1, peer.count)));
+    const salesScore = row.count / maxSales * 100;
+    const orderScore = (row.revenue / Math.max(1, row.count)) / maxAverageOrder * 100;
+    const marginPercent = row.revenue > 0 ? row.profit / row.revenue * 100 : 0;
+    const marginScore = clampScore(marginPercent / 30 * 100);
+    const performanceScore = Math.round(0.4 * salesScore + 0.3 * orderScore + 0.3 * marginScore);
+    const branch = allBranches.find((item) => s(item.id) === row.branchId);
+    const mainBranch = allBranches.find((item) => item.isMainBranch === true);
+    const rosterUser = canonicalRoster.find((user) =>
+      (s(user.user_id) || s(user.id) || s(user.username)) === row.cashierId
+    );
+    return { ...row, branchName: s(branch?.name) || s(rosterUser?.assigned_branch_name) || s(rosterUser?.assignedBranchName) ||
+      (row.branchId === "main_branch" ? s(mainBranch?.name) || "Main branch" : row.branchId === "unassigned" ? "Unassigned / all branches" : "Branch"),
+      averageOrder: row.revenue / Math.max(1, row.count), marginPercent, performanceScore: row.count > 0 ? performanceScore : 0 };
+  }).sort((a, b) => b.revenue - a.revenue);
 
   const productById = new Map(products.map((product) => [s(product.id), product]));
   const category = new Map<string, { qty: number; revenue: number }>();
@@ -274,18 +322,103 @@ export function ReportsPage({ snapshot }: { snapshot: Snapshot | null }) {
       status: s(branch.operationalStatus) || "OPEN", salesCount: branchSales.length,
       revenue: branchRevenue, profit: branchProfit, stockCost,
       margin: branchRevenue > 0 ? branchProfit / branchRevenue * 100 : 0,
-      target, targetProgress: target > 0 ? branchRevenue / target * 100 : null
+      target, targetProgress: target > 0 ? branchRevenue / target * 100 : null,
+      performanceScore: branchSales.length > 0 ? Math.round(
+        0.6 * (target > 0 ? clampScore(branchRevenue / target * 100) : 50) +
+        0.4 * clampScore((branchRevenue > 0 ? branchProfit / branchRevenue * 100 : 0) / 30 * 100)
+      ) : 0
     };
   }).sort((a, b) => b.revenue - a.revenue);
 
   function exportReport() {
-    downloadCsv("beboss-business-report-" + Date.now() + ".csv",
-      ["saleId", "saleDate", "branchId", "cashierName", "customerName", "paymentMethod", "totalAmount", "totalCost", "totalProfit", "amountPaid"],
-      sales.map((sale) => ({
-        saleId: s(sale.id), saleDate: new Date(n(sale.saleDate)).toISOString(), branchId: s(sale.branchId),
-        cashierName: s(sale.cashierName), customerName: s(sale.customerName), paymentMethod: s(sale.paymentMethod),
-        totalAmount: n(sale.totalAmount), totalCost: n(sale.totalCost), totalProfit: n(sale.totalProfit), amountPaid: n(sale.amountPaid)
-      }))
+    const generatedAt = new Date().toISOString();
+    const periodLabel = range === "ALL" ? "ALL_HISTORY" : range;
+    const branchLabel = branchFilter === "ALL"
+      ? "ALL_BRANCHES"
+      : s(allBranches.find((branch) => s(branch.id) === branchFilter)?.name) || branchFilter;
+    const exportRows: Row[] = [];
+    const context = { reportGeneratedAt: generatedAt, reportingPeriod: periodLabel, branchFilter, branchLabel };
+
+    for (const sale of sales) {
+      const timestamp = n(sale.saleDate);
+      exportRows.push({
+        ...context, recordType: "SALE", recordId: s(sale.id),
+        recordDate: Number.isFinite(timestamp) && timestamp > 0 && timestamp <= 8.64e15 ? new Date(timestamp).toISOString() : "",
+        branchId: s(sale.branchId), branchName: s(sale.branchName),
+        workerId: s(sale.cashierId), workerName: s(sale.cashierName),
+        customerId: s(sale.customerId), customerName: s(sale.customerName),
+        paymentMethod: s(sale.paymentMethod), paymentStatus: s(sale.paymentStatus),
+        salesCount: 1, revenue: n(sale.totalAmount), cost: n(sale.totalCost),
+        grossProfit: n(sale.totalProfit), discountAmount: n(sale.discountAmount),
+        amountPaid: n(sale.amountPaid), outstandingAmount: Math.max(0, n(sale.totalAmount) - n(sale.amountPaid))
+      });
+    }
+    for (const branch of branchMetrics) {
+      exportRows.push({
+        ...context, recordType: "BRANCH_PERFORMANCE", recordId: branch.id,
+        branchId: branch.id, branchName: branch.name, branchStatus: branch.status,
+        salesCount: branch.salesCount, revenue: branch.revenue, grossProfit: branch.profit,
+        grossMarginPercent: Number(branch.margin.toFixed(2)), stockAtCost: branch.stockCost,
+        targetRevenue: branch.target, targetProgressPercent: branch.targetProgress === null ? "" : Number(branch.targetProgress.toFixed(2)),
+        performanceScore: branch.performanceScore, performanceRating: performanceRatingLabel(branch.performanceScore)
+      });
+    }
+    for (const worker of staffRanking) {
+      exportRows.push({
+        ...context, recordType: "WORKER_PERFORMANCE", recordId: worker.cashierId,
+        branchId: worker.branchId, branchName: worker.branchName,
+        workerId: worker.cashierId, workerName: worker.cashierName,
+        salesCount: worker.count, averageOrderValue: Number(worker.averageOrder.toFixed(2)),
+        discountsGiven: worker.discounts, revenue: worker.revenue, grossProfit: worker.profit,
+        grossMarginPercent: Number(worker.marginPercent.toFixed(2)),
+        performanceScore: worker.performanceScore, performanceRating: performanceRatingLabel(worker.performanceScore)
+      });
+    }
+    for (const item of forecast) {
+      exportRows.push({
+        ...context, recordType: "DEMAND_FORECAST", recordId: s(item.product.id),
+        productId: s(item.product.id), productName: s(item.product.name),
+        branchId: s(item.product.branchId), quantityOnHand: item.stock,
+        unitsSoldLast56Days: item.sold, forecastUnitsPerDay: Number(item.avgPerDay.toFixed(3)),
+        leadDemandUnits: Number(item.leadDemand.toFixed(2)),
+        safetyStockUnits: Number(item.safetyStock.toFixed(2)),
+        reorderPointUnits: Number(item.reorderPoint.toFixed(2)),
+        suggestedOrderQty: item.suggestedQty,
+        stockCoverDays: Number.isFinite(item.coverDays) ? Number(item.coverDays.toFixed(1)) : "",
+        trendPercent: item.hasTrendComparison ? Number(item.trendPercent.toFixed(2)) : "",
+        forecastConfidence: item.confidence, reorderPriority: item.urgency
+      });
+    }
+    for (const row of customerMetrics.aging) {
+      exportRows.push({
+        ...context, recordType: "CUSTOMER_RECEIVABLE", recordId: s(row.customer.id),
+        customerId: s(row.customer.id), customerName: s(row.customer.name),
+        customerPhone: s(row.customer.phone), outstandingAmount: n(row.customer.debtBalance),
+        creditLimit: n(row.customer.creditLimit), oldestUnpaidAgeDays: row.ageDays,
+        agingBucket: row.bucket, overCreditLimit: row.overLimit
+      });
+    }
+
+    const columns = [
+      "reportGeneratedAt", "reportingPeriod", "branchFilter", "branchLabel",
+      "recordType", "recordId", "recordDate",
+      "branchId", "branchName", "branchStatus",
+      "workerId", "workerName", "customerId", "customerName", "customerPhone",
+      "paymentMethod", "paymentStatus", "salesCount", "averageOrderValue",
+      "revenue", "cost", "grossProfit", "grossMarginPercent", "discountAmount",
+      "discountsGiven", "amountPaid", "outstandingAmount",
+      "stockAtCost", "targetRevenue", "targetProgressPercent",
+      "performanceScore", "performanceRating",
+      "productId", "productName", "quantityOnHand", "unitsSoldLast56Days",
+      "forecastUnitsPerDay", "leadDemandUnits", "safetyStockUnits",
+      "reorderPointUnits", "suggestedOrderQty", "stockCoverDays",
+      "trendPercent", "forecastConfidence", "reorderPriority",
+      "creditLimit", "oldestUnpaidAgeDays", "agingBucket", "overCreditLimit"
+    ];
+    downloadCsv(
+      "beboss-enterprise-business-intelligence-" + new Date().toISOString().slice(0, 10) + ".csv",
+      columns,
+      exportRows
     );
   }
 
@@ -364,16 +497,19 @@ export function ReportsPage({ snapshot }: { snapshot: Snapshot | null }) {
       </section>
     </div>
 
-    <section className="panel span-2"><div className="panel-heading"><div><span className="eyebrow muted">CASHIER OUTPUT</span><h3>Staff performance</h3></div></div>
-      {staffRanking.length ? <div className="table-wrap"><table><thead><tr><th>Operator</th><th>Transactions</th><th>Average order</th><th>Discounts</th><th>Revenue</th><th>Gross profit</th></tr></thead><tbody>{staffRanking.map(([key, value]) => {
-        const sample = sales.find((sale) => (s(sale.cashierId) || s(sale.cashierName) || "Unknown") === key);
-        return <tr key={key}><td><strong>{s(sample?.cashierName) || key}</strong></td><td>{value.count}</td><td>{money(value.revenue / value.count)}</td><td>{money(value.discounts)}</td><td className="strong">{money(value.revenue)}</td><td>{money(value.profit)}</td></tr>;
-      })}</tbody></table></div> : <Empty title="No operator records" description="Sales are grouped by the cashier identity stored with each transaction." />}
+    <section className="panel span-2"><div className="panel-heading"><div><span className="eyebrow muted">CASHIER OUTPUT</span><h3>Branch-by-branch staff performance</h3></div><span className="bi-rating-note">Score: sales 40% · average order 30% · gross margin 30%</span></div>
+      {staffRanking.length ? <div className="table-wrap"><table><thead><tr><th>Branch</th><th>Operator</th><th>Transactions</th><th>Average order</th><th>Discounts</th><th>Revenue</th><th>Gross profit</th><th>Rating</th></tr></thead><tbody>{staffRanking.map((value) => <tr key={value.branchId + ":" + value.cashierId}>
+        <td>{value.branchName}</td><td><strong>{value.cashierName}</strong></td><td>{value.count}</td><td>{money(value.averageOrder)}</td><td>{money(value.discounts)}</td>
+        <td className="strong">{money(value.revenue)}</td><td>{money(value.profit)}</td>
+        <td><span className="bi-rating-chip"><strong>{value.performanceScore}/100</strong><small>{performanceRatingLabel(value.performanceScore)}</small></span></td>
+      </tr>)}</tbody></table></div> : <Empty title="No operator records" description="Sales are grouped by recorded worker identity and branch." />}
     </section>
 
     <section className="panel"><div className="panel-heading"><div><span className="eyebrow muted">MULTI-BRANCH PERFORMANCE</span><h3>Branch comparison</h3></div><Store size={18} className="muted-icon" /></div>
-      {branchMetrics.length ? <div className="table-wrap"><table><thead><tr><th>Branch</th><th>Operational state</th><th>Transactions</th><th>Revenue</th><th>Gross profit</th><th>Margin</th><th>Stock at cost</th><th>Target progress</th></tr></thead><tbody>{branchMetrics.map((branch) => <tr key={branch.id}>
+      <p className="panel-hint">Branch score: target attainment 60% · gross margin 40%. A branch without a configured target receives a neutral target baseline.</p>
+      {branchMetrics.length ? <div className="table-wrap"><table><thead><tr><th>Branch</th><th>Operational state</th><th>Transactions</th><th>Revenue</th><th>Gross profit</th><th>Margin</th><th>Stock at cost</th><th>Target progress</th><th>Rating</th></tr></thead><tbody>{branchMetrics.map((branch) => <tr key={branch.id}>
         <td><strong>{branch.name}</strong><small className="cell-sub">{branch.code}</small></td><td><StatusPill value={branch.status} /></td><td>{branch.salesCount}</td><td>{money(branch.revenue)}</td><td>{money(branch.profit)}</td><td>{branch.margin.toFixed(1)}%</td><td>{money(branch.stockCost)}</td><td>{branch.targetProgress === null ? "Target not configured" : branch.targetProgress.toFixed(1) + "%"}</td>
+        <td><span className="bi-rating-chip"><strong>{branch.performanceScore}/100</strong><small>{performanceRatingLabel(branch.performanceScore)}</small></span></td>
       </tr>)}</tbody></table></div> : <Empty title="No branch performance records" description="Create or synchronize active branches to compare operating performance." />}
     </section>
 
