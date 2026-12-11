@@ -56,9 +56,13 @@ jobs:
         working-directory: ios-app
         run: cp .env.example .env
 
-      - name: Install React Native dependencies
+      - name: Synchronize the iOS dependency lockfile for declared native modules
         working-directory: ios-app
-        run: npm install --no-audit --no-fund
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Install React Native dependencies from the synchronized lockfile
+        working-directory: ios-app
+        run: npm ci --no-audit --no-fund
 
       - name: Type-check the application
         working-directory: ios-app
