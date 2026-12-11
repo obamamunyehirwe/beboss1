@@ -123,7 +123,8 @@ fn is_valid_secure_key(key: &str) -> bool {
 static PROCESS_START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
 fn is_subscription_active(status: &str, expires_at: i64, effective_now: i64) -> bool {
-    !matches!(status.to_ascii_uppercase().as_str(), "EXPIRED" | "SUSPENDED" | "CANCELLED")
+    matches!(status.trim().to_ascii_uppercase().as_str(), "TRIAL" | "ACTIVE")
+        && expires_at > 0
         && expires_at > effective_now
 }
 
