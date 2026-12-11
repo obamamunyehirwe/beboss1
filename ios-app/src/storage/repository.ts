@@ -1355,6 +1355,46 @@ export async function saveInvitedBranchCashier(input: {
   return staff;
 }
 
+export async function applyCloudSubscriptionEntitlement(input: {
+  subscriptionStatus: 'TRIAL' | 'ACTIVE' | 'EXPIRED' | 'SUSPENDED';
+  subscriptionExpiresAt: number;
+  serverTime?: number;
+}): Promise<ShopProfile> {
+  const status = input.subscriptionStatus;
+  const expiry = Math.max(0, Number(input.subscriptionExpiresAt) || 0);
+  const serverTime = Math.max(0, Number(input.serverTime) || 0);
+  if (!['TRIAL', 'ACTIVE', 'EXPIRED', 'SUSPENDED'].includes(status)) {
+    throw new Error('BeBoss Cloud returned an unsupported subscription state.');
+  }
+  if ((status === 'TRIAL' || status === 'ACTIVE') && expiry <= serverTime) {
+    throw new Error('BeBoss Cloud returned an active subscription with an expired timestamp.');
+  }
+  const seenAt = serverTime || Date.now();
+  let result: ShopProfile | null = null;
+  await transaction(async tx => {
+    const row = await first<Row>('SELECT data FROM shop_profile WHERE id=1', [], tx);
+    if (!row) throw new Error('The local BeBoss shop profile is missing.');
+    const current = profileFromRow(row);
+    const updated: ShopProfile = {
+      ...current,
+      subscriptionStatus: status,
+      subscriptionExpiresAt: expiry,
+      lastSyncedAt: Math.max(current.lastSyncedAt || 0, seenAt),
+      updatedAt: Math.max(current.updatedAt || 0, seenAt)
+    };
+    await execute('UPDATE shop_profile SET data=?,updated_at=? WHERE id=1',
+      [toJson(updated), updated.updatedAt], tx);
+    await execute(
+      'INSERT INTO app_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+      ['cloud_subscription_checked_at_ms', String(seenAt)],
+      tx
+    );
+    result = updated;
+  });
+  if (!result) throw new Error('The server subscription state could not be saved locally.');
+  return result;
+}
+
 export async function saveShopSettings(input: Partial<ShopProfile>, actor: Staff): Promise<ShopProfile> {
   requirePermission(actor, 'canManageShopSettings', 'change shop settings');
   const existing = await currentProfile();
@@ -2750,7 +2790,13 @@ export type VoucherRedemptionResult = {
 
 export async function redeemBB3Voucher(
   voucherInput: string,
-  actor: Staff
+  actor: Staff,
+  authoritative: {
+    subscriptionStatus: 'ACTIVE';
+    subscriptionExpiresAt: number;
+    serverTime: number;
+    redeemedAt: number;
+  }
 ): Promise<VoucherRedemptionResult> {
   if (!actor.isActive || actor.role !== 'OWNER') {
     throw new Error('Only the registered shop owner can redeem a BB3 subscription voucher.');
@@ -2760,17 +2806,20 @@ export async function redeemBB3Voucher(
   const username = profile.username.trim().toLowerCase();
   const phone = profile.phone;
   const now = Date.now();
+  const serverNow = Math.max(0, Number(authoritative.serverTime) || 0);
+  const trustedNow = serverNow > 0 ? serverNow : now;
+  if (authoritative.subscriptionStatus !== 'ACTIVE' ||
+      !Number.isFinite(authoritative.subscriptionExpiresAt) ||
+      authoritative.subscriptionExpiresAt <= trustedNow) {
+    throw new Error('The server did not confirm an active paid subscription. No local entitlement was changed.');
+  }
   const previousClock = await first<Row>('SELECT value FROM app_meta WHERE key=?', ['voucher_clock_highwater_ms']);
   const lastTrustedNow = Number(previousClock?.value || 0);
-  if (lastTrustedNow > 0 && now + 5 * 60 * 1000 < lastTrustedNow) {
-    throw new Error('The iPhone clock appears to have moved backwards. Connect to BeBoss Cloud and correct the device time before voucher redemption.');
-  }
-  const trustedNow = Math.max(now, lastTrustedNow);
-  const validation = verifyBB3Voucher(voucherInput, username, phone, trustedNow);
+  const effectiveTrustedNow = Math.max(trustedNow, lastTrustedNow);
+  const validation = verifyBB3Voucher(voucherInput, username, phone, effectiveTrustedNow);
   if (!validation.valid) throw new Error(validation.message);
 
   const existing = await first<Row>('SELECT fingerprint FROM redeemed_vouchers WHERE fingerprint=?', [validation.fingerprint]);
-  if (existing) throw new Error('This BB3 voucher has already been redeemed on this iPhone.');
   const tierNames: Record<string, string> = {
     SINGLE: 'Single Store Standard Plan',
     DUAL: 'Dual Branch Plan',
@@ -2778,9 +2827,7 @@ export async function redeemBB3Voucher(
     ANNUAL: 'Annual VIP Merchant Plan'
   };
   const planName = tierNames[validation.tier] || 'BeBoss ' + validation.tier + ' Plan';
-  const activeExpiry = profile.subscriptionExpiresAt > trustedNow && profile.subscriptionStatus !== 'SUSPENDED'
-    ? profile.subscriptionExpiresAt : trustedNow;
-  const newExpiry = activeExpiry + validation.days * DAY_MS;
+  const newExpiry = authoritative.subscriptionExpiresAt;
   const activeBranches = Math.max(1, (await query<Row>('SELECT data FROM branches WHERE active=1', [])).map(row => branchFromRow(row))
     .filter(branch => branch.operationalStatus === 'OPEN' && branch.locationType !== 'WAREHOUSE').length);
   const activeWorkers = Math.max(1, (await query<Row>('SELECT data FROM users WHERE active=1', [])).length);
@@ -2793,32 +2840,34 @@ export async function redeemBB3Voucher(
 
   await transaction(async tx => {
     const replay = await first<Row>('SELECT fingerprint FROM redeemed_vouchers WHERE fingerprint=?', [validation.fingerprint], tx);
-    if (replay) throw new Error('This BB3 voucher has already been redeemed on this iPhone.');
     const currentRow = await first<Row>('SELECT data FROM shop_profile WHERE id=1', [], tx);
     if (!currentRow) throw new Error('Shop profile is missing.');
     const current = profileFromRow(currentRow);
-    const currentExpiry = current.subscriptionExpiresAt > trustedNow && current.subscriptionStatus !== 'SUSPENDED'
-      ? current.subscriptionExpiresAt : trustedNow;
-    const expiry = currentExpiry + validation.days * DAY_MS;
+    const expiry = authoritative.subscriptionExpiresAt;
     const updated: ShopProfile = {
       ...current,
-      subscriptionStatus: 'ACTIVE',
+      subscriptionStatus: authoritative.subscriptionStatus,
       subscriptionExpiresAt: expiry,
       lastPaymentRef: validation.code,
       lastPaymentAmount: verifiedAmount,
-      lastPaymentDate: trustedNow,
-      updatedAt: trustedNow
+      lastPaymentDate: authoritative.redeemedAt > 0 ? authoritative.redeemedAt : effectiveTrustedNow,
+      lastSyncedAt: Math.max(current.lastSyncedAt, effectiveTrustedNow),
+      updatedAt: Math.max(current.updatedAt, effectiveTrustedNow)
     };
-    await execute('UPDATE shop_profile SET data=?,updated_at=? WHERE id=1', [toJson(updated), trustedNow], tx);
-    await execute(
-      'INSERT INTO redeemed_vouchers(fingerprint,voucher_code,plan_name,days_added,verified_amount_rwf,redeemed_at) VALUES(?,?,?,?,?,?)',
-      [validation.fingerprint, validation.code, planName, validation.days, verifiedAmount, trustedNow],
-      tx
-    );
+    await execute('UPDATE shop_profile SET data=?,updated_at=? WHERE id=1', [toJson(updated), effectiveTrustedNow], tx);
+    if (!replay) {
+      await execute(
+        'INSERT INTO redeemed_vouchers(fingerprint,voucher_code,plan_name,days_added,verified_amount_rwf,redeemed_at) VALUES(?,?,?,?,?,?) ON CONFLICT(fingerprint) DO NOTHING',
+        [validation.fingerprint, validation.code, planName, validation.days, verifiedAmount,
+          authoritative.redeemedAt > 0 ? authoritative.redeemedAt : effectiveTrustedNow],
+        tx
+      );
+    }
     await execute('INSERT INTO app_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-      ['voucher_clock_highwater_ms', String(trustedNow)], tx);
-    await audit(actor, 'BB3_VOUCHER_REDEEMED', validation.fingerprint,
-      planName + ' • ' + validation.days + ' days • expiry ' + new Date(expiry).toISOString(), tx);
+      ['voucher_clock_highwater_ms', String(effectiveTrustedNow)], tx);
+    await audit(actor, replay ? 'BB3_ENTITLEMENT_RECONCILED' : 'BB3_VOUCHER_REDEEMED',
+      validation.fingerprint,
+      planName + ' • ' + validation.days + ' days • server expiry ' + new Date(expiry).toISOString(), tx);
   });
 
   const finalProfile = await currentProfile();
