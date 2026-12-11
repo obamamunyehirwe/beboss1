@@ -197,72 +197,39 @@ export function WelcomePage({ cloud, snapshot, offline, revenueToday, profitToda
     { title: t.shortcuts.billing[0], description: t.shortcuts.billing[1], view: "billing", icon: CreditCard, tone: "orange" },
   ];
   const verified = cloud.verifiedChunks > 0;
-  return <div className="page-stack welcome-page">
-    <PageHeading eyebrow={t.eyebrow} title={greeting + ", " + firstName} description={t.description}
-      action={<div className="heading-actions welcome-heading-actions">
-        <button type="button" className="btn-outline small" onClick={onOpenCommand} title="Open quick commands (Ctrl+K)"><Command size={15} /> {t.commands}</button>
-        <button type="button" className="btn-outline small" onClick={() => void onRefresh()} disabled={refreshing} aria-label={t.refresh} title={t.refresh}><RefreshCw size={15} className={refreshing ? "spin" : ""} /> {t.refresh}</button>
-        <button type="button" className="btn-primary" onClick={() => onNavigate("checkout")}><ShoppingCart size={16} /> {t.newSale}</button>
-      </div>} />
-    {announcements.length > 0 ? (
-      <section className="panel announcements" aria-label={t.notices}>
-        <div className="panel-heading">
-          <div><span className="eyebrow muted">{t.notices}</span><h3>{t.noticeHeading}</h3></div>
-          <Megaphone size={18} className="muted-icon" />
-        </div>
-        {announcements.map((notice) => (
-          <article className="announcement-row" key={s(notice.id)}>
-            <StatusPill value={s(notice.severity) || "INFO"} />
-            <div>
-              <strong>{s(notice.title)}</strong>
-              {s(notice.body) ? <p>{s(notice.body)}</p> : null}
-              {s(notice.cta_label) && s(notice.cta_url) ? (
-                <button className="text-action" onClick={() => { void onAnnouncementAction?.(s(notice.cta_url)); }} disabled={!onAnnouncementAction}>{s(notice.cta_label)} <ArrowUpRight size={13} /></button>
-              ) : null}
-            </div>
-          </article>
-        ))}
-      </section>
-    ) : null}
-    <section className="welcome-hero">
-      <div className="welcome-hero-copy">
-        <span className={"welcome-live " + (offline ? "offline" : verified ? "verified" : "pending")}><i />{offline ? t.offline : verified ? t.verified : t.pending}</span>
-        <h2>{t.welcomeTo} <em>{s(cloud.shop.shop_name) || t.shopFallback}</em></h2>
-        <p>{t.welcomeBody}</p>
-        <div className="welcome-hero-actions">
-          <button className="btn-primary" onClick={() => onNavigate("overview")}><BarChart3 size={16} /> {t.overview}</button>
-          <button className="btn-outline" onClick={() => onNavigate("management")}><Activity size={16} /> {t.management}</button>
-        </div>
+  return <div className="page-stack welcome-page welcome-dashboard">
+    <PageHeading eyebrow={t.eyebrow} title={greeting + ", " + firstName} action={<div className="heading-actions welcome-heading-actions">
+      <button type="button" className="btn-outline small" onClick={onOpenCommand} title="Quick commands · Ctrl+K"><Command size={15}/>{t.commands}</button>
+      <button type="button" className="btn-outline small" onClick={() => void onRefresh()} disabled={refreshing} aria-label={t.refresh} title={t.refresh}><RefreshCw size={15} className={refreshing ? "spin" : ""}/></button>
+      <button type="button" className="btn-primary" onClick={() => onNavigate("checkout")}><ShoppingCart size={16}/>{t.newSale}</button>
+    </div>} />
+    {announcements.length > 0 ? <section className="welcome-notice-strip" aria-label={t.notices}><Megaphone size={16}/><span>{t.noticeHeading}</span>{announcements.slice(0,2).map((notice)=><button key={s(notice.id)} type="button" onClick={() => {if(s(notice.cta_url)) void onAnnouncementAction?.(s(notice.cta_url));}} disabled={!s(notice.cta_url)||!onAnnouncementAction}>{s(notice.title)}{s(notice.cta_label)?<ArrowUpRight size={13}/>:null}</button>)}</section> : null}
+    <section className="welcome-command-hero">
+      <div className="welcome-command-main"><div className="welcome-command-brand"><img src="/beboss-app-icon.png" alt="BeBoss"/><span>{t.workspace}</span><span className={"welcome-live "+(offline?"offline":verified?"verified":"pending")}><i/>{offline?t.offline:verified?t.statusVerified:t.statusPending}</span></div>
+        <h2>{s(cloud.shop.shop_name)||t.shopFallback}</h2>
+        <div className="welcome-command-actions"><button className="btn-primary" onClick={() => onNavigate("checkout")}><ShoppingCart size={16}/>{t.newSale}</button><button className="btn-outline" onClick={() => onNavigate("reports")}><BarChart3 size={16}/>{t.shortcuts.reports[0]}</button><button className="btn-outline" onClick={() => onNavigate("management")}><Activity size={16}/>{t.management}</button></div>
       </div>
-      <div className="welcome-hero-status">
-        <div className="welcome-status-brand"><img src="/beboss-app-icon.png" alt="BeBoss" /><span><strong>BeBoss Desktop</strong><small>RETAIL OPERATIONS</small></span></div>
-        <div className="welcome-status-row"><span><ShieldCheck size={15} /> {t.signedSnapshot}</span><StatusPill value={verified ? t.statusVerified : t.statusPending} /></div>
-        <div className="welcome-status-row"><span><RefreshCw size={15} /> {t.syncMode}</span><strong>{offline ? t.offlineQueue : t.connected}</strong></div>
-        <div className="welcome-status-row"><span><Building2 size={15} /> {t.branches}</span><strong>{activeBranches.length}</strong></div>
-        <div className="welcome-status-row"><span><Smartphone size={15} /> {t.terminals}</span><strong>{activeDevices.length}</strong></div>
-        <small className="welcome-snapshot-time">{cloud.snapshotUpdatedAt ? t.lastSnapshot + " " + new Date(cloud.snapshotUpdatedAt).toLocaleString() : t.noSnapshot}</small>
+      <div className="welcome-command-side"><div className="welcome-command-sync"><span className="welcome-command-sync-icon"><RefreshCw size={17}/></span><div><small>{t.syncMode}</small><strong>{offline?t.offlineQueue:t.connected}</strong></div><span className={"welcome-command-dot "+(offline?"offline":"online")}/></div>
+        <div className="welcome-command-facts"><button onClick={() => onNavigate("branches")}><Building2 size={17}/><strong>{activeBranches.length}</strong><span>{t.branches}</span></button><button onClick={() => onNavigate("devices")}><Smartphone size={17}/><strong>{activeDevices.length}</strong><span>{t.terminals}</span></button><button onClick={() => onNavigate("staff")}><Users size={17}/><strong>{rows(snapshot?.users).filter((item)=>item.isActive!==false&&item.isDeleted!==true).length}</strong><span>{t.shortcuts.staff[0]}</span></button></div>
+        <small className="welcome-command-snapshot">{cloud.snapshotUpdatedAt?t.lastSnapshot+" · "+new Date(cloud.snapshotUpdatedAt).toLocaleString():t.noSnapshot}</small>
       </div>
     </section>
-    <div className="stat-grid four">
-      <StatCard label={t.revenue} value={money(revenueToday)} sub={t.revenueSub} icon={Wallet} tone="blue" />
-      <StatCard label={t.grossProfit} value={money(profitToday)} sub={t.profitSub} icon={ArrowUpRight} tone="green" />
-      <StatCard label={t.products} value={products.length.toLocaleString()} sub={lowStock + " " + t.productSub} icon={Package} tone="orange" />
-      <StatCard label={t.customers} value={customers.length.toLocaleString()} sub={money(receivables) + " " + t.receivables} icon={Users} tone="purple" />
+    <div className="stat-grid four welcome-command-kpis">
+      <StatCard label={t.revenue} value={money(revenueToday)} sub={t.fromSavedSales} icon={Wallet} tone="blue"/>
+      <StatCard label={t.grossProfit} value={money(profitToday)} sub={t.profitSub} icon={ArrowUpRight} tone="green"/>
+      <StatCard label={t.products} value={products.length.toLocaleString()} sub={lowStock+" "+t.reorderItems} icon={Package} tone="orange"/>
+      <StatCard label={t.customers} value={customers.length.toLocaleString()} sub={money(receivables)+" "+t.receivables} icon={Users} tone="purple"/>
     </div>
-    <section className="welcome-section panel" aria-labelledby="welcome-quick-access-title">
-      <div className="section-title-row"><div><span className="eyebrow muted">{t.quickAccess}</span><h3 id="welcome-quick-access-title">{t.continueWork}</h3></div><button className="text-action" onClick={() => onNavigate("management")}>{t.allAreas} <ArrowRight size={14} /></button></div>
-      <div className="welcome-shortcut-grid">{shortcuts.map((item) => { const Icon = item.icon; return <button className="welcome-shortcut" key={item.view} onClick={() => onNavigate(item.view)}>
-        <span className={"welcome-shortcut-icon " + item.tone}><Icon size={19} /></span><span className="welcome-shortcut-copy"><strong>{item.title}</strong><small>{item.description}</small></span><ArrowRight size={15} className="welcome-shortcut-arrow" />
-      </button>; })}</div>
+    <section className="panel welcome-workspace-panel"><div className="section-title-row"><div><span className="eyebrow muted">{t.quickAccess}</span><h3>{t.continueWork}</h3></div><button className="text-action" onClick={() => onNavigate("management")}>{t.allAreas}<ArrowRight size={14}/></button></div>
+      <div className="welcome-workspace-grid">{shortcuts.map((item)=>{const Icon=item.icon;return <button className="welcome-workspace-tile" key={item.view} onClick={() => onNavigate(item.view)}><span className={"welcome-shortcut-icon "+item.tone}><Icon size={19}/></span><strong>{item.title}</strong><ArrowRight size={15} className="welcome-shortcut-arrow"/></button>;})}</div>
     </section>
-    <div className="welcome-bottom-grid">
-      <section className="panel table-panel welcome-recent-sales" aria-label={t.recentSales}><div className="panel-heading"><div><span className="eyebrow muted">{t.latestActivity}</span><h3>{t.recentSales}</h3></div><button type="button" className="text-action" onClick={() => onNavigate("sales")}>{t.ledger} <ArrowRight size={14} /></button></div><SalesTable sales={sales.slice(0, 5)} onReceipt={onReceipt} /></section>
-      <section className="panel welcome-attention">
-        <div className="panel-heading"><div><span className="eyebrow muted">{t.attention}</span><h3>{t.attention}</h3></div><Zap size={18} className="muted-icon" /></div>
-        <button className="welcome-pulse-row" onClick={() => onNavigate("products")}><span className="welcome-pulse-icon warning"><Package size={16} /></span><span><strong>{t.lowStock}</strong><small>{t.lowStockSub}</small></span><b>{lowStock}</b></button>
-        <button className="welcome-pulse-row" onClick={() => onNavigate("transfers")}><span className="welcome-pulse-icon info"><Truck size={16} /></span><span><strong>{t.openTransfers}</strong><small>{t.transferSub}</small></span><b>{pendingTransfers.length}</b></button>
-        <button className="welcome-pulse-row" onClick={() => onNavigate("billing")}><span className="welcome-pulse-icon success"><CreditCard size={16} /></span><span><strong>{t.subscription}</strong><small>{t.subscriptionSub}</small></span><StatusPill value={s(cloud.shop.subscription_status) || "UNKNOWN"} /></button>
-        <button className="welcome-pulse-row" onClick={() => onNavigate("sync")}><span className="welcome-pulse-icon info"><RefreshCw size={16} /></span><span><strong>{t.cloudSync}</strong><small>{offline ? t.offlineSyncSub : t.syncSub}</small></span><b>{offline ? "OFFLINE" : verified ? "OK" : "CHECK"}</b></button>
+    <div className="welcome-command-bottom">
+      <section className="panel table-panel welcome-recent-sales" aria-label={t.recentSales}><div className="panel-heading"><div><span className="eyebrow muted">{t.latestActivity}</span><h3>{t.recentSales}</h3></div><button type="button" className="text-action" onClick={() => onNavigate("sales")}>{t.ledger}<ArrowRight size={14}/></button></div><SalesTable sales={sales.slice(0,6)} onReceipt={onReceipt}/></section>
+      <section className="panel welcome-attention"><div className="panel-heading"><div><span className="eyebrow muted">{t.attention}</span><h3>{t.attention}</h3></div><Zap size={18} className="muted-icon"/></div>
+        <button className="welcome-pulse-row" onClick={() => onNavigate("products")}><span className="welcome-pulse-icon warning"><Package size={16}/></span><span><strong>{t.lowStock}</strong></span><b>{lowStock}</b></button>
+        <button className="welcome-pulse-row" onClick={() => onNavigate("transfers")}><span className="welcome-pulse-icon info"><Truck size={16}/></span><span><strong>{t.openTransfers}</strong></span><b>{pendingTransfers.length}</b></button>
+        <button className="welcome-pulse-row" onClick={() => onNavigate("billing")}><span className="welcome-pulse-icon success"><CreditCard size={16}/></span><span><strong>{t.subscription}</strong></span><StatusPill value={s(cloud.shop.subscription_status)||"UNKNOWN"}/></button>
+        <button className="welcome-pulse-row" onClick={() => onNavigate("sync")}><span className="welcome-pulse-icon info"><RefreshCw size={16}/></span><span><strong>{t.cloudSync}</strong></span><b>{offline?"OFFLINE":verified?"OK":"CHECK"}</b></button>
       </section>
     </div>
   </div>;

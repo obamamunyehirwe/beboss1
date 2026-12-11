@@ -26,6 +26,8 @@ object QrCodeGenerator {
         bgColor: Int = Color.WHITE
     ): Bitmap {
         require(content.isNotBlank()) { "Receipt QR content cannot be blank." }
+        // Keep the signed payload intact; trimming only removes accidental surrounding whitespace.
+        val safeContent = content.trim()
         val targetSize = sizePx.coerceIn(128, 1024)
         return try {
             val hints = mapOf(
