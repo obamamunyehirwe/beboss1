@@ -872,8 +872,8 @@ export async function deletePurchaseRecord(purchaseId: string, actor: Staff): Pr
 }
 
 export async function saveBranch(input: Partial<Branch> & { name: string }, actor: Staff): Promise<Branch> {
-  if (!actor.isActive || !(actor.role === 'OWNER' || actor.role === 'MANAGER' || actor.canManageShopSettings)) {
-    throw new Error('Access denied: only an owner or manager can manage branches.');
+  if (!actor.isActive || actor.role !== 'OWNER') {
+    throw new Error('Access denied: only the business owner can create or change branch records. Branch managers may manage workers only in their assigned branch.');
   }
   if (!input.name.trim()) throw new Error('Branch name is required.');
   const row = input.id ? await first<Row>('SELECT data FROM branches WHERE id=?', [input.id]) : null;
@@ -1156,6 +1156,9 @@ export async function saveStaff(input: {
   pin: string; password: string; isActive: boolean; permissions?: Partial<Permissions>;
 }, actor: Staff): Promise<Staff> {
   requirePermission(actor, 'canManageCollaborators', 'manage staff');
+  if (actor.role !== 'OWNER' && actor.role !== 'MANAGER') {
+    throw new Error('Only the business owner or an assigned branch manager can manage staff accounts.');
+  }
   if (!input.name.trim()) throw new Error('Staff name is required.');
   const username = input.username.trim().toLowerCase();
   if (!/^[a-z0-9._-]{2,80}$/.test(username)) throw new Error('Choose a valid staff username.');
@@ -1163,6 +1166,16 @@ export async function saveStaff(input: {
   if (duplicate) throw new Error('That username is already assigned to another staff member.');
   const existingRow = input.id ? await first<Row>('SELECT data FROM users WHERE id=?', [input.id]) : null;
   const existing = existingRow ? staffFromRow(existingRow) : null;
+  if (input.id && !existing) throw new Error('The staff account no longer exists on this device. Refresh the staff directory and retry.');
+  if (actor.role === 'MANAGER') {
+    if (!actor.branchId) throw new Error('Your manager account has no active branch assignment. Contact the business owner.');
+    if (input.role !== 'CASHIER' || input.branchId !== actor.branchId) {
+      throw new Error('A branch manager may create or manage Cashier accounts only in the manager’s assigned branch.');
+    }
+    if (existing && (existing.role !== 'CASHIER' || existing.branchId !== actor.branchId)) {
+      throw new Error('A branch manager cannot edit an owner, another manager, or staff from another branch.');
+    }
+  }
   if (input.pin.trim()) {
     const pinIssue = validatePin(input.pin);
     if (pinIssue) throw new Error(pinIssue);
@@ -1191,7 +1204,10 @@ export async function saveStaff(input: {
     canExportReports: input.permissions?.canExportReports ?? existing?.canExportReports ?? ROLE_PERMISSIONS[input.role].canExportReports,
     canManageCollaborators: input.permissions?.canManageCollaborators ?? existing?.canManageCollaborators ?? ROLE_PERMISSIONS[input.role].canManageCollaborators,
     canManageShopSettings: input.permissions?.canManageShopSettings ?? existing?.canManageShopSettings ?? ROLE_PERMISSIONS[input.role].canManageShopSettings,
-    canExportImportData: input.permissions?.canExportImportData ?? existing?.canExportImportData ?? ROLE_PERMISSIONS[input.role].canExportImportData
+    canExportImportData: input.permissions?.canExportImportData ?? existing?.canExportImportData ?? ROLE_PERMISSIONS[input.role].canExportImportData,
+    // Manager-created Cashiers always receive the server-defined Cashier matrix;
+    // never trust UI-supplied permission flags to grant elevated privileges.
+    ...(actor.role === 'MANAGER' ? ROLE_PERMISSIONS.CASHIER : {})
   };
   await transaction(async tx => {
     await execute('INSERT INTO users(id,username,role,branch_id,active,data,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET username=excluded.username,role=excluded.role,branch_id=excluded.branch_id,active=excluded.active,data=excluded.data,updated_at=excluded.updated_at',
