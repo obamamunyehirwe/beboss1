@@ -232,21 +232,24 @@ function NativeDesktopApp() {
     setStartingDesktopUpdate(true);
     setDesktopUpdateError("");
     try {
+      await window.beBossDesktop.installDesktopUpdate({
+        downloadUrl: offer.downloadUrl,
+        fileName: offer.fileName,
+        sha256: offer.sha256,
+        sizeBytes: offer.sizeBytes
+      });
+      setDesktopUpdateOffer(null);
       if (offer.platform === "windows") {
-        await window.beBossDesktop.installDesktopUpdate({
-          downloadUrl: offer.downloadUrl,
-          fileName: offer.fileName,
-          sha256: offer.sha256,
-          sizeBytes: offer.sizeBytes
-        });
-        setDesktopUpdateOffer(null);
         setNotice(
-          "The signed BeBoss Desktop " + offer.version + " installer was downloaded, integrity-checked and started. Follow the installer prompts to update this installation in place. Do not uninstall BeBoss; your encrypted shop data, credentials and pending sync work are preserved."
+          "The BeBoss Desktop " + offer.version + " installer passed Authenticode and SHA-256 checks and has started. Follow the installer prompts to upgrade this installation in place. Do not uninstall BeBoss; your encrypted shop data, credentials and pending sync work are preserved."
+        );
+      } else if (offer.platform === "macos") {
+        setNotice(
+          "The BeBoss Desktop " + offer.version + " disk image passed SHA-256 and macOS Gatekeeper checks and is open. Quit BeBoss, drag the new BeBoss app into Applications and choose Replace. Do not uninstall first; your app data and credentials remain in the existing user data container."
         );
       } else {
-        await window.beBossDesktop.openExternal(offer.downloadUrl);
         setNotice(
-          "The signed BeBoss Desktop " + offer.version + " package was opened for download. Install it over the existing application; do not uninstall first."
+          "The BeBoss Desktop " + offer.version + " AppImage passed size and SHA-256 checks. BeBoss has staged an atomic replacement beside the current AppImage; close this app to finish the update and relaunch the new version. Do not uninstall or delete application data."
         );
       }
     } catch (error) {
