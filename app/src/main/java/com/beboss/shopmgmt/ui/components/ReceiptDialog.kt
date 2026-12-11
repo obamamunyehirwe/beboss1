@@ -107,7 +107,11 @@ fun ReceiptDialog(
         QrCodeGenerator.buildReceiptQrPayload(sale, shopProfile, offlineSeal)
     }
     val qrImageBitmap = remember(qrPayload) {
-        QrCodeGenerator.generateQrImageBitmap(qrPayload, sizePx = 384)
+        try {
+            QrCodeGenerator.generateQrImageBitmap(qrPayload, sizePx = 384)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     var showQrExpandedDialog by remember { mutableStateOf(false) }
@@ -436,20 +440,38 @@ fun ReceiptDialog(
                                 modifier = Modifier.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Image(
-                                    bitmap = qrImageBitmap,
-                                    contentDescription = "Scannable Receipt QR Code",
-                                    modifier = Modifier
-                                        .size(92.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                )
+                                if (qrImageBitmap != null) {
+                                    Image(
+                                        bitmap = qrImageBitmap,
+                                        contentDescription = "Scannable Receipt QR Code",
+                                        modifier = Modifier
+                                            .size(92.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(92.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFFFFF7ED)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "QR unavailable",
+                                            color = Color(0xFF9A3412),
+                                            fontSize = 10.sp,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(6.dp)
+                                        )
+                                    }
+                                }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.QrCode2, contentDescription = null, tint = ProfitGreen, modifier = Modifier.size(15.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = "🧾 Receipt details QR",
+                                            text = if (qrImageBitmap != null) "🧾 Receipt details QR" else "⚠️ QR unavailable",
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = DarkNavy
@@ -622,13 +644,26 @@ fun ReceiptDialog(
                         Text("Scannable Receipt Seal", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = DarkNavy)
                     }
                     Spacer(modifier = Modifier.height(14.dp))
-                    Image(
-                        bitmap = qrImageBitmap,
-                        contentDescription = "Full Receipt QR",
-                        modifier = Modifier
-                            .size(220.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                    )
+                    if (qrImageBitmap != null) {
+                        Image(
+                            bitmap = qrImageBitmap,
+                            contentDescription = "Full Receipt QR",
+                            modifier = Modifier
+                                .size(220.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                    } else {
+                        Text(
+                            text = "A scannable QR code could not be generated for this receipt. Copy the receipt payload below or try exporting again.",
+                            color = Color(0xFF9A3412),
+                            textAlign = TextAlign.Center,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFFFFF7ED), RoundedCornerShape(12.dp))
+                                .padding(14.dp)
+                        )
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = offlineSeal,
