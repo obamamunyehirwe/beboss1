@@ -288,6 +288,11 @@ class BeBossViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
     )
 
+    /** Used by historical BI only; active-only branches remain the operational default. */
+    val analyticsBranches: StateFlow<List<Branch>> = repository.allBranchesIncludingInactive.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
     val shopDevices: StateFlow<List<ShopDevice>> = repository.allShopDevices.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
     )
@@ -503,12 +508,12 @@ class BeBossViewModel(application: Application) : AndroidViewModel(application) 
         )
 
     val branchPerformanceMetrics: StateFlow<List<BranchPerformanceMetric>> =
-        combine(branches, allSales, allProducts, _selectedAnalyticsPeriod) { branchList, sales, prods, period ->
+        combine(analyticsBranches, allSales, allProducts, _selectedAnalyticsPeriod) { branchList, sales, prods, period ->
             AnalyticsEngine.computeBranchPerformance(branchList, sales, prods, period)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val staffPerformanceMetrics: StateFlow<List<StaffPerformanceMetric>> =
-        combine(allUsers, branches, scopedSales, _selectedAnalyticsPeriod) { workers, branchList, sales, period ->
+        combine(allUsers, analyticsBranches, scopedSales, _selectedAnalyticsPeriod) { workers, branchList, sales, period ->
             AnalyticsEngine.computeStaffPerformance(sales, period, branches = branchList, workers = workers)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
