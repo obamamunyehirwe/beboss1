@@ -17,7 +17,7 @@ type AppStoreLookupPayload = {
 
 function parseVersion(value: string): number[] | null {
   const normalized = value.trim();
-  if (!/^\\d+\\.\\d+(?:\\.\\d+)?$/.test(normalized)) return null;
+  if (!/^\d+\.\d+(?:\.\d+)?$/.test(normalized)) return null;
   const parts = normalized.split('.').map(Number);
   if (parts.some(part => !Number.isSafeInteger(part) || part < 0)) return null;
   while (parts.length < 3) parts.push(0);
