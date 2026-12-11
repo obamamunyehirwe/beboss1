@@ -152,13 +152,15 @@ function forecastProduct(product: Row, sales: Row[], items: Row[], branchFilter:
   };
 }
 
-export function ReportsPage({ snapshot }: { snapshot: Snapshot | null }) {
+export function ReportsPage({ snapshot, staffRoster = [] }: { snapshot: Snapshot | null; staffRoster?: Row[] }) {
   const [range, setRange] = useState("30D");
   const [branchFilter, setBranchFilter] = useState("ALL");
   const allSales = rows(snapshot?.sales);
   const allItems = rows(snapshot?.saleItems);
   const allCustomers = rows(snapshot?.customers).filter((customer) => customer.isDeleted !== true);
-  const allBranches = rows(snapshot?.branches).filter((branch) => branch.isActive !== false);
+  // Historical reporting keeps closed/inactive branches visible; the status column still
+  // distinguishes current operating state from prior performance.
+  const allBranches = rows(snapshot?.branches);
   const rangeDays = range === "7D" ? 7 : range === "30D" ? 30 : range === "90D" ? 90 : range === "365D" ? 365 : 0;
   const periodStart = rangeDays ? Date.now() - rangeDays * DAY_MS : 0;
   const sales = allSales.filter((sale) => (!periodStart || n(sale.saleDate) >= periodStart) && matchesBranch(sale.branchId, branchFilter));
@@ -243,12 +245,14 @@ export function ReportsPage({ snapshot }: { snapshot: Snapshot | null }) {
     current.count += 1;
     staff.set(key, current);
   }
-  for (const user of rows(snapshot?.users)) {
-    if (user.isActive === false || s(user.role).toUpperCase() === "OWNER") continue;
-    const cashierId = s(user.id) || s(user.username);
-    const cashierName = s(user.name) || s(user.fullName) || s(user.username) || "Staff member";
+  const localRoster = rows(snapshot?.users);
+  const canonicalRoster = staffRoster.length ? staffRoster : localRoster;
+  for (const user of canonicalRoster) {
+    if (user.isActive === false || user.is_active === false || s(user.role).toUpperCase() === "OWNER") continue;
+    const cashierId = s(user.user_id) || s(user.id) || s(user.username);
+    const cashierName = s(user.full_name) || s(user.name) || s(user.fullName) || s(user.username) || "Staff member";
     if (!cashierId) continue;
-    const assignedBranchId = s(user.assignedBranchId);
+    const assignedBranchId = s(user.assigned_branch_id) || s(user.assignedBranchId) || s(user.branchId);
     const branchId = assignedBranchId || "unassigned";
     if (branchFilter !== "ALL" && branchId !== branchFilter) continue;
     const key = branchId + "\\u001f" + cashierId;
@@ -270,8 +274,10 @@ export function ReportsPage({ snapshot }: { snapshot: Snapshot | null }) {
     const performanceScore = Math.round(0.4 * salesScore + 0.3 * orderScore + 0.3 * marginScore);
     const branch = allBranches.find((item) => s(item.id) === row.branchId);
     const mainBranch = allBranches.find((item) => item.isMainBranch === true);
-    const rosterUser = rows(snapshot?.users).find((user) => (s(user.id) || s(user.username)) === row.cashierId);
-    return { ...row, branchName: s(branch?.name) || s(rosterUser?.assignedBranchName) ||
+    const rosterUser = canonicalRoster.find((user) =>
+      (s(user.user_id) || s(user.id) || s(user.username)) === row.cashierId
+    );
+    return { ...row, branchName: s(branch?.name) || s(rosterUser?.assigned_branch_name) || s(rosterUser?.assignedBranchName) ||
       (row.branchId === "main_branch" ? s(mainBranch?.name) || "Main branch" : row.branchId === "unassigned" ? "Unassigned / all branches" : "Branch"),
       averageOrder: row.revenue / Math.max(1, row.count), marginPercent, performanceScore: row.count > 0 ? performanceScore : 0 };
   }).sort((a, b) => b.revenue - a.revenue);
