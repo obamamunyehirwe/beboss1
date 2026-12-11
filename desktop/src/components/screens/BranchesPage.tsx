@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useMemo, useState } from "react";
 import { Activity, Building2, Check, MapPin, Pencil, Plus, Search, Store, Trash2, Users, Warehouse } from "lucide-react";
 import { downloadCsv, errorText, id, money, n, rows, s } from "../../lib/format";
-import type { CloudAction, CloudState, Row, Snapshot } from "../../lib/types";
+import type { CloudAction, CloudState, NavKey, Row, Snapshot } from "../../lib/types";
 import { Empty, Modal, PageHeading, StatCard, StatusPill } from "../ui";
 
 type BranchDraft = {
@@ -19,9 +19,9 @@ const emptyDraft: BranchDraft = {
 
 type BranchFilter = "ALL" | "OPEN" | "PAUSED" | "CLOSED" | "INACTIVE";
 
-export function BranchesPage({ cloud, snapshot, onAction, onRefresh, offline }: {
+export function BranchesPage({ cloud, snapshot, onAction, onRefresh, onNavigate, offline }: {
   cloud: CloudState; snapshot: Snapshot | null; onAction: CloudAction;
-  onRefresh: () => Promise<void> | void; offline: boolean;
+  onRefresh: () => Promise<void> | void; onNavigate: (view: NavKey) => void; offline: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Row | null>(null);
@@ -71,6 +71,12 @@ export function BranchesPage({ cloud, snapshot, onAction, onRefresh, offline }: 
   const totalStock = list.reduce((sum, branch) => sum + n(branch.stock_value_rwf), 0);
   const networkRevenue = Array.from(salesByBranch.values()).reduce((sum, item) => sum + item.total, 0);
   const managedStaff = rows(cloud.staff).filter((user) => user.is_active !== false).length;
+  const warehouses = list.filter((branch) =>
+    s(branch.location_type).toUpperCase() === "WAREHOUSE" && branch.is_active !== false
+  );
+  const unresolvedTransfers = rows(cloud.transfers).filter((transfer) =>
+    ["REQUESTED", "IN_TRANSIT", "RECEIPT_REQUESTED", "CANCEL_REQUESTED"].includes(s(transfer.status).toUpperCase())
+  );
   const filtered = useMemo(() => list.filter((branch) => {
     const rawStatus = s(branch.operational_status || "OPEN").toUpperCase();
     const status = rawStatus === "SUSPENDED" ? "PAUSED" : rawStatus;
@@ -291,10 +297,10 @@ export function BranchesPage({ cloud, snapshot, onAction, onRefresh, offline }: 
       </div>} />
 
     <div className="stat-grid four">
-      <StatCard label="Registered branches" value={list.length.toLocaleString()} sub="Cloud-managed locations" icon={Building2} />
-      <StatCard label="Open locations" value={activeCount.toLocaleString()} sub="Active and accepting operations" icon={Check} tone="green" />
-      <StatCard label="Network stock value" value={money(totalStock)} sub="Latest branch stock snapshots" icon={Warehouse} tone="purple" />
-      <StatCard label="Mapped sales" value={money(networkRevenue)} sub={salesByBranch.size + " branches with sales this month"} icon={Activity} tone="orange" />
+      <StatCard label="Registered locations" value={list.length.toLocaleString()} sub="Cloud-managed stores and warehouses" icon={Building2} />
+      <StatCard label="Active warehouses" value={warehouses.length.toLocaleString()} sub="Separate from customer-facing POS stores" icon={Warehouse} tone="green" />
+      <StatCard label="Network stock value" value={money(totalStock)} sub="Latest location stock snapshots" icon={Package} tone="purple" />
+      <StatCard label="Unresolved stock movements" value={unresolvedTransfers.length.toLocaleString()} sub="Requests, dispatches and receipt confirmations" icon={Truck} tone={unresolvedTransfers.length ? "orange" : "green"} />
     </div>
 
     <section className="enterprise-branch-toolbar panel">
@@ -319,6 +325,10 @@ export function BranchesPage({ cloud, snapshot, onAction, onRefresh, offline }: 
       {filtered.map((branch) => {
         const branchId = s(branch.id);
         const metrics = salesByBranch.get(branchId) ?? { count: 0, total: 0 };
+        const locationType = s(branch.location_type).toUpperCase() === "WAREHOUSE" ? "WAREHOUSE" : "STORE";
+        const locationTransfers = unresolvedTransfers.filter((transfer) =>
+          s(transfer.from_branch_id) === branchId || s(transfer.to_branch_id) === branchId
+        );
         const staffCount = rows(cloud.staff).filter((user) => user.is_active !== false && s(user.assigned_branch_id) === branchId).length;
         const deviceCount = rows(cloud.devices).filter((device) => device.is_active && s(device.branch_id) === branchId).length;
         const target = n(branch.monthly_target_rwf);
@@ -326,7 +336,6 @@ export function BranchesPage({ cloud, snapshot, onAction, onRefresh, offline }: 
         const rawStatus = s(branch.operational_status || "OPEN").toUpperCase();
     const status = rawStatus === "SUSPENDED" ? "PAUSED" : rawStatus;
         const statusLabel = branch.is_active === false ? "INACTIVE" : status;
-        const locationType = s(branch.location_type).toUpperCase() === "WAREHOUSE" ? "WAREHOUSE" : "STORE";
         const LocationIcon = locationType === "WAREHOUSE" ? Warehouse : Store;
         return <article className="enterprise-branch-card" key={branchId}>
           <div className="enterprise-branch-top">
@@ -343,7 +352,9 @@ export function BranchesPage({ cloud, snapshot, onAction, onRefresh, offline }: 
           </div>
           <p className="enterprise-branch-address"><MapPin size={14} />{s(branch.address) || "No address recorded"}</p>
           <div className="enterprise-branch-kpis">
-            <div><span>Sales this month</span><strong>{money(metrics.total)}</strong><small>{metrics.count.toLocaleString()} transactions this month</small></div>
+            {locationType === "WAREHOUSE"
+              ? <div><span>Open stock movements</span><strong>{locationTransfers.length.toLocaleString()}</strong><small>{locationTransfers.filter((transfer) => s(transfer.status).toUpperCase() === "IN_TRANSIT").length} currently in transit</small></div>
+              : <div><span>Sales this month</span><strong>{money(metrics.total)}</strong><small>{metrics.count.toLocaleString()} transactions this month</small></div>}
             <div><span>Stock value</span><strong>{money(branch.stock_value_rwf)}</strong><small>{n(branch.product_count).toLocaleString()} products reported</small></div>
           </div>
           <div className="enterprise-branch-target">
@@ -360,8 +371,11 @@ export function BranchesPage({ cloud, snapshot, onAction, onRefresh, offline }: 
           </div>
           {s(branch.notes) && <p className="enterprise-branch-notes">{s(branch.notes)}</p>}
           <div className="enterprise-branch-actions">
-            {locationType === "STORE" ? <button className="btn-outline small" type="button" disabled={offline || branch.is_active === false || status !== "OPEN"} onClick={() => openReconciliation(branch)}><Activity size={14} /> Cash close-out</button> : <span className="enterprise-location-note">Warehouse stock is reconciled through inventory counts</span>}
-            <button className="btn-outline small" disabled={offline} onClick={() => start(branch)}><Pencil size={14} /> Edit branch</button>
+            {locationType === "STORE"
+              ? <button className="btn-outline small" type="button" disabled={offline || branch.is_active === false || status !== "OPEN"} onClick={() => openReconciliation(branch)}><Activity size={14} /> Cash close-out</button>
+              : <button className="btn-outline small" type="button" onClick={() => onNavigate("transfers")}><Truck size={14} /> Review stock movements</button>}
+            {locationType === "WAREHOUSE" && <button className="btn-outline small" type="button" onClick={() => onNavigate("products")}><Package size={14} /> Open inventory</button>}
+            <button className="btn-outline small" disabled={offline} onClick={() => start(branch)}><Pencil size={14} /> Edit location</button>
             {!branch.is_main_branch && <button className="btn-outline small danger" disabled={offline || branch.is_active === false} onClick={() => void deactivate(branch)}><Trash2 size={14} /> Deactivate</button>}
           </div>
         </article>;
