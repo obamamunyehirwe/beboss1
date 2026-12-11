@@ -457,7 +457,7 @@ async function createManagerStaffInvitation(
       .eq("shop_sync_key", manager.shopId).eq("is_active", true),
     admin.from("shop_devices").select("id", { count: "exact", head: true })
       .eq("shop_sync_key", manager.shopId).eq("is_active", true),
-    admin.from("shop_accounts").select("branch_count,worker_count,device_count")
+    admin.from("shop_accounts").select("branch_count,worker_count,device_count,device_limit")
       .eq("id", manager.shopId).maybeSingle()
   ]);
   if (branchCountReply.error || workerCountReply.error || deviceCountReply.error ||
@@ -472,7 +472,7 @@ async function createManagerStaffInvitation(
   // device query already includes this new slot and remains the device authority.
   const branchCount = Math.max(1, branchCountReply.count || 0, number(accountUsageReply.data.branch_count));
   const workerCount = Math.max(1, workerCountReply.count || 0, Math.floor(number(accountUsageReply.data.worker_count)) + 1);
-  const deviceCount = Math.max(1, deviceCountReply.count || 0, number(accountUsageReply.data.device_count));
+  const deviceCount = Math.max(1, deviceCountReply.count || 0, Math.floor(number(accountUsageReply.data.device_count)) + 1);
   const monthlyFee = await admin.rpc("compute_expected_subscription_fee", {
     p_branch_count: branchCount,
     p_worker_count: workerCount,
@@ -488,6 +488,7 @@ async function createManagerStaffInvitation(
     branch_count: branchCount,
     worker_count: workerCount,
     device_count: deviceCount,
+    device_limit: Math.max(1, Math.floor(number(accountUsageReply.data.device_limit)) || 1, deviceCount),
     monthly_fee_rwf: Number(monthlyFee.data),
     updated_at: now
   }).eq("id", manager.shopId);
