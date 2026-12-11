@@ -21,7 +21,7 @@ This document defines the supported update contract for Android, iPhone and BeBo
 ### iPhone / iOS
 
 1. Publish the signed iOS build through the Apple App Store / App Store Connect release process using the existing bundle identifier `rw.beboss.ios` and the established Apple developer team.
-2. The app reads Apple's public Rwanda storefront listing for this exact bundle ID. When Apple exposes a newer public version, BeBoss shows the update banner and opens the official App Store listing.
+2. The app searches Apple's public Rwanda App Store catalogue and filters results by this exact bundle ID. When Apple exposes a newer public version, BeBoss shows the update banner and opens the official App Store listing.
 3. The user confirms the update in iOS. The binary is not side-loaded or replaced by BeBoss itself. TestFlight-only releases and unpublished App Store Connect builds do not appear in Apple's public lookup response.
 4. Keep the bundle ID and signing team consistent for upgrades. Do not remove the app from the iPhone. App Store updates preserve the app container and Keychain items associated with the app.
 
