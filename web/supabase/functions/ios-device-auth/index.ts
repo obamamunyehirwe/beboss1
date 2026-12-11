@@ -332,6 +332,151 @@ async function enrollDeviceFromInvitation(
   };
 }
 
+async function createManagerStaffInvitation(
+  req: Request,
+  url: string,
+  publishableKey: string,
+  serviceKey: string,
+  admin: ReturnType<typeof createClient>,
+  body: Row
+): Promise<Row> {
+  const manager = await authorizeIosDevice(req, url, publishableKey);
+  if (manager.role !== "MANAGER" || !manager.branchId || !manager.assignedUserId) {
+    throw new Error("Only a verified branch manager can create a branch Cashier and issue its device invitation.");
+  }
+  const fullName = text(body.fullName || body.name).trim().replace(/\\s+/g, " ");
+  const username = text(body.username).trim().toLowerCase();
+  const phone = text(body.phone).trim().slice(0, 40);
+  const deviceName = text(body.deviceName).trim().slice(0, 120) || "BeBoss staff device";
+  if (!fullName || fullName.length > 160) throw new Error("Enter a valid staff full name (1–160 characters).");
+  if (!/^[a-z0-9._-]{2,80}$/.test(username)) throw new Error("Choose a staff username with 2–80 letters, numbers, dots, underscores or hyphens.");
+  if (phone && !/^[+0-9() .-]{7,40}$/.test(phone)) throw new Error("Enter a valid staff contact phone number or leave it blank.");
+
+  const [branchReply, duplicateReply] = await Promise.all([
+    admin.from("shop_branches").select("id,name,is_active")
+      .eq("shop_sync_key", manager.shopId).eq("id", manager.branchId).maybeSingle(),
+    admin.from("shop_users").select("user_id,role,assigned_branch_id")
+      .eq("shop_sync_key", manager.shopId).eq("username", username).maybeSingle()
+  ]);
+  if (branchReply.error || !branchReply.data || branchReply.data.is_active !== true) {
+    throw new Error("The branch assigned to this manager is no longer active. Ask the business owner to review the assignment.");
+  }
+  if (duplicateReply.error) throw new Error("The shop staff directory could not be checked for username conflicts.");
+  if (duplicateReply.data) throw new Error("The username @" + username + " is already registered in this business.");
+
+  const userId = crypto.randomUUID();
+  const deviceRecordId = crypto.randomUUID();
+  const now = Date.now();
+  const joinBytes = crypto.getRandomValues(new Uint8Array(16));
+  const joinCode = "BB-" + Array.from(joinBytes, value => value.toString(16).padStart(2, "0")).join("").toUpperCase();
+  const codeHash = await sha256Hex(joinCode);
+  const branchName = text(branchReply.data.name);
+  const managerToken = text(req.headers.get("X-BeBoss-Device-Token")).trim();
+  const scopedAdmin = createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      headers: {
+        "X-Shop-Sync-Key": manager.shopId,
+        "X-BeBoss-Device-ID": manager.deviceId,
+        "X-BeBoss-Device-Token": managerToken
+      }
+    }
+  });
+
+  const userRow = {
+    id: manager.shopId + "::" + userId,
+    shop_sync_key: manager.shopId,
+    shop_name: manager.shopName,
+    user_id: userId,
+    full_name: fullName,
+    username,
+    phone,
+    role: "CASHIER",
+    assigned_branch_id: manager.branchId,
+    assigned_branch_name: branchName,
+    is_active: true,
+    updated_at: now
+  };
+  const { error: userInsertError } = await scopedAdmin.from("shop_users").insert(userRow);
+  if (userInsertError) {
+    throw new Error(userInsertError.code === "23505"
+      ? "That username or staff identity is already registered in this shop."
+      : "The new Cashier could not be saved to the verified shop directory: " + userInsertError.message);
+  }
+
+  const deviceRow = {
+    id: deviceRecordId,
+    shop_sync_key: manager.shopId,
+    shop_name: manager.shopName,
+    device_id: "",
+    device_name: deviceName,
+    join_code: "",
+    assigned_user_id: userId,
+    assigned_username: username,
+    assigned_user_name: fullName,
+    role: "CASHIER",
+    branch_id: manager.branchId,
+    branch_name: branchName,
+    is_owner_primary: false,
+    is_active: true,
+    monthly_fee_addon_rwf: 1000,
+    last_synced_at: 0,
+    created_at: now,
+    updated_at: now
+  };
+  const { error: deviceInsertError } = await scopedAdmin.from("shop_devices").insert(deviceRow);
+  if (deviceInsertError) {
+    await scopedAdmin.from("shop_users").delete().eq("id", userRow.id);
+    throw new Error("The staff record exists, but the device slot could not be registered. The staff record was rolled back: " + deviceInsertError.message);
+  }
+
+  const { data: invitation, error: inviteError } = await scopedAdmin.rpc("issue_shop_device_invite", {
+    p_shop_sync_key: manager.shopId,
+    p_device_record_id: deviceRecordId,
+    p_code_hash: codeHash,
+    p_created_by_device_id: manager.deviceId,
+    p_created_by_user_id: manager.assignedUserId,
+    p_branch_id: manager.branchId,
+    p_expires_at: now + 60 * 60 * 1000
+  });
+  const inviteData = invitation && typeof invitation === "object" ? invitation as Row : {};
+  if (inviteError || inviteData.issued !== true) {
+    await scopedAdmin.from("shop_devices").delete().eq("id", deviceRecordId);
+    await scopedAdmin.from("shop_users").delete().eq("id", userRow.id);
+    throw new Error("BeBoss could not issue a secure, single-use Join Existing Shop invitation. No worker or device slot was kept." +
+      (inviteError?.message ? " " + inviteError.message : ""));
+  }
+
+  return {
+    ok: true,
+    staff: {
+      userId,
+      fullName,
+      username,
+      phone,
+      role: "CASHIER",
+      branchId: manager.branchId,
+      branchName,
+      isActive: true
+    },
+    device: {
+      deviceRecordId,
+      deviceName,
+      role: "CASHIER",
+      branchId: manager.branchId,
+      branchName,
+      monthlyDeviceAddonRwf: 1000
+    },
+    invitation: {
+      joinCode,
+      expiresAt: now + 60 * 60 * 1000,
+      singleUse: true
+    },
+    monthlyExtraWorkerFeeRwf: 1000,
+    monthlyExtraDeviceFeeRwf: 1000
+  };
+}
+
 async function refreshDevice(body: Row, admin: ReturnType<typeof createClient>) {
   const shopId = text(body.shopId).trim();
   const deviceId = text(body.deviceId).trim();
@@ -1731,6 +1876,10 @@ Deno.serve(async (req: Request) => {
     }
     if (body.action === "enroll_invite") {
       const result = await enrollDeviceFromInvitation(body, { url, serviceKey }, admin);
+      return json(200, result);
+    }
+    if (body.action === "manager_staff_invite") {
+      const result = await createManagerStaffInvitation(req, url, publishableKey, serviceKey, admin, body);
       return json(200, result);
     }
     if (body.action === "refresh") {
