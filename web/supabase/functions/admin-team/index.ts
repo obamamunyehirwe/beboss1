@@ -12,6 +12,12 @@ const SUPABASE_URL = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const PUBLIC_KEY = Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 
+// All platform-admin invitations must land on the deployed BeBoss password
+// setup route. Keep this explicit so a missing Worker secret can never fall
+// back to Supabase Auth's Site URL (often left at localhost during development).
+const ADMIN_INVITE_REDIRECT_URL =
+  "https://be.bossi.workers.dev/reset-password?invite=1";
+
 const ROLE_PERMISSIONS: Record<string, string[]> = {
   RELEASE_MANAGER: ["releases.manage"],
   ANNOUNCEMENT_MANAGER: ["announcements.manage"],
@@ -144,16 +150,9 @@ async function grantRole(
   let userId = existing?.[0] ?? "";
   let invited = false;
   if (!userId) {
-    const redirectTo = (Deno.env.get("BEBOSS_ADMIN_URL") ?? "").trim();
-    let invitation;
-    if (redirectTo) {
-      let parsed: URL;
-      try { parsed = new URL(redirectTo); } catch { throw new HttpError(503, "BEBOSS_ADMIN_URL is not a valid invitation redirect URL."); }
-      if (parsed.protocol !== "https:") throw new HttpError(503, "BEBOSS_ADMIN_URL must use HTTPS.");
-      invitation = await admin.auth.admin.inviteUserByEmail(email, { redirectTo: parsed.toString() });
-    } else {
-      invitation = await admin.auth.admin.inviteUserByEmail(email);
-    }
+    const invitation = await admin.auth.admin.inviteUserByEmail(email, {
+      redirectTo: ADMIN_INVITE_REDIRECT_URL,
+    });
     if (invitation.error) throw new HttpError(502, "Could not invite this team member: " + invitation.error.message);
     userId = invitation.data.user?.id ?? "";
     if (!userId) throw new HttpError(502, "Supabase did not return the invited user account.");
