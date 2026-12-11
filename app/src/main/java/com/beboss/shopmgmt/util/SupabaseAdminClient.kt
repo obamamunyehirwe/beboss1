@@ -1973,6 +1973,117 @@ object SupabaseAdminClient {
     }
 
     /**
+     * Shared staff enrollment used by Android, iOS and desktop. The Edge Function
+     * validates the shop identity and one-time invitation, atomically binds this
+     * installation to the pre-assigned staff/branch slot, and issues revocable
+     * device credentials before any tenant data is downloaded.
+     */
+    suspend fun redeemAndEnrollAndroidStaffDevice(
+        ownerUsername: String,
+        ownerPhone: String,
+        joinCode: String,
+        hardwareDeviceId: String,
+        deviceName: String
+    ): SupabaseShopDeviceDto? = withContext(Dispatchers.IO) {
+        if (!isConfigured() || ownerUsername.isBlank() || joinCode.isBlank() || hardwareDeviceId.isBlank()) {
+            return@withContext null
+        }
+        try {
+            val username = ownerUsername.trim().lowercase(Locale.ROOT)
+            require(username.matches(Regex("[a-z0-9._-]{2,80}"))) {
+                "The registered shop-owner username is invalid."
+            }
+            val phone = normalizeOwnerPhoneE164(ownerPhone)
+            require(hardwareDeviceId.matches(Regex("DEV-[A-F0-9]{8}"))) {
+                "This Android installation has no valid persistent device identity. Restart BeBoss and retry."
+            }
+            val payload = JSONObject()
+                .put("action", "enroll_invite")
+                .put("username", username)
+                .put("phone", phone)
+                .put("joinCode", joinCode.trim().uppercase(Locale.ROOT))
+                .put("deviceId", hardwareDeviceId)
+                .put("deviceName", deviceName.trim().take(120).ifBlank { "Android terminal" })
+            val request = Request.Builder()
+                .url("${getSupabaseUrl()}/functions/v1/ios-device-auth")
+                .addHeader("apikey", getSupabaseApiKey())
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Accept", "application/json")
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                val result = runCatching { JSONObject(raw) }.getOrNull()
+                if (!response.isSuccessful || result?.optBoolean("ok") != true) {
+                    val message = result?.optString("message").orEmpty()
+                    throw IOException(message.ifBlank {
+                        "BeBoss Cloud could not validate this invitation or enroll the Android device (HTTP ${response.code})."
+                    })
+                }
+
+                val shopId = result.optString("shopId")
+                require(shopId == computeShopSyncKey(username, phone)) {
+                    "The invitation response belongs to a different registered shop."
+                }
+                val accessToken = result.optString("accessToken")
+                val refreshToken = result.optString("refreshToken")
+                val accessExpiresAt = result.optLong("accessExpiresAt", 0L)
+                val refreshExpiresAt = result.optLong("refreshExpiresAt", 0L)
+                require(accessToken.matches(Regex("[a-fA-F0-9]{64}")) &&
+                    refreshToken.matches(Regex("[a-fA-F0-9]{64}")) &&
+                    accessExpiresAt > System.currentTimeMillis() &&
+                    refreshExpiresAt > accessExpiresAt) {
+                    "The server did not return complete revocable device credentials."
+                }
+
+                // Store credentials before issuing any shop-scoped REST request.
+                // buildRestRequest() then sends the exact enrolled device identity
+                // and token and deliberately never falls back to the legacy shop key.
+                AndroidDeviceCredentialStore.save(
+                    AndroidDeviceCredential(
+                        shopId = shopId,
+                        deviceId = hardwareDeviceId,
+                        accessToken = accessToken,
+                        refreshToken = refreshToken,
+                        accessExpiresAt = accessExpiresAt,
+                        refreshExpiresAt = refreshExpiresAt
+                    )
+                )
+
+                val device = JSONObject()
+                    .put("id", result.optString("deviceRecordId"))
+                    .put("shop_sync_key", shopId)
+                    .put("shop_name", result.optString("shopName"))
+                    .put("device_id", hardwareDeviceId)
+                    .put("device_name", deviceName.trim().take(120))
+                    .put("join_code", "")
+                    .put("assigned_user_id", result.optString("assignedUserId"))
+                    .put("assigned_username", result.optString("assignedUsername"))
+                    .put("assigned_user_name", result.optString("assignedUserName"))
+                    .put("role", result.optString("role"))
+                    .put("branch_id", result.optString("branchId"))
+                    .put("branch_name", result.optString("branchName"))
+                    .put("is_owner_primary", false)
+                    .put("is_active", true)
+                    .put("monthly_fee_addon_rwf", 1000)
+                    .put("last_synced_at", System.currentTimeMillis())
+                    .put("created_at", System.currentTimeMillis())
+                    .put("updated_at", System.currentTimeMillis())
+                val parsed = parseShopDeviceDto(device)
+                require(parsed.id.isNotBlank() && parsed.assignedUserId.isNotBlank() &&
+                    parsed.branchId.isNotBlank() && parsed.role in setOf("MANAGER", "CASHIER")) {
+                    "The server returned an incomplete staff identity or branch assignment."
+                }
+                parsed
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "redeemAndEnrollAndroidStaffDevice error: ${error.message}")
+            null
+        }
+    }
+
+    /**
      * Atomically claims a one-time cloud invite for this physical installation.
      * The database binds the slot to the stable hardware ID and rejects reuse elsewhere.
      */
