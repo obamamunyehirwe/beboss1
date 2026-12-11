@@ -450,22 +450,29 @@ async function createManagerStaffInvitation(
   // Recalculate the authoritative counts used by the server-side subscription
   // fee trigger. The first owner/primary device are included in the base plan;
   // this new Cashier and extra device each add FRw 1,000 per month.
-  const [branchCountReply, workerCountReply, deviceCountReply] = await Promise.all([
+  const [branchCountReply, workerCountReply, deviceCountReply, accountUsageReply] = await Promise.all([
     admin.from("shop_branches").select("id", { count: "exact", head: true })
       .eq("shop_sync_key", manager.shopId).eq("is_active", true),
     admin.from("shop_users").select("user_id", { count: "exact", head: true })
       .eq("shop_sync_key", manager.shopId).eq("is_active", true),
     admin.from("shop_devices").select("id", { count: "exact", head: true })
-      .eq("shop_sync_key", manager.shopId).eq("is_active", true)
+      .eq("shop_sync_key", manager.shopId).eq("is_active", true),
+    admin.from("shop_accounts").select("branch_count,worker_count,device_count")
+      .eq("id", manager.shopId).maybeSingle()
   ]);
-  if (branchCountReply.error || workerCountReply.error || deviceCountReply.error) {
+  if (branchCountReply.error || workerCountReply.error || deviceCountReply.error ||
+      accountUsageReply.error || !accountUsageReply.data) {
     await scopedAdmin.from("shop_devices").delete().eq("id", deviceRecordId);
     await scopedAdmin.from("shop_users").delete().eq("id", userRow.id);
-    throw new Error("The worker and device were rolled back because BeBoss could not verify the shop's active billing counts.");
+    throw new Error("The worker and device were rolled back because BeBoss could not verify the shop's stored and active billing counts.");
   }
-  const branchCount = Math.max(1, branchCountReply.count || 0);
-  const workerCount = Math.max(1, workerCountReply.count || 0);
-  const deviceCount = Math.max(1, deviceCountReply.count || 0);
+  // Existing subscribed usage can be ahead of shop_users when older terminal
+  // staff metadata has not fully synchronized. Never silently reduce a recorded
+  // paid worker baseline; this new Cashier adds one to that baseline. The live
+  // device query already includes this new slot and remains the device authority.
+  const branchCount = Math.max(1, branchCountReply.count || 0, number(accountUsageReply.data.branch_count));
+  const workerCount = Math.max(1, workerCountReply.count || 0, Math.floor(number(accountUsageReply.data.worker_count)) + 1);
+  const deviceCount = Math.max(1, deviceCountReply.count || 0, number(accountUsageReply.data.device_count));
   const monthlyFee = await admin.rpc("compute_expected_subscription_fee", {
     p_branch_count: branchCount,
     p_worker_count: workerCount,
