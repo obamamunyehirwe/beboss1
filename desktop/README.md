@@ -28,7 +28,9 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 | --- | --- | --- |
 | Windows | `npm run release:win:local` | `src-tauri/target/release/bundle/nsis` |
 | macOS | `npm run dist:mac` | `src-tauri/target/release/bundle/dmg` |
-| Linux | `npm run dist:linux` | `src-tauri/target/release/bundle/appimage` |
+| Linux | `npm run dist:linux` | `src-tauri/target/release/bundle/appimage` and `src-tauri/target/release/bundle/deb` |
+
+These are native builds, not cross-compilation commands. Run each command on its target operating system. On Windows, the macOS and Linux commands now stop immediately with a clear platform message instead of passing unsupported bundle types to the Windows Tauri CLI. To build the other platforms from a Windows workstation, run the **Build BeBoss Desktop for Windows, Linux and macOS** GitHub Actions workflow in testing mode.
 
 Build on the target operating system. Complete the required Windows Authenticode signing, macOS signing/notarization and Linux runtime checks before distribution. Then upload the finished artifact manually in the Admin release workspace. SHA-256 is calculated in the browser and retained with the private release metadata.
 ## Local recovery, credentials and uninstall

@@ -93,7 +93,7 @@ jobs:
           done
 
       - name: Build Linux packages
-        run: npx tauri build --bundles appimage,deb
+        run: npm run dist:linux
 
       - name: Install, launch and reinstall Debian package
         shell: bash
@@ -317,7 +317,7 @@ jobs:
         if: ${{ steps.apple-signing.outputs.signing_enabled == 'true' }}
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-        run: npx tauri build --bundles dmg
+        run: npm run dist:mac
 
       - name: Build macOS testing DMG with ad-hoc signature
         if: ${{ steps.apple-signing.outputs.signing_enabled != 'true' }}
@@ -325,7 +325,7 @@ jobs:
           # Tauri treats an empty APPLE_SIGNING_IDENTITY as a signing request
           # with an invalid identity. "-" explicitly requests ad-hoc signing.
           APPLE_SIGNING_IDENTITY: "-"
-        run: npx tauri build --bundles dmg
+        run: npm run dist:mac
 
       - name: Verify signature and optionally notarize macOS DMG
         shell: bash
