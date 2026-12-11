@@ -2,6 +2,12 @@ name: Sign and export BeBoss iPhone IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      upload_to_app_store_connect:
+        description: "Upload the signed IPA to App Store Connect (requires the protected API key secrets)."
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -148,6 +154,64 @@ jobs:
           codesign --verify --deep --strict "$RUNNER_TEMP/BeBoss-IPA-verify/Payload/BeBoss.app"
           codesign -dv "$RUNNER_TEMP/BeBoss-IPA-verify/Payload/BeBoss.app" 2>&1 | grep -F "Authority=Apple Distribution"
 
+      - name: Upload signed IPA to App Store Connect
+        if: ${{ inputs.upload_to_app_store_connect }}
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_PRIVATE_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_API_PRIVATE_KEY_BASE64; do
+            if [ -z "${!name}" ]; then
+              echo "::error::App Store Connect upload was selected, but protected secret $name is missing."
+              exit 1
+            fi
+          done
+          if [[ ! "$APP_STORE_CONNECT_API_KEY_ID" =~ ^[A-Za-z0-9]+$ ]]; then
+            echo "::error::APP_STORE_CONNECT_API_KEY_ID contains invalid characters."
+            exit 1
+          fi
+          if [[ ! "$APP_STORE_CONNECT_ISSUER_ID" =~ ^[0-9A-Fa-f-]{36}$ ]]; then
+            echo "::error::APP_STORE_CONNECT_ISSUER_ID must be the App Store Connect issuer UUID."
+            exit 1
+          fi
+
+          KEY_DIR="$HOME/.appstoreconnect/private_keys"
+          KEY_FILE="$KEY_DIR/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+          mkdir -p "$KEY_DIR"
+          chmod 700 "$KEY_DIR"
+          printf '%s' "$APP_STORE_CONNECT_API_PRIVATE_KEY_BASE64" | base64 --decode > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+          grep -q "BEGIN PRIVATE KEY" "$KEY_FILE" || {
+            echo "::error::The decoded App Store Connect API key is not a PEM private key."
+            exit 1
+          }
+
+          TRANSPORTER_BIN="$(xcrun --find iTMSTransporter 2>/dev/null || true)"
+          if [ -z "$TRANSPORTER_BIN" ] || [ ! -x "$TRANSPORTER_BIN" ]; then
+            for candidate in /usr/local/itms/bin/iTMSTransporter /Applications/Transporter.app/Contents/itms/bin/iTMSTransporter; do
+              if [ -x "$candidate" ]; then
+                TRANSPORTER_BIN="$candidate"
+                break
+              fi
+            done
+          fi
+          if [ -z "$TRANSPORTER_BIN" ] || [ ! -x "$TRANSPORTER_BIN" ]; then
+            echo "::error::Apple Transporter CLI is not available on this runner. Install Apple's Transporter or use an Xcode runner that includes iTMSTransporter."
+            exit 1
+          fi
+
+          IPA_PATH="ios-app/release/BeBoss.ipa"
+          test -s "$IPA_PATH"
+          "$TRANSPORTER_BIN" -m upload \
+            -assetFile "$IPA_PATH" \
+            -apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
+            -apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" \
+            -v informational
+          echo "Signed BeBoss IPA upload completed. Apple must process the build before it appears in App Store Connect; this step does not submit it for App Review or release it publicly."
+
       - name: Upload signed IPA artifact
         uses: actions/upload-artifact@v4
         with:
@@ -163,3 +227,6 @@ jobs:
           KEYCHAIN_PATH="$RUNNER_TEMP/beboss-signing.keychain-db"
           security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/ios-distribution.p12" "$RUNNER_TEMP/beboss.mobileprovision" "$RUNNER_TEMP/beboss-profile.plist"
+          if [ -n "${APP_STORE_CONNECT_API_KEY_ID:-}" ]; then
+            rm -f "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+          fi
