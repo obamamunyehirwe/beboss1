@@ -1156,23 +1156,9 @@ function AppRoot(): React.JSX.Element {
     setBusy(true); setError('');
     try {
       const enrolled = await enrollIosDevice(ownerOtpUsername, ownerOtpPhone, ownerJoinCode, 'BeBoss iPhone');
-      // First-use installations can join an existing tenant without creating a
-      // second business. A temporary local owner row is immediately re-keyed to
-      // the invitation's verified staff identity by prepareEnrolledDeviceStaff.
-      if (!profile) {
-        await registerOwner({
-          shopName: enrolled.shopName,
-          ownerName: enrolled.ownerName || enrolled.assignedUserName || 'Shop Owner',
-          username: enrolled.ownerUsername,
-          phone: ownerOtpPhone,
-          pin: deviceLocalPin,
-          password: deviceLocalPassword,
-          address: '',
-          businessType: 'sector_retail',
-          currencyCode: 'RWF',
-          currencySymbol: 'RWF'
-        });
-      }
+      // The invitation creates only this terminal's local staff identity. It
+      // never creates a second OWNER login or a fake "Main Branch" on a cashier/
+      // manager device. The owner-issued subscription state is bootstrapped too.
       const user = await prepareEnrolledDeviceStaff({
         shopId: enrolled.shopId,
         ownerUsername: enrolled.ownerUsername,
@@ -1186,7 +1172,47 @@ function AppRoot(): React.JSX.Element {
       }, {
         pin: deviceLocalPin,
         password: deviceLocalPassword
+      }, !profile ? {
+        shopName: enrolled.shopName,
+        ownerName: enrolled.ownerName || enrolled.assignedUserName || 'Shop Owner',
+        username: enrolled.ownerUsername,
+        phone: ownerOtpPhone,
+        address: '',
+        businessType: 'sector_retail',
+        currencyCode: 'RWF',
+        currencySymbol: 'RWF',
+        subscriptionStatus: enrolled.subscriptionStatus || 'EXPIRED',
+        subscriptionExpiresAt: enrolled.subscriptionExpiresAt || 0,
+        monthlyFeeRwf: enrolled.monthlyFeeRwf || 0,
+        deviceLimit: enrolled.deviceLimit || 1,
+        lastPaymentRef: undefined,
+        lastPaymentAmount: undefined,
+        lastPaymentDate: undefined
+      } : {
+        shopName: enrolled.shopName,
+        ownerName: enrolled.ownerName || 'Shop Owner',
+        username: enrolled.ownerUsername,
+        phone: ownerOtpPhone,
+        subscriptionStatus: enrolled.subscriptionStatus || 'EXPIRED',
+        subscriptionExpiresAt: enrolled.subscriptionExpiresAt || 0,
+        monthlyFeeRwf: enrolled.monthlyFeeRwf || 0,
+        deviceLimit: enrolled.deviceLimit || 1
       });
+      // Hydrate the assigned branch catalogue immediately, before the first
+      // dashboard render. Never leave a newly paired staff phone on a local
+      // trial shell with no products or branch records.
+      let firstSyncNotice = '';
+      try {
+        const initialCloud = await downloadIosCloudSnapshots();
+        if (initialCloud.snapshots.length) {
+          await mergeIosCloudSnapshots(initialCloud.snapshots, user);
+          await markIosOutboxSynced([], Date.now(), initialCloud.latestUpdatedAt);
+        } else {
+          firstSyncNotice = 'The device is enrolled and its local staff account is ready, but the owner has not uploaded a complete cloud snapshot yet. Synchronize the primary shop device, then use Cloud Sync on this iPhone.';
+        }
+      } catch (snapshotError: any) {
+        firstSyncNotice = snapshotError?.message || 'The initial branch snapshot could not be downloaded yet. The enrolled device remains available for a later sync.';
+      }
       setRegistered(true);
       setActor(user);
       setLoginName(user.username);
@@ -1204,7 +1230,7 @@ function AppRoot(): React.JSX.Element {
         setLatestCloudUpdatedAt(readiness.status.latestUpdatedAt);
       }
       setNotice('iPhone enrollment and local staff binding completed. This terminal can sign in only as @' +
-        user.username + ' (' + user.role + '). ' + readiness.reason);
+        user.username + ' (' + user.role + '). ' + (firstSyncNotice || readiness.reason));
     } catch (caught: any) { setError(caught?.message || 'iPhone enrollment or local staff provisioning failed.'); }
     finally { setBusy(false); }
   };

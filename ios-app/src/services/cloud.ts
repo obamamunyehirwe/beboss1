@@ -28,6 +28,14 @@ export type IosDeviceCredential = {
   refreshToken: string;
   accessExpiresAt: number;
   refreshExpiresAt: number;
+  subscriptionStatus?: 'TRIAL' | 'ACTIVE' | 'EXPIRED' | 'SUSPENDED';
+  subscriptionExpiresAt?: number;
+  monthlyFeeRwf?: number;
+  branchCount?: number;
+  workerCount?: number;
+  deviceCount?: number;
+  deviceLimit?: number;
+  autoUnlockedAt?: number;
 };
 
 const secureStorage = {
@@ -198,7 +206,16 @@ export async function enrollIosDevice(
     accessToken: payload.accessToken,
     refreshToken: payload.refreshToken,
     accessExpiresAt: payload.accessExpiresAt,
-    refreshExpiresAt: payload.refreshExpiresAt
+    refreshExpiresAt: payload.refreshExpiresAt,
+    subscriptionStatus: ['TRIAL', 'ACTIVE', 'EXPIRED', 'SUSPENDED'].includes(String(payload.subscriptionStatus).toUpperCase())
+      ? String(payload.subscriptionStatus).toUpperCase() as IosDeviceCredential['subscriptionStatus'] : 'EXPIRED',
+    subscriptionExpiresAt: Math.max(0, Number(payload.subscriptionExpiresAt) || 0),
+    monthlyFeeRwf: Math.max(0, Number(payload.monthlyFeeRwf) || 0),
+    branchCount: Math.max(1, Number(payload.branchCount) || 1),
+    workerCount: Math.max(1, Number(payload.workerCount) || 1),
+    deviceCount: Math.max(1, Number(payload.deviceCount) || 1),
+    deviceLimit: Math.max(1, Number(payload.deviceLimit) || 1),
+    autoUnlockedAt: Math.max(0, Number(payload.autoUnlockedAt) || 0)
   };
   await persistDeviceCredential(credential);
   return credential;

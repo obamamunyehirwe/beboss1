@@ -94,7 +94,7 @@ async function verifyFreshOwner(
   const shopId = ownerKey(username, phone);
   const { data: shop, error: shopError } = await admin
     .from("shop_accounts")
-    .select("id,shop_name,owner_name,owner_username,owner_phone,remote_kill_switch")
+    .select("id,shop_name,owner_name,owner_username,owner_phone,remote_kill_switch,subscription_status,subscription_expires_at,monthly_fee_rwf,branch_count,worker_count,device_count,device_limit,auto_unlocked_at")
     .eq("id", shopId)
     .maybeSingle();
   if (shopError || !shop ||
@@ -316,6 +316,14 @@ async function enrollDeviceFromInvitation(
     ownerUsername: username,
     ownerName: text(shop.owner_name),
     ownerPhone: text(shop.owner_phone),
+    subscriptionStatus: text(shop.subscription_status).toUpperCase(),
+    subscriptionExpiresAt: number(shop.subscription_expires_at),
+    monthlyFeeRwf: number(shop.monthly_fee_rwf),
+    branchCount: Math.max(1, number(shop.branch_count)),
+    workerCount: Math.max(1, number(shop.worker_count)),
+    deviceCount: Math.max(1, number(shop.device_count)),
+    deviceLimit: Math.max(1, number(shop.device_limit)),
+    autoUnlockedAt: number(shop.auto_unlocked_at),
     deviceId,
     deviceRecordId,
     assignedUserId,

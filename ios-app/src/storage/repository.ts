@@ -256,12 +256,13 @@ export type EnrolledIosStaffAssignment = {
 
 export async function prepareEnrolledDeviceStaff(
   assignment: EnrolledIosStaffAssignment,
-  localCredentials: { pin: string; password: string }
+  localCredentials: { pin: string; password: string },
+  bootstrap?: EnrolledIosShopBootstrap
 ): Promise<Staff> {
-  const profile = await currentProfile();
-  if (!profile) throw new Error('Create or restore this shop profile before pairing an iPhone.');
-  const ownerUsername = profile.username.trim().toLowerCase();
-  const ownerPhone = profile.phone.replace(/\D/g, '').slice(-9);
+  const existingProfile = await currentProfile();
+  if (!existingProfile && !bootstrap) throw new Error('A verified shop invitation is required to create this iPhone workspace.');
+  const ownerUsername = (existingProfile?.username || bootstrap?.username || '').trim().toLowerCase();
+  const ownerPhone = (existingProfile?.phone || bootstrap?.phone || '').replace(/\D/g, '').slice(-9);
   const expectedShopId = ownerUsername + '_' + ownerPhone;
   if (assignment.shopId !== expectedShopId || assignment.ownerUsername.trim().toLowerCase() !== ownerUsername) {
     throw new Error('The enrolled device belongs to a different shop owner. The local BeBoss records were not changed.');
@@ -279,6 +280,70 @@ export async function prepareEnrolledDeviceStaff(
   if (passwordIssue) throw new Error(passwordIssue);
 
   return transaction(async tx => {
+    // Bootstrap the shop shell and assigned staff atomically. Invitation joins
+    // must not create a local OWNER account on a manager/cashier terminal.
+    let profile = existingProfile;
+    if (!profile) {
+      const currentRow = await first<Row>('SELECT data FROM shop_profile WHERE id=1', [], tx);
+      if (currentRow) {
+        profile = profileFromRow(currentRow);
+        if (profile.username.trim().toLowerCase() !== ownerUsername ||
+            profile.phone.replace(/\D/g, '').slice(-9) !== ownerPhone) {
+          throw new Error('This iPhone already contains another shop workspace. Back it up and sign out before joining a different shop.');
+        }
+      } else {
+        const now = Date.now();
+        profile = {
+          id: 1,
+          shopName: bootstrap!.shopName.trim(),
+          ownerName: bootstrap!.ownerName.trim() || bootstrap!.username,
+          username: ownerUsername,
+          phone: bootstrap!.phone.trim(),
+          address: bootstrap!.address?.trim() || '',
+          businessType: bootstrap!.businessType?.trim() || 'sector_retail',
+          currencyCode: bootstrap!.currencyCode?.trim().toUpperCase() || 'RWF',
+          currencySymbol: bootstrap!.currencySymbol?.trim() || 'FRw',
+          taxRate: 0,
+          receiptHeader: '',
+          receiptFooter: 'Thank you for your business!',
+          lowStockThresholdDefault: 5,
+          subscriptionStatus: bootstrap!.subscriptionStatus,
+          subscriptionExpiresAt: Math.max(0, Number(bootstrap!.subscriptionExpiresAt) || 0),
+          trialStartedAt: now,
+          deviceCountLimit: Math.max(1, Math.floor(Number(bootstrap!.deviceLimit) || 1)),
+          lastPaymentRef: bootstrap!.lastPaymentRef,
+          lastPaymentAmount: bootstrap!.lastPaymentAmount,
+          lastPaymentDate: bootstrap!.lastPaymentDate,
+          lastSyncedAt: 0,
+          createdAt: now,
+          updatedAt: now
+        };
+        await execute('INSERT INTO shop_profile(id,data,updated_at) VALUES(1,?,?)',
+          [toJson(profile), now], tx);
+        await audit(null, 'IOS_INVITED_WORKSPACE_CREATED', assignment.shopId,
+          'Created a local shop profile from a verified single-use staff-device invitation.', tx);
+      }
+    } else if (bootstrap) {
+      // The invitation's server-verified shop record is authoritative for
+      // subscription state; portable snapshots never grant or extend a licence.
+      const nextStatus = bootstrap.subscriptionStatus;
+      const nextExpiry = Math.max(0, Number(bootstrap.subscriptionExpiresAt) || 0);
+      const updatedProfile: ShopProfile = {
+        ...profile,
+        shopName: bootstrap.shopName.trim() || profile.shopName,
+        ownerName: bootstrap.ownerName.trim() || profile.ownerName,
+        subscriptionStatus: nextStatus,
+        subscriptionExpiresAt: nextExpiry,
+        deviceCountLimit: Math.max(1, Math.floor(Number(bootstrap.deviceLimit) || 1)),
+        lastPaymentRef: bootstrap.lastPaymentRef || profile.lastPaymentRef,
+        lastPaymentAmount: bootstrap.lastPaymentAmount ?? profile.lastPaymentAmount,
+        lastPaymentDate: bootstrap.lastPaymentDate ?? profile.lastPaymentDate,
+        updatedAt: Date.now()
+      };
+      await execute('UPDATE shop_profile SET data=?,updated_at=? WHERE id=1',
+        [toJson(updatedProfile), updatedProfile.updatedAt], tx);
+      profile = updatedProfile;
+    }
     const targetRow = await first<Row>('SELECT data FROM users WHERE id=?', [assignment.assignedUserId], tx);
     const usernameRow = await first<Row>('SELECT data FROM users WHERE username=? COLLATE NOCASE', [username], tx);
     const target = targetRow ? staffFromRow(targetRow) : null;
