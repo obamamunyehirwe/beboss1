@@ -1071,8 +1071,15 @@ class BeBossRepository(private val database: AppDatabase) {
                     success = false,
                     message = "The invitation was redeemed and this Android device was securely registered, but the cloud shop profile could not yet be loaded. Retry Join Existing Shop on this same device; the single-use code remains bound to this installation."
                 )
-            val remoteDevices = SupabaseAdminClient.fetchShopDevicesForShop(shopSyncKey)
-                .filterNot { it.id == matchedDevice.id } + matchedDevice
+            // A branch manager sees only terminals from the assigned branch;
+            // a Cashier sees only the device used for this enrollment. Owner/other
+            // branch device inventory remains owner-only.
+            val remoteDevices = (
+                if (matchedDevice.role == "MANAGER") {
+                    SupabaseAdminClient.fetchShopDevicesForShop(shopSyncKey)
+                        .filter { it.branchId == matchedDevice.branchId && !it.isOwnerPrimary }
+                } else emptyList()
+            ).filterNot { it.id == matchedDevice.id } + matchedDevice
             val appCfg = SupabaseAdminClient.fetchPublicAppConfig()
             if (appCfg != null) {
                 OfflineSubscriptionManager.saveDynamicPaymentConfig(context, appCfg)
