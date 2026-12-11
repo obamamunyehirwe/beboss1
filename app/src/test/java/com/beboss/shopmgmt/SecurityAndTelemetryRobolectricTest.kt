@@ -70,6 +70,14 @@ class SecurityAndTelemetryRobolectricTest {
         assertTrue(posture.riskScore >= 40)
         assertTrue(posture.postureLabel.contains("TAMPER ALERT"))
 
+        // The API must never trust the device clock as its own proof.
+        try {
+            ClockGuard.clearRollbackAfterTrustedSync(context, 0L)
+            fail("A missing trusted server timestamp must not clear the tamper lock.")
+        } catch (_: IllegalArgumentException) {
+            assertTrue(ClockGuard.tamperStatus.value.activeTamperLock)
+        }
+
         // Attempting clear with wrong skewed timestamp keeps lock active
         val rejectedClear = ClockGuard.clearRollbackAfterTrustedSync(context, System.currentTimeMillis() + 20L * 60L * 1000L)
         assertTrue(rejectedClear.activeTamperLock)
