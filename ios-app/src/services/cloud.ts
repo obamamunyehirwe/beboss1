@@ -14,6 +14,7 @@ export type IosDeviceCredential = {
   shopId: string;
   shopName: string;
   ownerUsername: string;
+  ownerName?: string;
   deviceId: string;
   deviceRecordId: string;
   assignedUserId: string;
@@ -160,17 +161,10 @@ export async function enrollIosDevice(
   normalizedRwandaPhone(ownerPhone);
   const joinCode = joinCodeInput.trim().toUpperCase();
   if (!/^[A-Z0-9-]{8,100}$/.test(joinCode)) throw new Error('Enter the invitation code issued by the registered owner terminal.');
-  const session = await supabase.auth.getSession();
-  if (session.error || !session.data.session) {
-    throw new Error('Verify the registered owner phone by SMS before pairing this iPhone.');
-  }
-  if (!session.data.session.user.phone_confirmed_at) {
-    throw new Error('The owner phone session is not verified.');
-  }
   const deviceId = await getStableIosDeviceId();
   const result = await supabase.functions.invoke('ios-device-auth', {
     body: {
-      action: 'enroll',
+      action: 'enroll_invite',
       username,
       phone: normalizedRwandaPhone(ownerPhone),
       joinCode,
@@ -191,6 +185,7 @@ export async function enrollIosDevice(
     shopId: payload.shopId,
     shopName: payload.shopName,
     ownerUsername: payload.ownerUsername,
+    ownerName: payload.ownerName || '',
     deviceId: payload.deviceId,
     deviceRecordId: payload.deviceRecordId,
     assignedUserId: payload.assignedUserId,
@@ -514,9 +509,6 @@ export async function requestSecureIosSyncReadiness(): Promise<{
   const state = await cloudSessionState();
   if (!state.configured) {
     return { ready: false, enrolledDevice: false, reason: 'Add the public Supabase project URL and publishable key.' };
-  }
-  if (!state.authenticated) {
-    return { ready: false, enrolledDevice: false, reason: 'Verify the registered shop-owner phone first.' };
   }
   if (!state.enrolledDevice) {
     return {
