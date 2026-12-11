@@ -1,6 +1,5 @@
 import Foundation
 import React
-import Security
 import UIKit
 import UserNotifications
 
@@ -142,12 +141,30 @@ class BeBossPushModule: RCTEventEmitter {
     #if targetEnvironment(simulator)
     resolve("sandbox")
     #else
-    if let task = SecTaskCreateFromSelf(kCFAllocatorDefault),
-       let value = SecTaskCopyValueForEntitlement(task, "aps-environment" as CFString, nil) as? String,
-       value == "production" {
-      resolve("production")
-    } else {
+    // Keep the API endpoint environment aligned with the APS_ENVIRONMENT
+    // build setting that is expanded into BeBoss.entitlements at signing.
+    guard let configuredEnvironment = Bundle.main.object(
+      forInfoDictionaryKey: "BEBOSS_APNS_ENVIRONMENT"
+    ) as? String else {
+      reject(
+        "E_APNS_ENVIRONMENT",
+        "APNs environment is missing from this signed app build.",
+        nil
+      )
+      return
+    }
+
+    switch configuredEnvironment.lowercased() {
+    case "development":
       resolve("sandbox")
+    case "production":
+      resolve("production")
+    default:
+      reject(
+        "E_APNS_ENVIRONMENT",
+        "Unsupported APNs environment in this app build.",
+        nil
+      )
     }
     #endif
   }
