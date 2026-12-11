@@ -76,3 +76,48 @@ export function parseIosAppStoreUpdate(
     releaseNotes: typeof entry.releaseNotes === 'string' ? entry.releaseNotes.slice(0, 3000) : '',
   };
 }
+
+export type IosAdminReleaseMetadata = {
+  version: string;
+  build?: string;
+  storeUrl: string;
+  releaseNotes?: string;
+};
+
+/**
+ * Applies admin release notes/URL only when they identify the same version
+ * and exact App Store listing returned by Apple. A mismatch fails closed.
+ */
+export function applyIosAdminReleaseMetadata(
+  appleOffer: IosAppStoreUpdate,
+  adminRelease: IosAdminReleaseMetadata | null | undefined,
+): IosAppStoreUpdate | null {
+  if (!adminRelease?.version || !adminRelease.storeUrl) return appleOffer;
+  if (compareIosAppVersions(adminRelease.version, appleOffer.version) !== 0) return null;
+
+  let configuredUrl: URL;
+  let appleUrl: URL;
+  try {
+    configuredUrl = new URL(adminRelease.storeUrl);
+    appleUrl = new URL(appleOffer.trackViewUrl);
+  } catch {
+    return null;
+  }
+
+  if (
+    configuredUrl.protocol !== 'https:' ||
+    configuredUrl.hostname !== 'apps.apple.com' ||
+    !configuredUrl.pathname.includes('/app/') ||
+    configuredUrl.pathname !== appleUrl.pathname ||
+    appleUrl.protocol !== 'https:' ||
+    appleUrl.hostname !== 'apps.apple.com'
+  ) {
+    return null;
+  }
+
+  return {
+    ...appleOffer,
+    trackViewUrl: configuredUrl.toString(),
+    releaseNotes: adminRelease.releaseNotes?.trim().slice(0, 3000) || appleOffer.releaseNotes,
+  };
+}
