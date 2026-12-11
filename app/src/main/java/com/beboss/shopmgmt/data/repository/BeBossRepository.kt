@@ -1078,42 +1078,25 @@ class BeBossRepository(private val database: AppDatabase) {
                 OfflineSubscriptionManager.saveDynamicPaymentConfig(context, appCfg)
             }
 
-            // Recover only complete, newest snapshot generations from the registered devices.
-            // Merging arbitrary rows from an incomplete backup can silently omit branch records.
-            val receivedSnapshots = SupabaseAdminClient.fetchShopBranchSnapshots(shopSyncKey)
-            val snapshots = SupabaseAdminClient.latestCompleteSnapshotChunks(receivedSnapshots)
-            val sourceDeviceIds = receivedSnapshots
-                .map { it.deviceId.replace(Regex("#c\\d+$"), "") }
-                .filter { it.isNotBlank() }
-                .toSet()
-            val recoveredDeviceIds = snapshots
-                .map { it.deviceId.replace(Regex("#c\\d+$"), "") }
-                .filter { it.isNotBlank() }
-                .toSet()
-
-            if (snapshots.isEmpty() || recoveredDeviceIds != sourceDeviceIds) {
-                val incompleteCount = (sourceDeviceIds - recoveredDeviceIds).size
-                val reason = if (receivedSnapshots.isEmpty()) {
-                    "No cloud backup has been uploaded for this shop yet."
-                } else if (incompleteCount > 0) {
-                    "Cloud backups for $incompleteCount registered device(s) are incomplete or corrupt."
-                } else {
-                    "No complete cloud backup generation is available for this shop."
-                }
-                return@withContext JoinShopCloudResult(
+            // The shared enrollment service now authenticates the physical Android
+            // installation before any shop data is read. Ask the server for the role-
+            // filtered snapshot so a branch manager/cashier never downloads other
+            // branches' inventory, sales, users or purchase records.
+            val branchSnapshot = SupabaseAdminClient.fetchEnrolledBranchSnapshot(shopSyncKey)
+                ?: return@withContext JoinShopCloudResult(
                     success = false,
-                    message = "$reason Keep the original device safe, connect it to the internet, run a full Sync, and then retry recovery. No local shop profile or business records were changed."
+                    message = "This Android device is enrolled, but BeBoss could not return a complete branch-scoped cloud snapshot. No shop data was imported. Keep this device on the same installation, connect the business owner's primary device and run a full Sync, then retry."
                 )
+            val assignedBranch = branchSnapshot.branches.singleOrNull()
+                ?: throw SecurityException("The enrolled staff device was not returned exactly one assigned branch.")
+            if (assignedBranch.id != matchedDevice.branchId) {
+                throw SecurityException("The cloud snapshot branch does not match this device's server-assigned branch. No records were imported.")
             }
-
-            // Decode every selected chunk before merging any of them. A malformed final
-            // chunk must not leave a first-time installation with a knowingly partial restore.
-            val decodedSnapshots = snapshots.map { snap ->
-                ShopDataTransferManager.parseShopPackageString(snap.payloadToken)
+            if (branchSnapshot.users.any { it.role == UserRole.OWNER ||
+                it.assignedBranchId != matchedDevice.branchId }) {
+                throw SecurityException("The downloaded staff directory contains a role or branch outside this device's assignment.")
             }
-            decodedSnapshots.forEach { decoded ->
-                mergeShopDataPackageLww(decoded)
-            }
+            mergeShopDataPackageLww(branchSnapshot)
 
             // Ensure ShopProfile exists and mirrors cloud subscription state
             val existingProfile = shopProfileDao.getShopProfileDirect() ?: ShopProfile()
