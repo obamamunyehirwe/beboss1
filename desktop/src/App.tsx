@@ -1713,7 +1713,7 @@ function NativeDesktopApp() {
             ? "BeBoss verifies the Windows publisher signature and SHA-256 before starting an in-place installer upgrade. Your existing app data and pending sync work stay in place."
             : desktopUpdateOffer.platform === "macos"
               ? "BeBoss verifies the DMG SHA-256 and macOS Gatekeeper assessment before opening it. Replace the existing app in Applications; do not uninstall or remove app data."
-              : "BeBoss verifies the AppImage size and SHA-256, then stages an atomic replacement of the currently running AppImage after you close BeBoss. Your app data and pending sync work stay in place."}</span>
+              : "BeBoss verifies the AppImage size and SHA-256. AppImage installations can be replaced atomically after you close BeBoss; Debian/RPM installations must be updated with their Linux package manager. Your app data and pending sync work stay in place."}</span>
           <button type="button" disabled={startingDesktopUpdate} onClick={() => void startDesktopUpdate(desktopUpdateOffer)}>{startingDesktopUpdate ? "Preparing update…" : "Update now"}</button>
           <button type="button" disabled={startingDesktopUpdate} aria-label="Later: dismiss desktop update" title="Later" onClick={() => { setDismissedDesktopUpdateVersion(desktopUpdateOffer.version); setDesktopUpdateOffer(null); }}><X size={15} /></button>
         </div>}
