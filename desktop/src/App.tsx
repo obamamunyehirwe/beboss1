@@ -1751,6 +1751,10 @@ function NativeDesktopApp() {
           return result as Row;
         }} onRedeemCode={async (code) => {
           const result = await callAction("redeem_unlock_code", { code });
+          if (owner) {
+            const refreshed = await bootstrap(owner, false);
+            if (!refreshed) throw new Error("The unlock code was redeemed, but this desktop could not refresh the cloud subscription state. Reconnect and refresh before recording business operations.");
+          }
           return result as Row;
         }} />}
         {view === "diagnostics" && <DiagnosticsPage cloud={cloud} snapshot={snapshot} onRefresh={refresh} />}
