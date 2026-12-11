@@ -288,6 +288,7 @@ class BeBossRepository(private val database: AppDatabase) {
     // BRANCHES & MULTI-STORE MANAGEMENT
     // -------------------------------------------------------------
     val allBranches: Flow<List<Branch>> = branchTransferManager.allBranches
+    val allBranchesIncludingInactive: Flow<List<Branch>> = branchTransferManager.allBranchesIncludingInactive
 
     suspend fun getAllBranchesList(): List<Branch> = branchTransferManager.getAllBranchesList()
 
