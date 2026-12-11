@@ -192,7 +192,10 @@ export async function loginJoinedDesktopShop(username: string, password: string)
   const expected = fromBase64(session.localAuth.verifier);
   const actual = await passwordVerifier(password, fromBase64(session.localAuth.salt), session.localAuth.iterations);
   if (!constantTimeEqual(expected, actual)) throw new Error("The local staff password is incorrect.");
-  return refreshDesktopStaffSession(session);
+  // Always perform a live, one-time refresh on fresh sign-in. This rejects
+  // devices revoked by the owner or manager even while an older access token's
+  // nominal expiry time has not yet elapsed.
+  return refreshDesktopStaffSession(session, true);
 }
 
 export async function refreshDesktopStaffSession(current: DesktopStaffSession, force = false): Promise<DesktopStaffSession> {
