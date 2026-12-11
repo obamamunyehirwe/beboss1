@@ -926,6 +926,25 @@ function NativeDesktopApp() {
     const localTransaction = await window.beBossDesktop.local.queue(shopSyncKey, operation, next, deviceId, cloud.snapshotUpdatedAt, requiresActiveSubscription, subscriptionExpiresAt, subscriptionStatus);
     setBusy(true); setError(""); setNotice("");
     try {
+      if (staffSession) {
+        const upload = await callDesktopStaffAction(staffSession, "sync_upload", {
+          deviceId: staffSession.deviceId,
+          expectedUpdatedAt: cloud.snapshotUpdatedAt,
+          snapshot: localTransaction.payload
+        });
+        setStaffSession(upload.session);
+        if (upload.data.accepted !== true) {
+          throw new Error(s(upload.data.message) || "BeBoss Cloud did not accept the branch-scoped snapshot. Your transaction remains queued for conflict resolution.");
+        }
+        const updated = { ...cloud, snapshot: ensureSnapshot(localTransaction.payload as Snapshot),
+          snapshotUpdatedAt: n(upload.data.uploadedAt || upload.data.latestUpdatedAt) || Date.now() };
+        setCloud(updated);
+        await window.beBossDesktop.local.acknowledge(shopSyncKey, [localTransaction.id]);
+        await saveCache({ username: staffSession.assignedUsername, phone: staffSession.assignedPhone || staffSession.ownerPhone }, updated);
+        setNotice("Branch-scoped change accepted by BeBoss Cloud. The server retained only records permitted for your " + staffSession.role.toLowerCase() + " role.");
+        window.setTimeout(() => setNotice(""), 4500);
+        return;
+      }
       const response = await callDesktopApi<{ ok: true; uploadedAt: number; snapshot: Snapshot }>(
         "save_snapshot", owner, { deviceId, expectedUpdatedAt: cloud.snapshotUpdatedAt, snapshot: localTransaction.payload }
       );
