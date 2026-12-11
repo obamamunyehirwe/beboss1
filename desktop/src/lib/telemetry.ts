@@ -60,7 +60,7 @@ if (dsn && /^https:\/\/.+@[^/]+\/[^/]+$/.test(dsn)) {
   Sentry.init({
     dsn,
     environment: import.meta.env.MODE || "production",
-    release: "beboss-desktop@1.4.3",
+    release: "beboss-desktop@1.4.4",
     tracesSampleRate: 0,
     replaysSessionSampleRate: 0,
     replaysOnErrorSampleRate: 0,
