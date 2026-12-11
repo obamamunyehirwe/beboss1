@@ -46,6 +46,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -487,7 +488,7 @@ fun StaffManagementDialog(
                                         val message = listOf(
                                             "BeBoss Join Existing Shop invitation",
                                             "Shop: " + shopProfile.shopName,
-                                            "Registered shop owner username: " + shopProfile.ownerUsername,
+                                            "Registered shop owner username: " + shopProfile.email.substringBefore("@").takeIf { it.isNotBlank() }.orEmpty(),
                                             "Registered shop phone: " + shopProfile.phone,
                                             "Worker: " + invite.fullName + " (@" + invite.username + ")",
                                             "Role: CASHIER",
