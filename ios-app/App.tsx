@@ -1812,7 +1812,7 @@ function AppRoot(): React.JSX.Element {
       analyticsPeriod,
       now.getTime()
     ).filter(item => effectiveBranch === 'ALL' || item.branchId === effectiveBranch);
-    const staffPerformance = computeStaffPerformance(filteredSales, analyticsPeriod, effectiveBranch, now.getTime());
+    const staffPerformance = computeStaffPerformance(filteredSales, analyticsPeriod, effectiveBranch, now.getTime(), snapshot?.branches || [], snapshot?.staff || []);
     const categoryBreakdown = computeCategorySalesBreakdown(filteredSales);
     const customerAging = computeCustomerAging(snapshot?.customers || [], snapshot?.sales || [], now.getTime());
     const reorderSuggestions = buildReorderSuggestions(filteredProducts, snapshot?.sales || [], {
@@ -1910,6 +1910,10 @@ function AppRoot(): React.JSX.Element {
                 </View>
                 <Text style={styles.price}>{money(item.revenue, currency)}</Text>
               </View>
+              {actor.canViewCostAndProfit ? <>
+                <Text style={styles.rowSub}>Performance rating · {item.performanceScore}/100 · {item.performanceScore >= 90 ? 'Excellent' : item.performanceScore >= 75 ? 'Strong' : item.performanceScore >= 60 ? 'Developing' : 'Needs attention'}</Text>
+                <View style={styles.trendTrack}><View style={[styles.trendBar, { width: item.performanceScore + '%' }]} /></View>
+              </> : null}
               {item.dailyTargetRwf > 0 || item.monthlyTargetRwf > 0 ? <>
                 <Text style={styles.rowSub}>Target progress {item.targetProgressPercent.toFixed(1)}%</Text>
                 <View style={styles.trendTrack}><View style={[styles.trendBar, { width: Math.min(100, item.targetProgressPercent) + '%' }]} /></View>
@@ -1933,11 +1937,12 @@ function AppRoot(): React.JSX.Element {
           </View>
         ))}
         <SectionHeader title="Staff performance" />
-        {staffPerformance.slice(0, 8).map(item => (
-          <View key={item.cashierId} style={styles.compactRow}>
+        {staffPerformance.map(item => (
+          <View key={item.branchId + ':' + item.cashierId} style={styles.compactRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.rowTitle}>{item.cashierName}</Text>
+              <Text style={styles.rowTitle}>{item.cashierName} · {item.branchName}</Text>
               <Text style={styles.rowSub}>{item.salesCount} sales · average order {money(item.averageOrderValue, currency)} · discounts {money(item.totalDiscountsGiven, currency)}</Text>
+              {actor.canViewCostAndProfit ? <Text style={styles.rowSub}>Performance rating · {item.performanceScore}/100 · {item.performanceScore >= 90 ? 'Excellent' : item.performanceScore >= 75 ? 'Strong' : item.performanceScore >= 60 ? 'Developing' : 'Needs attention'}</Text> : null}
             </View>
             <Text style={styles.price}>{money(item.revenue, currency)}</Text>
           </View>

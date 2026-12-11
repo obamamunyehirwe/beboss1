@@ -25,6 +25,9 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.ceil
+import kotlin.math.roundToInt
+import com.beboss.shopmgmt.data.model.User
+import com.beboss.shopmgmt.data.model.UserRole
 
 /**
  * Offline analytics aggregation over Room Flows + pure enterprise BI computations.
@@ -211,6 +214,11 @@ class AnalyticsEngine(
                     AnalyticsPeriod.ALL_TIME -> branch.monthlyTargetRwf.toDouble()
                 }
                 val progress = if (targetDenominator > 0.0) (rev / targetDenominator * 100.0).coerceAtLeast(0.0) else 0.0
+                val targetScore = if (period == AnalyticsPeriod.ALL_TIME || targetDenominator <= 0.0) 50.0 else progress.coerceIn(0.0, 100.0)
+                val marginScore = (marginPct / 30.0 * 100.0).coerceIn(0.0, 100.0)
+                val performanceScore = if (branchSales.isNotEmpty()) {
+                    (0.6 * targetScore + 0.4 * marginScore).roundToInt()
+                } else 0
                 BranchPerformanceMetric(
                     branchId = branch.id,
                     branchName = branch.name,
@@ -224,7 +232,8 @@ class AnalyticsEngine(
                     stockValueRwf = liveStockValue,
                     dailyTargetRwf = branch.dailySalesTargetRwf,
                     monthlyTargetRwf = branch.monthlyTargetRwf,
-                    targetProgressPercent = progress
+                    targetProgressPercent = progress,
+                    performanceScore = performanceScore
                 )
             }.sortedByDescending { it.revenue }
         }
@@ -232,31 +241,67 @@ class AnalyticsEngine(
         fun computeStaffPerformance(
             sales: List<Sale>,
             period: AnalyticsPeriod,
-            branchIdFilter: String = "ALL"
+            branchIdFilter: String = "ALL",
+            branches: List<Branch> = emptyList(),
+            workers: List<User> = emptyList()
         ): List<StaffPerformanceMetric> {
             val (startTime, _) = period.getRange()
             val scoped = filterSalesByBranch(sales, branchIdFilter).filter { it.saleDate >= startTime }
-            return scoped
-                .groupBy { s ->
-                    val nameKey = s.cashierName.ifBlank { "Shop Operator" }
-                    (s.cashierId.ifBlank { nameKey.lowercase(Locale.ROOT) }) to nameKey
+            val branchNames = branches.associate { it.id to it.name }
+            val aggregates = scoped
+                .groupBy { sale ->
+                    val branchId = sale.branchId.ifBlank { "main_branch" }
+                    val name = sale.cashierName.ifBlank { "Shop Operator" }
+                    val cashierId = sale.cashierId.ifBlank { name.lowercase(Locale.ROOT) }
+                    Triple(branchId, cashierId, name)
                 }
-                .map { (keyPair, cashierSales) ->
-                    val rev = cashierSales.sumOf { it.totalAmount }
-                    val profit = cashierSales.sumOf { it.totalProfit }
-                    val discounts = cashierSales.sumOf { it.discountAmount }
-                    val avg = if (cashierSales.isNotEmpty()) rev / cashierSales.size else 0.0
+                .map { (key, cashierSales) ->
+                    val (branchId, cashierId, cashierName) = key
+                    val revenue = cashierSales.sumOf { it.totalAmount }
                     StaffPerformanceMetric(
-                        cashierId = keyPair.first,
-                        cashierName = keyPair.second,
+                        cashierId = cashierId,
+                        cashierName = cashierName,
                         salesCount = cashierSales.size,
-                        revenue = rev,
-                        profit = profit,
-                        avgOrderValue = avg,
-                        totalDiscountsGiven = discounts
+                        revenue = revenue,
+                        profit = cashierSales.sumOf { it.totalProfit },
+                        avgOrderValue = if (cashierSales.isNotEmpty()) revenue / cashierSales.size else 0.0,
+                        totalDiscountsGiven = cashierSales.sumOf { it.discountAmount },
+                        branchId = branchId,
+                        branchName = branchNames[branchId] ?: if (branchId == "main_branch") "Main branch" else "Branch"
                     )
                 }
-                .sortedByDescending { it.revenue }
+            val seeded = aggregates.toMutableList()
+            workers.filter { it.isActive && it.role != UserRole.OWNER }.forEach { worker ->
+                val assignedBranchId = worker.assignedBranchId.ifBlank { "unassigned" }
+                if (branchIdFilter != "ALL" && assignedBranchId != branchIdFilter) return@forEach
+                if (seeded.none { it.branchId == assignedBranchId && it.cashierId == worker.id }) {
+                    seeded.add(
+                        StaffPerformanceMetric(
+                            cashierId = worker.id,
+                            cashierName = worker.name.ifBlank { worker.username },
+                            salesCount = 0,
+                            revenue = 0.0,
+                            profit = 0.0,
+                            avgOrderValue = 0.0,
+                            totalDiscountsGiven = 0.0,
+                            branchId = assignedBranchId,
+                            branchName = branchNames[assignedBranchId]
+                                ?: worker.assignedBranchName.ifBlank { "Unassigned / all branches" }
+                        )
+                    )
+                }
+            }
+            val peersByBranch = seeded.groupBy { it.branchId }
+            return seeded.map { staff ->
+                val peers = peersByBranch[staff.branchId].orEmpty()
+                val maxSales = peers.maxOfOrNull { it.salesCount }?.coerceAtLeast(1) ?: 1
+                val maxOrderValue = peers.maxOfOrNull { it.avgOrderValue }?.coerceAtLeast(1.0) ?: 1.0
+                val salesScore = staff.salesCount.toDouble() / maxSales * 100.0
+                val orderScore = staff.avgOrderValue / maxOrderValue * 100.0
+                val marginPercent = if (staff.revenue > 0.0) staff.profit / staff.revenue * 100.0 else 0.0
+                val marginScore = (marginPercent / 30.0 * 100.0).coerceIn(0.0, 100.0)
+                staff.copy(performanceScore = if (staff.salesCount > 0) (0.4 * salesScore + 0.3 * orderScore + 0.3 * marginScore).roundToInt() else 0)
+            }.sortedByDescending { it.revenue }
         }
 
         fun computeCustomerAging(
