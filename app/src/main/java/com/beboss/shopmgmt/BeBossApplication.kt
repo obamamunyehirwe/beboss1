@@ -3,6 +3,7 @@ package com.beboss.shopmgmt
 import android.app.Application
 import com.beboss.shopmgmt.util.BeBossLogger
 import com.beboss.shopmgmt.util.BeBossNotificationManager
+import com.beboss.shopmgmt.util.AndroidDeviceCredentialStore
 import com.beboss.shopmgmt.util.ClockGuard
 import com.beboss.shopmgmt.util.CloudSyncScheduler
 import com.beboss.shopmgmt.util.OfflineSubscriptionManager
@@ -25,6 +26,14 @@ class BeBossApplication : Application() {
         // Install diagnostics before any platform, Keystore or preferences initialization.
         // A bootstrap problem should be recorded rather than silently terminating the app.
         installGlobalExceptionHandler()
+
+        // The shared Android/iOS/Desktop invitation and sync path stores opaque
+        // access/refresh tokens through this Keystore-wrapped credential store.
+        // Initialize its application context before Auth, ViewModel or WorkManager
+        // can attempt an enrolled-device request.
+        runStartupStep("Android device credential store") {
+            AndroidDeviceCredentialStore.initialize(this)
+        }
 
         // Seal old credential material before authentication is initialized. If this device
         // cannot access Keystore, keep credentials fail-closed and allow the UI to explain it.
