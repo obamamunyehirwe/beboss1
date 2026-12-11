@@ -2425,7 +2425,8 @@ function AppRoot(): React.JSX.Element {
         subscriptionStatus: cloudResult.subscriptionStatus,
         subscriptionExpiresAt: cloudResult.subscriptionExpiresAt,
         serverTime: cloudResult.serverTime,
-        redeemedAt: cloudResult.redeemedAt
+        redeemedAt: cloudResult.redeemedAt,
+        alreadyRedeemed: cloudResult.alreadyRedeemed
       });
       await applyCloudSubscriptionEntitlement({
         subscriptionStatus: cloudResult.subscriptionStatus,
