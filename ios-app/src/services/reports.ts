@@ -92,79 +92,92 @@ export async function exportEnterpriseBusinessIntelligenceCsv(input: {
   includeFinancials: boolean;
 }): Promise<string> {
   const generatedAt = new Date().toISOString();
-  const rows: unknown[][] = [[
+  const columns = [
     'Generated at', 'Period', 'Record type', 'Record ID',
     'Branch ID', 'Branch', 'Operational status',
-    'Worker ID', 'Worker', 'Customer ID', 'Customer',
+    'Worker ID', 'Worker', 'Customer ID', 'Customer', 'Customer phone',
     'Date', 'Receipt', 'Payment method', 'Payment status',
     'Sales count', 'Revenue', 'Cost', 'Gross profit', 'Gross margin %',
     'Average order', 'Discounts', 'Paid', 'Outstanding',
     'Performance score', 'Performance rating',
+    'Stock value at cost', 'Daily target', 'Monthly target', 'Target progress %',
     'Product ID', 'Product', 'Stock quantity', 'Units sold 56 days',
     'Forecast units/day', 'Lead demand', 'Safety stock', 'Reorder point',
-    'Suggested order quantity', 'Forecast confidence',
+    'Suggested order quantity', 'Stock cover days', 'Forecast confidence',
     'Credit limit', 'Oldest unpaid days', 'Aging bucket', 'Over credit limit'
-  ]];
+  ];
+  const rows: unknown[][] = [columns];
   const rating = (score: number) => score >= 90 ? 'Excellent' : score >= 75 ? 'Strong' : score >= 60 ? 'Developing' : 'Needs attention';
+  const pushRecord = (record: Record<string, unknown>) => {
+    rows.push(columns.map(column => record[column] ?? ''));
+  };
+  const context = { 'Generated at': generatedAt, Period: input.period };
   for (const sale of input.sales) {
-    rows.push([
-      generatedAt, input.period, 'SALE', sale.id,
-      sale.branchId, sale.branchName, '',
-      sale.cashierId, sale.cashierName, sale.customerId || '', sale.customerName,
-      new Date(sale.saleDate).toISOString(), sale.receiptNumber, sale.paymentMethod, sale.paymentStatus,
-      1, sale.totalAmount, input.includeFinancials ? sale.totalCost : '',
-      input.includeFinancials ? sale.totalProfit : '',
-      input.includeFinancials && sale.totalAmount > 0 ? (sale.totalProfit / sale.totalAmount * 100).toFixed(2) : '',
-      '', input.includeFinancials ? sale.discountAmount : '',
-      sale.amountPaid, Math.max(0, sale.totalAmount - sale.amountPaid), '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ''
-    ]);
+    pushRecord({
+      ...context, 'Record type': 'SALE', 'Record ID': sale.id,
+      'Branch ID': sale.branchId, Branch: sale.branchName,
+      'Worker ID': sale.cashierId, Worker: sale.cashierName,
+      'Customer ID': sale.customerId || '', Customer: sale.customerName,
+      Date: new Date(sale.saleDate).toISOString(), Receipt: sale.receiptNumber,
+      'Payment method': sale.paymentBreakdown?.map(part => part.method + ':' + part.amount).join(' | ') || sale.paymentMethod,
+      'Payment status': sale.paymentStatus, 'Sales count': 1,
+      Revenue: sale.totalAmount, Cost: input.includeFinancials ? sale.totalCost : '',
+      'Gross profit': input.includeFinancials ? sale.totalProfit : '',
+      'Gross margin %': input.includeFinancials && sale.totalAmount > 0 ? (sale.totalProfit / sale.totalAmount * 100).toFixed(2) : '',
+      Discounts: input.includeFinancials ? sale.discountAmount : '',
+      Paid: sale.amountPaid, Outstanding: Math.max(0, sale.totalAmount - sale.amountPaid)
+    });
   }
   for (const branch of input.branches) {
-    rows.push([
-      generatedAt, input.period, 'BRANCH_PERFORMANCE', branch.branchId,
-      branch.branchId, branch.branchName, branch.operationalStatus,
-      '', '', '', '', '', '', '', '', branch.salesCount, branch.revenue,
-      input.includeFinancials ? branch.cost : '', input.includeFinancials ? branch.netProfit : '',
-      input.includeFinancials ? branch.marginPercent.toFixed(2) : '',
-      '', '', '', '', input.includeFinancials ? branch.performanceScore : '',
-      input.includeFinancials ? rating(branch.performanceScore) : '',
-      '', '', '', '', '', '', '', '', '', '', '', '', ''
-    ]);
+    pushRecord({
+      ...context, 'Record type': 'BRANCH_PERFORMANCE', 'Record ID': branch.branchId,
+      'Branch ID': branch.branchId, Branch: branch.branchName, 'Operational status': branch.operationalStatus,
+      'Sales count': branch.salesCount, Revenue: branch.revenue,
+      Cost: input.includeFinancials ? branch.cost : '',
+      'Gross profit': input.includeFinancials ? branch.netProfit : '',
+      'Gross margin %': input.includeFinancials ? branch.marginPercent.toFixed(2) : '',
+      'Performance score': input.includeFinancials ? branch.performanceScore : '',
+      'Performance rating': input.includeFinancials ? rating(branch.performanceScore) : '',
+      'Stock value at cost': input.includeFinancials ? branch.stockValueRwf : '',
+      'Daily target': branch.dailyTargetRwf, 'Monthly target': branch.monthlyTargetRwf,
+      'Target progress %': branch.targetProgressPercent.toFixed(2)
+    });
   }
   for (const worker of input.workers) {
-    rows.push([
-      generatedAt, input.period, 'WORKER_PERFORMANCE', worker.cashierId,
-      worker.branchId, worker.branchName, '',
-      worker.cashierId, worker.cashierName, '', '', '', '', '', '',
-      worker.salesCount, worker.revenue,
-      input.includeFinancials ? '' : '', input.includeFinancials ? worker.profit : '',
-      input.includeFinancials && worker.revenue > 0 ? (worker.profit / worker.revenue * 100).toFixed(2) : '',
-      worker.averageOrderValue, input.includeFinancials ? worker.totalDiscountsGiven : '',
-      '', '', input.includeFinancials ? worker.performanceScore : '',
-      input.includeFinancials ? rating(worker.performanceScore) : '',
-      '', '', '', '', '', '', '', '', '', '', '', '', ''
-    ]);
+    pushRecord({
+      ...context, 'Record type': 'WORKER_PERFORMANCE', 'Record ID': worker.cashierId,
+      'Branch ID': worker.branchId, Branch: worker.branchName,
+      'Worker ID': worker.cashierId, Worker: worker.cashierName,
+      'Sales count': worker.salesCount, Revenue: worker.revenue,
+      'Gross profit': input.includeFinancials ? worker.profit : '',
+      'Gross margin %': input.includeFinancials && worker.revenue > 0 ? (worker.profit / worker.revenue * 100).toFixed(2) : '',
+      'Average order': worker.averageOrderValue,
+      Discounts: input.includeFinancials ? worker.totalDiscountsGiven : '',
+      'Performance score': input.includeFinancials ? worker.performanceScore : '',
+      'Performance rating': input.includeFinancials ? rating(worker.performanceScore) : ''
+    });
   }
   for (const suggestion of input.reorderSuggestions) {
     const { product, forecast } = suggestion;
-    rows.push([
-      generatedAt, input.period, 'DEMAND_FORECAST', product.id,
-      product.branchId, '', '', '', '', '', '', '', '', '', '',
-      '', '', '', '', '', '', '', '', '', '', '',
-      product.id, product.name, product.quantityInStock, '',
-      forecast.forecastDailyDemand.toFixed(3), '', forecast.safetyStock.toFixed(2),
-      forecast.reorderPoint.toFixed(2), forecast.suggestedOrderQuantity, forecast.confidence,
-      '', '', '', ''
-    ]);
+    pushRecord({
+      ...context, 'Record type': 'DEMAND_FORECAST', 'Record ID': product.id,
+      'Branch ID': product.branchId, 'Product ID': product.id, Product: product.name,
+      'Stock quantity': product.quantityInStock,
+      'Forecast units/day': forecast.forecastDailyDemand.toFixed(3),
+      'Safety stock': forecast.safetyStock.toFixed(2),
+      'Reorder point': forecast.reorderPoint.toFixed(2),
+      'Suggested order quantity': forecast.suggestedOrderQuantity,
+      'Forecast confidence': forecast.confidence
+    });
   }
   for (const entry of input.receivables) {
-    rows.push([
-      generatedAt, input.period, 'CUSTOMER_RECEIVABLE', entry.customerId,
-      '', '', '', '', '', entry.customerId, entry.customerName,
-      '', '', '', '', '', '', '', '', '', '', '', '',
-      entry.creditLimit > 0 ? entry.creditLimit : '', entry.oldestUnpaidDays,
-      entry.agingBucket, entry.isOverLimit ? 'YES' : 'NO'
-    ]);
+    pushRecord({
+      ...context, 'Record type': 'CUSTOMER_RECEIVABLE', 'Record ID': entry.customerId,
+      'Customer ID': entry.customerId, Customer: entry.customerName, 'Customer phone': entry.phone,
+      'Credit limit': entry.creditLimit, 'Oldest unpaid days': entry.oldestUnpaidDays,
+      'Aging bucket': entry.agingBucket, 'Over credit limit': entry.isOverLimit ? 'YES' : 'NO',
+      Outstanding: entry.debtBalance
+    });
   }
   return saveAndShareCsv('BeBoss_enterprise_business_intelligence', rows);
 }
