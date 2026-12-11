@@ -26,7 +26,7 @@ export type DesktopStaffSession = {
   localAuth: { salt: string; verifier: string; iterations: number };
 };
 
-export type DesktopStaffAction = "sync_download" | "sync_upload";
+export type DesktopStaffAction = "sync_download" | "sync_upload" | "manager_staff_invite";
 
 function clean(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -241,6 +241,31 @@ export async function callDesktopStaffAction<T extends Row = Row>(
     }
     throw error;
   }
+}
+
+export async function createDesktopBranchCashierInvite(
+  current: DesktopStaffSession,
+  input: { fullName: string; username: string; phone: string; deviceName?: string }
+): Promise<{ session: DesktopStaffSession; data: Row }> {
+  if (current.role !== "MANAGER") {
+    throw new Error("Only an assigned branch manager can invite a Cashier from this desktop.");
+  }
+  const fullName = input.fullName.trim();
+  const username = input.username.trim().toLowerCase();
+  if (!fullName || fullName.length > 160) throw new Error("Enter the Cashier's full name.");
+  if (!/^[a-z0-9._-]{2,80}$/.test(username)) throw new Error("Choose a unique username with 2–80 valid characters.");
+  const session = await refreshDesktopStaffSession(current);
+  const data = await post("/functions/v1/ios-device-auth", {
+    "X-BeBoss-Device-ID": session.deviceId,
+    "X-BeBoss-Device-Token": session.accessToken
+  }, {
+    action: "manager_staff_invite",
+    fullName,
+    username,
+    phone: input.phone.trim(),
+    deviceName: input.deviceName?.trim() || (fullName + " · BeBoss device")
+  });
+  return { session, data };
 }
 
 export async function forgetJoinedDesktopShop(deviceId?: string): Promise<void> {
