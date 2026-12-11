@@ -73,7 +73,7 @@ class SecurityAndTelemetryRobolectricTest {
         // The API must never trust the device clock as its own proof.
         try {
             ClockGuard.clearRollbackAfterTrustedSync(context, 0L)
-            fail("A missing trusted server timestamp must not clear the tamper lock.")
+            throw AssertionError("A missing trusted server timestamp must not clear the tamper lock.")
         } catch (_: IllegalArgumentException) {
             assertTrue(ClockGuard.tamperStatus.value.activeTamperLock)
         }
