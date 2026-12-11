@@ -204,6 +204,42 @@ export async function enrollIosDevice(
   return credential;
 }
 
+export type IosBranchStaffInvite = {
+  ok: true;
+  staff: {
+    userId: string; fullName: string; username: string; phone: string;
+    role: 'CASHIER'; branchId: string; branchName: string; isActive: boolean;
+  };
+  device: {
+    deviceRecordId: string; deviceName: string; role: 'CASHIER';
+    branchId: string; branchName: string; monthlyDeviceAddonRwf: number;
+  };
+  invitation: { joinCode: string; expiresAt: number; singleUse: true };
+  monthlyExtraWorkerFeeRwf: number;
+  monthlyExtraDeviceFeeRwf: number;
+};
+
+export async function createIosBranchCashierInvite(input: {
+  fullName: string; username: string; phone: string; deviceName?: string;
+}): Promise<IosBranchStaffInvite> {
+  const fullName = input.fullName.trim();
+  const username = input.username.trim().toLowerCase();
+  if (!fullName || fullName.length > 160) throw new Error('Enter a valid worker full name.');
+  if (!/^[a-z0-9._-]{2,80}$/.test(username)) throw new Error('Choose a valid unique staff username.');
+  const phone = input.phone.trim();
+  if (phone && !/^[+0-9() .-]{7,40}$/.test(phone)) throw new Error('Enter a valid phone number or leave it blank.');
+  const result = await postIosDeviceAction<IosBranchStaffInvite>('manager_staff_invite', {
+    fullName, username, phone,
+    deviceName: input.deviceName?.trim() || (fullName + ' · BeBoss staff device')
+  });
+  if (!result.staff?.userId || result.staff.role !== 'CASHIER' ||
+      !result.staff.branchId || !result.invitation?.joinCode ||
+      result.invitation.expiresAt <= Date.now()) {
+    throw new Error('BeBoss Cloud did not return a valid branch Cashier and one-time device invitation.');
+  }
+  return result;
+}
+
 export async function refreshIosDeviceCredential(force = false): Promise<IosDeviceCredential> {
   if (!supabase) throw new Error('Secure cloud configuration is missing.');
   const current = await getIosDeviceCredential();
