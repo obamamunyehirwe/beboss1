@@ -256,6 +256,8 @@ export function AuthScreen({
       });
       setJoinPassword("");
       setInvitationCode("");
+      setStaffUsername(staff.assignedUsername);
+      setMode("STAFF");
       await onStaffAuthenticated(staff);
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
