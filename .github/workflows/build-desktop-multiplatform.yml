@@ -1,10 +1,10 @@
-name: Build BeBoss Desktop for Linux and macOS
+name: Build BeBoss Desktop for Windows, Linux and macOS
 
 on:
   workflow_dispatch:
     inputs:
       release_mode:
-        description: "Testing artifacts may be unsigned; production requires verified Linux and Apple signing."
+        description: "Testing artifacts may be unsigned; production requires Windows, Linux and Apple signing."
         required: true
         type: choice
         options:
@@ -450,3 +450,164 @@ jobs:
           path: desktop/src-tauri/target/release/bundle/dmg/*
           if-no-files-found: error
           retention-days: 30
+
+
+  windows:
+    name: Windows NSIS · signed production or unsigned testing
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.11.0"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install NSIS
+        shell: pwsh
+        run: choco install nsis -y --no-progress
+
+      - name: Install frontend dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify release inputs and build
+        run: |
+          npm run check:versions
+          npm run check:installer
+          npm run validate:telemetry
+          npm run check:types
+          npm test
+          npm run build:web
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Validate Windows production signing certificate
+        if: ${{ inputs.release_mode == 'production' }}
+        shell: pwsh
+        env:
+          WINDOWS_RELEASE_CERTIFICATE_PFX_BASE64: ${{ secrets.WINDOWS_RELEASE_CERTIFICATE_PFX_BASE64 }}
+          WINDOWS_RELEASE_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_RELEASE_CERTIFICATE_PASSWORD }}
+          WINDOWS_RELEASE_CERTIFICATE_SHA1: ${{ secrets.WINDOWS_RELEASE_CERTIFICATE_SHA1 }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($name in @("WINDOWS_RELEASE_CERTIFICATE_PFX_BASE64", "WINDOWS_RELEASE_CERTIFICATE_PASSWORD", "WINDOWS_RELEASE_CERTIFICATE_SHA1")) {
+            if (-not [Environment]::GetEnvironmentVariable($name)) {
+              throw "Production Windows signing requires protected secret $name."
+            }
+          }
+          $expected = ($env:WINDOWS_RELEASE_CERTIFICATE_SHA1 -replace '[^A-Fa-f0-9]', '').ToUpperInvariant()
+          if ($expected.Length -ne 40) { throw "WINDOWS_RELEASE_CERTIFICATE_SHA1 must be a SHA-1 certificate thumbprint." }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "beboss-windows-release.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_RELEASE_CERTIFICATE_PFX_BASE64))
+          $securePassword = ConvertTo-SecureString $env:WINDOWS_RELEASE_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $certificates = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2Collection
+          $certificates.Import($pfxPath, $env:WINDOWS_RELEASE_CERTIFICATE_PASSWORD, [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
+          $matching = @($certificates | Where-Object { $_.HasPrivateKey -and $_.Thumbprint.ToUpperInvariant() -eq $expected })
+          if ($matching.Count -ne 1) { throw "The supplied PFX does not contain the expected private-key certificate thumbprint $expected." }
+          if ($matching[0].NotAfter -le (Get-Date)) { throw "The Windows code-signing certificate has expired." }
+          Write-Host "Windows signing certificate and private key match the protected production thumbprint."
+
+      - name: Build Windows NSIS installer
+        run: npx tauri build --bundles nsis
+
+      - name: Sign and verify the Windows installer for production
+        if: ${{ inputs.release_mode == 'production' }}
+        shell: pwsh
+        env:
+          WINDOWS_RELEASE_CERTIFICATE_PFX_BASE64: ${{ secrets.WINDOWS_RELEASE_CERTIFICATE_PFX_BASE64 }}
+          WINDOWS_RELEASE_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_RELEASE_CERTIFICATE_PASSWORD }}
+          WINDOWS_RELEASE_CERTIFICATE_SHA1: ${{ secrets.WINDOWS_RELEASE_CERTIFICATE_SHA1 }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pfxPath = Join-Path $env:RUNNER_TEMP "beboss-windows-release.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_RELEASE_CERTIFICATE_PFX_BASE64))
+          $expected = ($env:WINDOWS_RELEASE_CERTIFICATE_SHA1 -replace '[^A-Fa-f0-9]', '').ToUpperInvariant()
+          $sdkRoot = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
+          $signtool = Get-ChildItem -Path $sdkRoot -Filter signtool.exe -Recurse -File -ErrorAction Stop |
+            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $signtool) { throw "Windows SDK SignTool (x64) was not found on the hosted runner." }
+          $installers = @(Get-ChildItem "src-tauri/target/release/bundle/nsis" -Filter "*.exe" -File)
+          if ($installers.Count -ne 1) { throw "Expected exactly one NSIS installer; found $($installers.Count)." }
+          foreach ($installer in $installers) {
+            & $signtool.FullName sign /fd SHA256 /f $pfxPath /p $env:WINDOWS_RELEASE_CERTIFICATE_PASSWORD /tr "http://timestamp.digicert.com" /td SHA256 $installer.FullName
+            if ($LASTEXITCODE -ne 0) { throw "SignTool failed to sign $($installer.Name)." }
+            & $signtool.FullName verify /pa /all /v $installer.FullName
+            if ($LASTEXITCODE -ne 0) { throw "SignTool could not verify the Authenticode signature on $($installer.Name)." }
+            $signature = Get-AuthenticodeSignature -FilePath $installer.FullName
+            if ($signature.Status -ne "Valid" -or -not $signature.SignerCertificate -or $signature.SignerCertificate.Thumbprint.ToUpperInvariant() -ne $expected) {
+              throw "The installer signature does not match the configured trusted production certificate."
+            }
+          }
+          Write-Host "Production NSIS installer signature and certificate identity verified."
+
+      - name: Install, upgrade and preserve Windows app data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installers = @(Get-ChildItem "src-tauri/target/release/bundle/nsis" -Filter "*.exe" -File)
+          if ($installers.Count -ne 1) { throw "Expected exactly one NSIS installer; found $($installers.Count)." }
+          $installer = $installers[0]
+          if ($installer.Length -lt 1MB) { throw "The NSIS installer is unexpectedly small." }
+
+          $installRoot = Join-Path $env:RUNNER_TEMP "beboss-windows-install-acceptance"
+          if (Test-Path $installRoot) { Remove-Item $installRoot -Recurse -Force }
+          $appData = Join-Path $env:APPDATA "com.beboss.desktop"
+          $recovery = Join-Path $appData "release-qualification\existing-install-upgrade"
+          New-Item -ItemType Directory -Force -Path $recovery | Out-Null
+          $fixtures = @(
+            (Join-Path $recovery "beboss-local.sqlite"),
+            (Join-Path $recovery "pending-outbox.json"),
+            (Join-Path $recovery "beboss-local.sqlite.dpapi-key")
+          )
+          $payloads = @(
+            "encrypted-database-upgrade-fixture",
+            "pending-offline-sync-queue-upgrade-fixture",
+            "protected-database-key-backup-upgrade-fixture"
+          )
+          for ($i = 0; $i -lt $fixtures.Count; $i++) {
+            Set-Content -LiteralPath $fixtures[$i] -Value $payloads[$i] -NoNewline
+          }
+          $before = @{}
+          foreach ($fixture in $fixtures) { $before[$fixture] = (Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash }
+
+          $first = Start-Process -FilePath $installer.FullName -ArgumentList @("/S", "/D=$installRoot") -Wait -PassThru
+          if ($first.ExitCode -ne 0) { throw "Initial NSIS install failed with exit code $($first.ExitCode)." }
+          $appExe = Join-Path $installRoot "BeBoss.exe"
+          if (-not (Test-Path $appExe -PathType Leaf)) { throw "The installed BeBoss.exe launch target is missing." }
+
+          $upgrade = Start-Process -FilePath $installer.FullName -ArgumentList @("/S", "/D=$installRoot") -Wait -PassThru
+          if ($upgrade.ExitCode -ne 0) { throw "In-place NSIS update failed with exit code $($upgrade.ExitCode)." }
+          foreach ($fixture in $fixtures) {
+            if (-not (Test-Path -LiteralPath $fixture -PathType Leaf)) { throw "Upgrade removed protected customer data: $fixture" }
+            if ((Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash -ne $before[$fixture]) {
+              throw "Upgrade modified a database, protected key backup, or pending sync fixture: $fixture"
+            }
+          }
+          Write-Host "Windows in-place upgrade preserved encrypted database, credential recovery fixture and pending offline sync records."
+
+      - name: Generate Windows SHA-256 manifest
+        run: node scripts/generate-bundle-checksums.mjs src-tauri/target/release/bundle/nsis
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeBoss-Windows-x64-${{ inputs.release_mode == 'production' && 'authenticode-signed' || 'unsigned-testing' }}
+          path: desktop/src-tauri/target/release/bundle/nsis/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove Windows code-signing material
+        if: always()
+        shell: pwsh
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP "beboss-windows-release.pfx"
+          if (Test-Path $pfxPath) { Remove-Item $pfxPath -Force }
