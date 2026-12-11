@@ -816,11 +816,11 @@ function AppRoot(): React.JSX.Element {
 
   const openStaff = (staff?: Staff) => {
     setEditingStaff(staff || null);
-    const role = staff?.role || 'CASHIER';
-    const permissions = staff || ROLE_PERMISSIONS[role];
+    const role = actor?.role === 'MANAGER' ? 'CASHIER' : (staff?.role || 'CASHIER');
+    const permissions = actor?.role === 'MANAGER' ? ROLE_PERMISSIONS.CASHIER : (staff || ROLE_PERMISSIONS[role]);
     setForm({
       name: staff?.name || '', username: staff?.username || '', phone: staff?.phone || '',
-      role, branchId: staff?.branchId || actor?.branchId || '',
+      role, branchId: actor?.role === 'MANAGER' ? actor.branchId : (staff?.branchId || actor?.branchId || ''),
       pin: '', password: '', isActive: String(staff?.isActive ?? true),
       permission_canSellPOS: String(permissions.canSellPOS),
       permission_canApplyDiscounts: String(permissions.canApplyDiscounts),
@@ -838,7 +838,7 @@ function AppRoot(): React.JSX.Element {
     setModal('staff');
   };
   const setStaffRole = (roleInput: string) => {
-    const role = roleInput as Role;
+    const role = actor?.role === 'MANAGER' ? 'CASHIER' : roleInput as Role;
     const defaults = ROLE_PERMISSIONS[role];
     setForm(previous => ({
       ...previous,
@@ -876,7 +876,8 @@ function AppRoot(): React.JSX.Element {
     await run(async () => {
       await saveStaff({
         id: editingStaff?.id, name: form.name, username: form.username, phone: form.phone,
-        role: form.role as Role, branchId: form.branchId, pin: form.pin, password: form.password,
+        role: actor?.role === 'MANAGER' ? 'CASHIER' : form.role as Role,
+        branchId: actor?.role === 'MANAGER' ? actor.branchId : form.branchId, pin: form.pin, password: form.password,
         isActive: form.isActive !== 'false', permissions
       }, actor!);
       if (devicePreferencesRef.current.notificationsEnabled) {
@@ -2051,8 +2052,8 @@ function AppRoot(): React.JSX.Element {
 
   const renderStaff = () => (
     <View>
-      <PageHeading title="Staff & permissions" subtitle="Role-based local access to POS and shop operations." action="Add staff" onAction={() => openStaff()} />
-      {(snapshot?.staff || []).map(staff => (
+      <PageHeading title="Staff & permissions" subtitle={actor?.role === 'MANAGER' ? 'Manage Cashier accounts for your assigned branch. Business-owner controls remain protected.' : 'Role-based local access to POS and shop operations.'} action="Add staff" onAction={() => openStaff()} />
+      {(snapshot?.staff || []).filter(staff => actor?.role !== 'MANAGER' || (staff.role === 'CASHIER' && staff.branchId === actor.branchId)).map(staff => (
         <View key={staff.id} style={styles.card}>
           <Text style={styles.rowTitle}>{staff.name}</Text>
           <Text style={styles.rowSub}>@{staff.username} • {staff.role} • {staff.isActive ? 'Active' : 'Suspended'}</Text>
@@ -2098,20 +2099,15 @@ function AppRoot(): React.JSX.Element {
         <Text style={styles.rowSub}>Last discovered {new Date(hub.lastSeenAt).toLocaleTimeString()}</Text>
         <ButtonSecondary title="Sync with hub" onPress={() => void syncWithLanHubNow(hub)} disabled={busy || !iosDeviceEnrolled || actor.role === 'CASHIER'} />
       </View>)}
-      <SectionHeader title="Owner-verified iPhone enrollment" />
-      <Field label="Registered shop-owner username" value={ownerOtpUsername} autoCapitalize="none" onChangeText={setOwnerOtpUsername} />
-      <Field label="Registered owner phone" value={ownerOtpPhone} onChangeText={setOwnerOtpPhone} keyboardType="phone-pad" />
-      {!otpRequested ? <ButtonPrimary title="Request owner SMS code" onPress={requestOtp} loading={busy} disabled={!cloudConfigured} /> : (
-        <>
-          <Field label="SMS verification code" value={ownerOtp} onChangeText={setOwnerOtp} keyboardType="number-pad" />
-          <ButtonPrimary title="Verify owner phone" onPress={confirmOtp} loading={busy} />
-        </>
-      )}
+      <SectionHeader title="Join existing shop · secure staff invitation" />
+      <Field label="Shop owner username" value={ownerOtpUsername} autoCapitalize="none" onChangeText={setOwnerOtpUsername} />
+      <Field label="Registered shop phone" value={ownerOtpPhone} onChangeText={setOwnerOtpPhone} keyboardType="phone-pad" />
+      <Text style={styles.muted}>A one-time invitation issued by the business owner or your branch manager authorizes this device. SMS/owner login is not required for invited staff pairing.</Text>
       <Field label="Owner-issued device invitation code" value={ownerJoinCode} onChangeText={setOwnerJoinCode} autoCapitalize="characters" />
       <Field label="Local PIN for this iPhone (4–6 digits)" value={deviceLocalPin} onChangeText={setDeviceLocalPin} secureTextEntry keyboardType="number-pad" />
       <Field label="Local password for this iPhone (8+ characters)" value={deviceLocalPassword} onChangeText={setDeviceLocalPassword} secureTextEntry />
       <Text style={styles.muted}>These credentials unlock this iPhone only. They do not replace, reveal or overwrite the Android staff credential stored on the shop's existing terminals.</Text>
-      <ButtonPrimary title="Enroll and provision this iPhone" onPress={enrollThisIphone} loading={busy} disabled={!cloudConfigured || !cloudAuthenticated} />
+      <ButtonPrimary title="Enroll and provision this iPhone" onPress={enrollThisIphone} loading={busy} disabled={!cloudConfigured} />
       <ButtonSecondary title="Refresh device and cloud status" onPress={async () => {
         try {
           await refreshIosSyncStatus();
@@ -2569,7 +2565,10 @@ function AppRoot(): React.JSX.Element {
                 <Field label="Full name" value={form.name || ''} onChangeText={value => setForm({ ...form, name: value })} />
                 <Field label="Username" value={form.username || ''} autoCapitalize="none" onChangeText={value => setForm({ ...form, username: value })} />
                 <Field label="Phone" value={form.phone || ''} onChangeText={value => setForm({ ...form, phone: value })} />
-                <SelectChips label="Role preset" values={(['OWNER', 'MANAGER', 'CASHIER'] as Role[]).map(value => ({ label: value, value }))} value={form.role || 'CASHIER'} onChange={setStaffRole} />
+                {actor?.role === 'MANAGER'
+                  ? <Text style={styles.muted}>Role: CASHIER · Limited to this branch. Manager accounts cannot create owners, managers or cross-branch users.</Text>
+                  : <SelectChips label="Role preset" values={(['OWNER', 'MANAGER', 'CASHIER'] as Role[]).map(value => ({ label: value, value }))} value={form.role || 'CASHIER'} onChange={setStaffRole} />}
+                {actor?.role !== 'MANAGER' ? <>
                 <Text style={styles.fieldLabel}>Individual access permissions · custom selections override the role preset</Text>
                 <View style={styles.permissionGrid}>
                   {([
@@ -2594,7 +2593,10 @@ function AppRoot(): React.JSX.Element {
                     />
                   ))}
                 </View>
-                <SelectChips label="Assigned branch" values={[{ label: 'All branches', value: '' }, ...(snapshot?.branches || []).map(item => ({ label: item.name, value: item.id }))]} value={form.branchId || ''} onChange={value => setForm({ ...form, branchId: value })} />
+                </> : null}
+                {actor?.role === 'MANAGER'
+                  ? <Text style={styles.muted}>Assigned branch: {(snapshot?.branches || []).find(item => item.id === actor.branchId)?.name || actor.branchId}</Text>
+                  : <SelectChips label="Assigned branch" values={[{ label: 'All branches', value: '' }, ...(snapshot?.branches || []).map(item => ({ label: item.name, value: item.id }))]} value={form.branchId || ''} onChange={value => setForm({ ...form, branchId: value })} />}
                 <Field label={editingStaff ? 'New PIN (leave blank to keep current)' : 'PIN'} value={form.pin || ''} secureTextEntry keyboardType="number-pad" onChangeText={value => setForm({ ...form, pin: value })} />
                 <Field label={editingStaff ? 'New password (leave blank to keep current)' : 'Password'} value={form.password || ''} secureTextEntry onChangeText={value => setForm({ ...form, password: value })} />
                 <SelectChips label="Account status" values={[{ label: 'Active', value: 'true' }, { label: 'Suspended', value: 'false' }]} value={form.isActive || 'true'} onChange={value => setForm({ ...form, isActive: value })} />
