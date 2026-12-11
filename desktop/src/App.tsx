@@ -983,7 +983,9 @@ function NativeDesktopApp() {
     mutator(next);
     const subscriptionStatus = s(cloud.shop.subscription_status || next.shopProfile.subscriptionStatus).toUpperCase();
     const subscriptionExpiresAt = n(cloud.shop.subscription_expires_at || next.shopProfile.subscriptionExpiresAt);
-    const requiresActiveSubscription = operation === "SALE";
+    // Every snapshot mutation is a paid business operation, not sales alone.
+    // The native SQLCipher outbox validates the current server entitlement before accepting it.
+    const requiresActiveSubscription = true;
     const shopSyncKey = s(cloud.shop?.id);
     if (!shopSyncKey) throw new Error("The registered shop identity is missing; this change was not written to local storage.");
     if (offline) {
