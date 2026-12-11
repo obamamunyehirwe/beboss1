@@ -95,6 +95,21 @@ data class SupabaseShopAccountDto(
     val businessType: String = "sector_retail"
 )
 
+data class SupabaseBranchStaffInviteDto(
+    val userId: String,
+    val fullName: String,
+    val username: String,
+    val phone: String,
+    val role: String,
+    val branchId: String,
+    val branchName: String,
+    val deviceRecordId: String,
+    val joinCode: String,
+    val expiresAt: Long,
+    val monthlyExtraWorkerFeeRwf: Int,
+    val monthlyExtraDeviceFeeRwf: Int
+)
+
 data class SupabaseShopDeviceDto(
     val id: String,
     val shopSyncKey: String,
@@ -2080,6 +2095,94 @@ object SupabaseAdminClient {
         } catch (error: Exception) {
             Log.e(TAG, "redeemAndEnrollAndroidStaffDevice error: ${error.message}")
             null
+        }
+    }
+
+    /**
+     * Creates a real branch Cashier in the shop directory and asks the same
+     * device-auth Edge Function used by iOS/desktop to issue a one-time,
+     * 60-minute Join Existing Shop code. The server derives role/branch from
+     * this installed manager's revocable device credential; no branch ID or
+     * privilege flag supplied by this client is trusted.
+     */
+    suspend fun createBranchCashierInvitation(
+        fullName: String,
+        username: String,
+        phone: String,
+        deviceName: String
+    ): Result<SupabaseBranchStaffInviteDto> = withContext(Dispatchers.IO) {
+        try {
+            val cleanName = fullName.trim()
+            val cleanUsername = username.trim().lowercase(Locale.ROOT)
+            val cleanPhone = phone.trim()
+            require(cleanName.isNotBlank() && cleanName.length <= 160) { "Enter the worker's full name." }
+            require(cleanUsername.matches(Regex("[a-z0-9._-]{2,80}"))) {
+                "Choose a unique username with 2–80 letters, numbers, dots, underscores or hyphens."
+            }
+            require(cleanPhone.isBlank() || cleanPhone.matches(Regex("[+0-9() .-]{7,40}"))) {
+                "Enter a valid phone number or leave it blank."
+            }
+            val shopId = AndroidDeviceCredentialStore.currentShopId()
+            require(shopId.isNotBlank()) { "This Android terminal has not joined an existing shop." }
+            val stored = AndroidDeviceCredentialStore.readForShop(shopId)
+                ?: throw SecurityException("The enrolled Android device credential is missing. Rejoin this device before issuing staff invitations.")
+            val active = refreshAndroidDeviceCredential(stored)
+            require(active.deviceId.isNotBlank()) { "The Android device credential has no stable device identity." }
+
+            val payload = JSONObject()
+                .put("action", "manager_staff_invite")
+                .put("fullName", cleanName)
+                .put("username", cleanUsername)
+                .put("phone", cleanPhone)
+                .put("deviceName", deviceName.trim().take(120).ifBlank { "$cleanName · BeBoss staff device" })
+            val request = Request.Builder()
+                .url("${getSupabaseUrl()}/functions/v1/ios-device-auth")
+                .addHeader("apikey", getSupabaseApiKey())
+                .addHeader("X-BeBoss-Device-ID", active.deviceId)
+                .addHeader("X-BeBoss-Device-Token", active.accessToken)
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Accept", "application/json")
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                val result = runCatching { JSONObject(raw) }.getOrNull()
+                    ?: throw IOException("BeBoss returned an invalid staff invitation response.")
+                if (!response.isSuccessful || result.optBoolean("ok") != true) {
+                    throw IOException(result.optString("message").ifBlank {
+                        "BeBoss could not create the branch Cashier invitation (HTTP ${response.code})."
+                    })
+                }
+                val staff = result.optJSONObject("staff")
+                    ?: throw IOException("BeBoss did not return the created staff identity.")
+                val device = result.optJSONObject("device")
+                    ?: throw IOException("BeBoss did not reserve the additional device slot.")
+                val invitation = result.optJSONObject("invitation")
+                    ?: throw IOException("BeBoss did not return the one-time invitation code.")
+                val dto = SupabaseBranchStaffInviteDto(
+                    userId = staff.optString("userId"),
+                    fullName = staff.optString("fullName"),
+                    username = staff.optString("username"),
+                    phone = staff.optString("phone"),
+                    role = staff.optString("role").uppercase(Locale.ROOT),
+                    branchId = staff.optString("branchId"),
+                    branchName = staff.optString("branchName"),
+                    deviceRecordId = device.optString("deviceRecordId"),
+                    joinCode = invitation.optString("joinCode"),
+                    expiresAt = invitation.optLong("expiresAt", 0L),
+                    monthlyExtraWorkerFeeRwf = result.optInt("monthlyExtraWorkerFeeRwf", 1000),
+                    monthlyExtraDeviceFeeRwf = result.optInt("monthlyExtraDeviceFeeRwf", 1000)
+                )
+                require(dto.userId.isNotBlank() && dto.username == cleanUsername &&
+                    dto.role == "CASHIER" && dto.branchId.isNotBlank() &&
+                    dto.deviceRecordId.isNotBlank() && dto.joinCode.matches(Regex("BB-[A-F0-9]{32}")) &&
+                    dto.expiresAt > System.currentTimeMillis()) {
+                    "BeBoss did not return a valid active-branch Cashier and single-use device invitation."
+                }
+                Result.success(dto)
+            }
+        } catch (error: Exception) {
+            Result.failure(error)
         }
     }
 
