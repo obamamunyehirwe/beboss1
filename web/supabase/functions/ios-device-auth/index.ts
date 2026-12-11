@@ -93,7 +93,7 @@ async function verifyIosBb3Signature(
     ? Number.parseInt(expiryText, 16) : Number.NaN;
   if (kind !== "BB3" || !/^[A-Z]{2,12}$/.test(tier ?? "") ||
       !/^\d{1,3}$/.test(dayText ?? "") || !Number.isInteger(days) || days < 1 || days > 800 ||
-      !Number.isFinite(expiryDay) || Math.floor(Date.now() / 86_400_000) > expiryDay ||
+      !Number.isFinite(expiryDay) ||
       !/^[A-F0-9]{6}$/.test(accountText ?? "") ||
       !/^[A-F0-9]{24}$/.test(nonce ?? "") ||
       !/^[A-Za-z0-9+/]+={0,2}$/.test(signatureText ?? "")) return false;
@@ -187,7 +187,8 @@ async function redeemIosUnlockCode(
   )).slice(0, 6).toUpperCase();
   if (!/^[A-Z]{2,12}$/.test(tier) || !Number.isInteger(days) || days < 1 || days > 800 ||
       String(parts[1]).toUpperCase() !== tier || Number(parts[2]) !== days ||
-      !Number.isFinite(expiryDay) || Math.floor(Date.now() / 86_400_000) > expiryDay ||
+      !Number.isFinite(expiryDay) ||
+      (text(codeRow.status).toUpperCase() === "ISSUED" && Math.floor(Date.now() / 86_400_000) > expiryDay) ||
       String(parts[4]).toUpperCase() !== accountHash ||
       !/^[A-F0-9]{64}$/i.test(text(codeRow.plan_digest)) ||
       !["ISSUED", "REDEEMED"].includes(text(codeRow.status).toUpperCase())) {
