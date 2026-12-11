@@ -554,7 +554,20 @@ const extendedTranslations: Array<[string, string, string, string]> = [
     ["Share invitation securely","Sangiza ubutumire mu mutekano","Partager l’invitation en toute sécurité","Shiriki mwaliko kwa usalama"],
     ["Join existing shop · secure staff invitation","Kwinjira mu iduka risanzwe · ubutumire bwizewe bw’abakozi","Rejoindre une boutique existante · invitation sécurisée du personnel","Jiunge na duka lililopo · mwaliko salama wa wafanyakazi"],
     ["Shop owner username","Izina rya konti rya nyiri iduka","Identifiant du propriétaire de la boutique","Jina la mtumiaji la mmiliki wa duka"],
-    ["BeBoss","BeBoss","BeBoss","BeBoss"]
+    ["BeBoss","BeBoss","BeBoss","BeBoss"],
+    ["Update from the App Store. Your encrypted shop database and Keychain credentials stay on this iPhone.","Vugurura ukoresheje App Store. Ububiko bw'amakuru y'iduka n'ibyangombwa bya Keychain biraguma kuri iyi iPhone.","Mettez à jour depuis l’App Store. La base chiffrée de votre boutique et les identifiants Keychain restent sur cet iPhone.","Sasisha kupitia App Store. Hifadhidata ya duka iliyosimbwa na vitambulisho vya Keychain hubaki kwenye iPhone hii."],
+    ["Update","Vugurura","Mettre à jour","Sasisha"],
+    ["Later","Nyuma","Plus tard","Baadaye"],
+    ["Updates","Amavugurura","Mises à jour","Masasisho"],
+    ["Checking","Birimo kugenzura","Vérification","Inakagua"],
+    ["Check for app updates","Genzura amavugurura ya porogaramu","Rechercher les mises à jour de l’application","Angalia masasisho ya programu"],
+    ["Checking for updates…","Birimo gushakisha amavugurura…","Recherche des mises à jour…","Inatafuta masasisho…"],
+    ["Update checks run automatically when BeBoss opens or returns online.","BeBoss igenzura amavugurura iyo ifunguwe cyangwa yongeye kubona interineti.","BeBoss recherche automatiquement les mises à jour à l’ouverture ou au retour en ligne.","BeBoss hukagua masasisho yenyewe inapofunguliwa au mtandao unaporudi."],
+    ["Checking the official BeBoss App Store listing…","Birimo kugenzura urutonde rwemewe rwa BeBoss kuri App Store…","Vérification de la fiche officielle BeBoss sur l’App Store…","Inakagua ukurasa rasmi wa BeBoss kwenye App Store…"],
+    ["The BeBoss iPhone app is not yet listed in the Rwanda App Store. Public updates will appear here after publication.","Porogaramu ya BeBoss ya iPhone ntirashyirwa kuri App Store y'u Rwanda. Amavugurura azagaragara hano nyuma yo kuyishyiraho.","L’application BeBoss pour iPhone n’est pas encore répertoriée sur l’App Store du Rwanda. Les mises à jour publiques apparaîtront ici après sa publication.","Programu ya BeBoss ya iPhone bado haijaorodheshwa kwenye App Store ya Rwanda. Masasisho ya umma yataonekana hapa baada ya kuchapishwa."],
+    ["BeBoss is up to date with the latest public iPhone release.","BeBoss iri ku verisiyo iheruka ya iPhone yashyizwe ku mugaragaro.","BeBoss est à jour avec la dernière version publique pour iPhone.","BeBoss imesasishwa hadi toleo jipya zaidi la umma la iPhone."],
+    ["A BeBoss iPhone update is available. You chose Later; open Updates when ready.","Hari ivugurura rya BeBoss kuri iPhone. Wahisemo Nyuma; fungura Amavugurura igihe witeguye.","Une mise à jour BeBoss pour iPhone est disponible. Vous avez choisi Plus tard ; ouvrez Mises à jour lorsque vous êtes prêt.","Sasisho la BeBoss la iPhone linapatikana. Umechagua Baadaye; fungua Masasisho ukiwa tayari."],
+    ["The App Store update check could not complete. Your shop data is unchanged.","Kugenzura amavugurura kuri App Store ntibyashobotse. Amakuru y'iduka ryawe ntiyahindutse.","La recherche de mise à jour sur l’App Store n’a pas abouti. Les données de votre boutique n’ont pas changé.","Ukaguzi wa sasisho la App Store haukukamilika. Data ya duka lako haijabadilika."],
 ];
 
 for (const [key, rw, fr, sw] of extendedTranslations) {
