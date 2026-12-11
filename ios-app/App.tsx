@@ -89,7 +89,7 @@ function AppRoot(): React.JSX.Element {
   const [notice, setNotice] = useState('');
   const [iosStoreUpdate, setIosStoreUpdate] = useState<IosAppStoreUpdate | null>(null);
   const [iosUpdateChecking, setIosUpdateChecking] = useState(false);
-  const [iosUpdateStatus, setIosUpdateStatus] = useState('Update checks run automatically when BeBoss opens or returns online.');
+  const [iosUpdateStatus, setIosUpdateStatus] = useState(translateBeBossCurrent('Update checks run automatically when BeBoss opens or returns online.'));
   const [dismissedIosStoreVersion, setDismissedIosStoreVersion] = useState('');
   const lastIosUpdateCheckAtRef = useRef(0);
   const iosUpdateCheckInFlightRef = useRef(false);
@@ -102,7 +102,7 @@ function AppRoot(): React.JSX.Element {
     iosUpdateCheckInFlightRef.current = true;
     lastIosUpdateCheckAtRef.current = Date.now();
     setIosUpdateChecking(true);
-    setIosUpdateStatus('Checking the official BeBoss App Store listing…');
+    setIosUpdateStatus(translateBeBossCurrent('Checking the official BeBoss App Store listing…'));
     try {
       // Apple's public Search API returns App Store software results; filter by
       // the immutable bundle identifier rather than trusting a name-only match.
@@ -117,25 +117,25 @@ function AppRoot(): React.JSX.Element {
       const listingAvailable = results.some((entry: any) => entry?.bundleId === IOS_APP_BUNDLE_IDENTIFIER);
       if (!listingAvailable) {
         setIosStoreUpdate(null);
-        setIosUpdateStatus('The BeBoss iPhone app is not yet listed in the Rwanda App Store. Public updates will appear here after publication.');
+        setIosUpdateStatus(translateBeBossCurrent('The BeBoss iPhone app is not yet listed in the Rwanda App Store. Public updates will appear here after publication.'));
         return;
       }
       const offer = parseIosAppStoreUpdate(payload, IOS_APP_BUNDLE_IDENTIFIER, IOS_INSTALLED_VERSION);
       if (offer && (force || offer.version !== dismissedIosStoreVersion)) {
         if (force) setDismissedIosStoreVersion('');
         setIosStoreUpdate(offer);
-        setIosUpdateStatus('BeBoss ' + offer.version + ' is available in the Rwanda App Store.');
+        setIosUpdateStatus(translateBeBossCurrent('A BeBoss iPhone update is available. You chose Later; open Updates when ready.'));
       } else if (offer) {
         setIosStoreUpdate(null);
-        setIosUpdateStatus('BeBoss ' + offer.version + ' is available. You chose Later; use Updates when you are ready.');
+        setIosUpdateStatus(translateBeBossCurrent('A BeBoss iPhone update is available. You chose Later; open Updates when ready.'));
       } else {
         setIosStoreUpdate(null);
-        setIosUpdateStatus('BeBoss is up to date with the latest public iPhone release.');
+        setIosUpdateStatus(translateBeBossCurrent('BeBoss is up to date with the latest public iPhone release.'));
       }
     } catch (caught: any) {
       // A temporary lookup failure never blocks POS, local records or cloud sync.
       lastIosUpdateCheckAtRef.current = Date.now() - (intervalMs - 60_000);
-      setIosUpdateStatus(caught?.message || 'The App Store update check could not complete. Your shop data is unchanged.');
+      setIosUpdateStatus(caught?.message || translateBeBossCurrent('The App Store update check could not complete. Your shop data is unchanged.'));
     } finally {
       iosUpdateCheckInFlightRef.current = false;
       setIosUpdateChecking(false);
@@ -2596,7 +2596,7 @@ function AppRoot(): React.JSX.Element {
       }, 'Safe database optimization completed; business records were retained.')} disabled={busy} />
       <SectionHeader title="Terminal" />
       <Text style={styles.muted}>iPhone app version {IOS_INSTALLED_VERSION} · Device-local encrypted SQLCipher store · iOS {Platform.Version}</Text>
-      <ButtonSecondary title={iosUpdateChecking ? "Checking for updates…" : "Check for app updates"} onPress={() => void checkForIosStoreUpdate(true)} disabled={iosUpdateChecking} />
+      <ButtonSecondary title={translateBeBossCurrent(iosUpdateChecking ? "Checking for updates…" : "Check for app updates")} onPress={() => void checkForIosStoreUpdate(true)} disabled={iosUpdateChecking} />
       <Text style={styles.muted}>{iosUpdateStatus}</Text>
       <ButtonSecondary title="Lock terminal" onPress={logout} />
       <ButtonSecondary title="Sign out of cloud session" onPress={() => signOutCloud().then(() => { setCloudAuthenticated(false); setNotice('Cloud session signed out.'); }).catch((e: any) => setError(e.message))} />
@@ -2631,7 +2631,7 @@ function AppRoot(): React.JSX.Element {
           <Text numberOfLines={1} style={styles.brandShop}>{profile.shopName} · {actor.role}</Text>
         </View>
         <Pressable onPress={() => void checkForIosStoreUpdate(true)} style={styles.updateCheckButton} accessibilityRole="button" accessibilityLabel="Check for BeBoss updates">
-          <Text style={styles.updateCheckText}>{iosUpdateChecking ? 'Checking' : 'Updates'}</Text>
+          <Text style={styles.updateCheckText}>{translateBeBossCurrent(iosUpdateChecking ? 'Checking' : 'Updates')}</Text>
         </Pressable>
         <Pressable onPress={logout} style={styles.avatar}><Text style={styles.avatarText}>{actor.name.slice(0, 1).toUpperCase()}</Text></Pressable>
       </View>
@@ -2639,9 +2639,7 @@ function AppRoot(): React.JSX.Element {
         <View style={styles.updateBanner} accessibilityRole="summary">
           <View style={styles.updateCopy}>
             <Text style={styles.updateTitle}>BeBoss {iosStoreUpdate.version} is ready</Text>
-            <Text style={styles.updateDescription}>
-              Update from the App Store. Your encrypted shop database and Keychain credentials stay on this iPhone.
-            </Text>
+            <Text style={styles.updateDescription}>{translateBeBossCurrent('Update from the App Store. Your encrypted shop database and Keychain credentials stay on this iPhone.')}</Text>
           </View>
           <Pressable
             onPress={() => void Linking.openURL(iosStoreUpdate.trackViewUrl).catch((caught: any) => setError(caught?.message || 'Could not open the App Store listing.'))}
@@ -2649,7 +2647,7 @@ function AppRoot(): React.JSX.Element {
             accessibilityRole="button"
             accessibilityLabel="Open BeBoss in the App Store"
           >
-            <Text style={styles.updateActionText}>Update</Text>
+            <Text style={styles.updateActionText}>{translateBeBossCurrent('Update')}</Text>
           </Pressable>
           <Pressable
             onPress={() => {
@@ -2660,7 +2658,7 @@ function AppRoot(): React.JSX.Element {
             accessibilityRole="button"
             accessibilityLabel="Later, dismiss this update"
           >
-            <Text style={styles.updateLaterText}>Later</Text>
+            <Text style={styles.updateLaterText}>{translateBeBossCurrent('Later')}</Text>
           </Pressable>
         </View>
       ) : null}
