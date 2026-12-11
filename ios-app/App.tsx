@@ -124,7 +124,7 @@ function AppRoot(): React.JSX.Element {
       if (offer && (force || offer.version !== dismissedIosStoreVersion)) {
         if (force) setDismissedIosStoreVersion('');
         setIosStoreUpdate(offer);
-        setIosUpdateStatus(translateBeBossCurrent('A BeBoss iPhone update is available. You chose Later; open Updates when ready.'));
+        setIosUpdateStatus(translateBeBossCurrent('A BeBoss iPhone update is available.'));
       } else if (offer) {
         setIosStoreUpdate(null);
         setIosUpdateStatus(translateBeBossCurrent('A BeBoss iPhone update is available. You chose Later; open Updates when ready.'));
@@ -329,9 +329,12 @@ function AppRoot(): React.JSX.Element {
     const networkSubscription = NetInfo.addEventListener(state => {
       if (state.isConnected) void checkForIosStoreUpdate(false);
     });
+    // Recheck long-running open POS sessions as well as app launches/resumes.
+    const interval = setInterval(() => void checkForIosStoreUpdate(false), 6 * 60 * 60 * 1000);
     return () => {
       appStateSubscription.remove();
       networkSubscription();
+      clearInterval(interval);
     };
   }, [checkForIosStoreUpdate]);
 
