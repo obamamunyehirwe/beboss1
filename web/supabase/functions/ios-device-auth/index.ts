@@ -1322,6 +1322,71 @@ async function persistManagerBranchCashierDirectory(
   return rows.length;
 }
 
+async function attachVerifiedBranchStaffDirectory(
+  admin: any,
+  device: IosDeviceContext,
+  snapshot: Snapshot
+): Promise<Snapshot> {
+  if (!device.branchId) throw new Error("This staff device has no active branch assignment.");
+  const query = admin.from("shop_users")
+    .select("user_id,username,full_name,phone,role,is_active,assigned_branch_id,assigned_branch_name")
+    .eq("shop_sync_key", device.shopId)
+    .eq("assigned_branch_id", device.branchId)
+    .eq("is_active", true);
+  const { data, error } = await query;
+  if (error) throw new Error("The active branch staff directory could not be loaded from BeBoss Cloud.");
+  const rows = Array.isArray(data) ? data as Row[] : [];
+  const allowed = device.role === "MANAGER"
+    ? rows.filter(row => text(row.role).toUpperCase() === "CASHIER")
+    : rows.filter(row => text(row.user_id) === device.assignedUserId &&
+        text(row.role).toUpperCase() === "CASHIER");
+  if (device.role === "CASHIER" && !allowed.some(row => text(row.user_id) === device.assignedUserId)) {
+    throw new Error("This cashier account is inactive or no longer assigned to this branch. Contact the business owner.");
+  }
+  const normalized = allowed.map(row => {
+    const userId = text(row.user_id).trim();
+    const username = text(row.username).trim().toLowerCase();
+    const fullName = text(row.full_name).trim();
+    if (!userId || !username || !fullName ||
+        text(row.assigned_branch_id) !== device.branchId) {
+      throw new Error("The verified branch directory contains an incomplete or cross-branch staff assignment.");
+    }
+    return {
+      id: userId,
+      name: fullName,
+      fullName,
+      username,
+      phone: text(row.phone),
+      role: "CASHIER",
+      branchId: device.branchId,
+      branchName: text(row.assigned_branch_name || device.branchName),
+      assignedBranchId: device.branchId,
+      assignedBranchName: text(row.assigned_branch_name || device.branchName),
+      isActive: true,
+      is_active: true,
+      canSellPOS: true,
+      canApplyDiscounts: false,
+      canManageInventory: false,
+      canViewCostAndProfit: false,
+      canViewAnalytics: false,
+      canManageCustomers: true,
+      canCollectDebt: false,
+      canDeleteRecords: false,
+      canExportReports: false,
+      canManageCollaborators: false,
+      canManageShopSettings: false,
+      canExportImportData: false
+    };
+  });
+  const byId = new Map<string, Row>();
+  for (const current of arrayRows(snapshot.users)) {
+    const id = text(current.id || current.user_id);
+    if (id) byId.set(id, current);
+  }
+  for (const staff of normalized) byId.set(text(staff.id), staff);
+  return { ...snapshot, users: [...byId.values()] };
+}
+
 async function handleIosSnapshotAction(
   action: string,
   req: Request,
@@ -1349,9 +1414,10 @@ async function handleIosSnapshotAction(
   }
 
   if (action === "sync_download") {
-    const scoped = cloud.snapshot
+    let scoped = cloud.snapshot
       ? scopeIosSnapshotForDeviceDownload(cloud.snapshot, device)
       : null;
+    if (scoped) scoped = await attachVerifiedBranchStaffDirectory(admin, device, scoped);
     return {
       ok: true,
       latestUpdatedAt: cloud.latestUpdatedAt,
