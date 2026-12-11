@@ -18,6 +18,17 @@ This document defines the supported update contract for Android, iPhone and BeBo
 3. The update must use the existing application ID and the same release-signing identity as the installed app (or a correctly configured Android signing-key upgrade lineage). The version code must increase.
 4. Android displays its own final confirmation. Install the APK over the existing BeBoss app. **Do not uninstall the existing app and do not clear its storage.**
 
+**Physical-device in-place upgrade test (Windows + Android SDK):** connect the phone with USB debugging enabled and accept its authorization prompt. Install the baseline APK on the test phone once, then run the acceptance script with both APKs:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\\scripts\\test-android-existing-install-upgrade.ps1 `
+  -BaselineApk .\\BeBoss-baseline.apk `
+  -UpdateApk .\\BeBoss-update.apk
+```
+
+The script refuses to run when the package ID, increasing version code, signing-certificate digest or currently installed baseline version do not match. It uses `adb install -r`, never `adb uninstall` or `pm clear`, verifies the installed version and launches the app. Afterwards, a tester must sign into the same shop and verify products, sales, customers, staff access, Keychain/Keystore credentials, receipts and pending offline sync; the script does not claim that those business flows have been physically verified.
+
+
 ### iPhone / iOS
 
 1. Publish the signed iOS build through the Apple App Store / App Store Connect release process using the existing bundle identifier `rw.beboss.ios` and the established Apple developer team.
