@@ -1235,6 +1235,46 @@ function AppRoot(): React.JSX.Element {
     };
   }, [actor?.id, iosDeviceEnrolled, online]);
 
+  // Refresh the entitlement from the server at app start, on foreground and
+  // once per minute while online. This also runs before an owner opens Billing.
+  useEffect(() => {
+    if (!iosDeviceEnrolled || !online) return;
+    let disposed = false;
+    let refreshing = false;
+    const refreshEntitlement = async () => {
+      if (disposed || refreshing) return;
+      refreshing = true;
+      try {
+        const status = await getIosCloudSyncStatus();
+        if (!status.ready || disposed) return;
+        await applyCloudSubscriptionEntitlement({
+          subscriptionStatus: status.subscriptionStatus,
+          subscriptionExpiresAt: status.subscriptionExpiresAt,
+          serverTime: status.serverTime
+        });
+        const refreshed = await loadSnapshot(actor?.id || null);
+        if (disposed) return;
+        setSnapshot(refreshed);
+        setLatestCloudUpdatedAt(status.latestUpdatedAt);
+      } catch {
+        // Keep the last confirmed local entitlement during transient outages.
+        // Offline operations still fail closed at its locally recorded expiry.
+      } finally {
+        refreshing = false;
+      }
+    };
+    void refreshEntitlement();
+    const interval = setInterval(() => { void refreshEntitlement(); }, 60_000);
+    const foreground = AppState.addEventListener('change', state => {
+      if (state === 'active') void refreshEntitlement();
+    });
+    return () => {
+      disposed = true;
+      clearInterval(interval);
+      foreground.remove();
+    };
+  }, [iosDeviceEnrolled, online, actor?.id]);
+
   const requestOtp = async () => {
     if (!ownerOtpUsername.trim() || !ownerOtpPhone.trim()) {
       setError('Enter the registered shop-owner username and phone number.');
