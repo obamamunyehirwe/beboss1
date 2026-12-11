@@ -55,6 +55,26 @@ end
 $anonymous$;
 
 reset role;
+-- Permanent authenticated sessions issued before the is_anonymous claim was
+-- present must remain compatible; a missing claim is not an anonymous session.
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"00000000-0000-4000-8000-000000000124","role":"authenticated"}',
+  true
+);
+set local role authenticated;
+
+do $legacy_permanent$
+declare v_count integer;
+begin
+  select count(*) into v_count from public.app_config;
+  if v_count < 1 then
+    raise exception 'Permanent authenticated sessions without the newer claim lost app_config access.';
+  end if;
+end
+$legacy_permanent$;
+
+reset role;
 select set_config(
   'request.jwt.claims',
   '{"sub":"00000000-0000-4000-8000-000000000123","role":"authenticated","is_anonymous":false}',
