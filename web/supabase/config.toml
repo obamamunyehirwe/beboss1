@@ -3,7 +3,19 @@ project_id = "ahlpvlhmpfiyeoercxol"
 # Block public self-registration. Keep the email provider enabled so existing
 # admins can sign in and master admins can send invitation links from the server.
 [auth]
+# Hosted production default: never send Auth callbacks to a developer's localhost.
+site_url = "https://be.bossi.workers.dev"
+additional_redirect_urls = [
+  "https://be.bossi.workers.dev/**",
+  "http://localhost:3000/**"
+]
 enable_signup = false
+
+# Branded invite email. Hosted Supabase projects must also receive this
+# template in Dashboard → Authentication → Email Templates → Invite user.
+[auth.email.template.invite]
+subject = "You're invited to BeBoss — activate your team access"
+content_path = "./supabase/templates/invite.html"
 
 # Production SMS delivery is handled by the dedicated external Cloudflare
 # Worker in services/sms-gateway, which calls Africa's Talking. The Worker
