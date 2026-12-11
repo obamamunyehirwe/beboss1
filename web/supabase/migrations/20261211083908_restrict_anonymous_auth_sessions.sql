@@ -189,8 +189,8 @@ with check ((select (auth.jwt() ->> 'is_anonymous')::boolean) is false);
 do $policy$
 begin
   if to_regclass('realtime.messages') is not null then
+    execute 'drop policy if exists "Deny anonymous Auth sessions" on realtime.messages';
     execute $create$
-      drop policy if exists "Deny anonymous Auth sessions" on realtime.messages;
       create policy "Deny anonymous Auth sessions"
       on realtime.messages
       as restrictive
