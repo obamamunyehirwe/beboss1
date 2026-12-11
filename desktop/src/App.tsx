@@ -49,6 +49,9 @@ import { NotificationBell, NotificationBridge, NotificationToasts } from "./comp
 import { applyDesktopLanguage, DESKTOP_LANGUAGES } from "./lib/i18n";
 import { parseAcceptedSnapshotMarker, shouldPromptForRemoteRestore } from "./lib/device-restore";
 import type { StaffUpdate } from "./components/screens/StaffPage";
+import {
+  callDesktopStaffAction, createDesktopBranchCashierInvite, type DesktopStaffSession
+} from "./lib/staff-device-auth";
 
 function isDesktopInstallId(value: string) { return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value); }
 function hasBusinessData(value: unknown) {
@@ -132,6 +135,7 @@ function NativeDesktopApp() {
   const [setupRequired, setSetupRequired] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [owner, setOwner] = useState<OwnerCredentials | null>(null);
+  const [staffSession, setStaffSession] = useState<DesktopStaffSession | null>(null);
   const [cloud, setCloud] = useState<CloudState | null>(null);
   const [view, setView] = useState<NavKey>("welcome");
   const [preferences, setPreferences] = useState<DesktopPreferences>(DEFAULT_DESKTOP_PREFERENCES);
@@ -647,7 +651,114 @@ function NativeDesktopApp() {
     }
   }
 
+  function staffCloudState(session: DesktopStaffSession, snapshot: Snapshot, snapshotUpdatedAt: number, verifiedChunks: number): CloudState {
+    const branches = rows(snapshot.branches);
+    const branch = branches.find((item) => s(item.id) === session.branchId);
+    if (!branch || branch.isActive === false || branch.is_active === false) {
+      throw new Error("The enrolled staff member's assigned branch is missing or inactive in the verified cloud snapshot.");
+    }
+    if (branches.some((item) => s(item.id) !== session.branchId)) {
+      throw new Error("The server returned records outside this staff member's assigned branch. The desktop refused to open the unscoped snapshot.");
+    }
+    const users = rows(snapshot.users);
+    if (session.role === "MANAGER" && users.some((user) =>
+      s(user.role).toUpperCase() !== "CASHIER" || s(user.branchId || user.branch_id || user.assigned_branch_id) !== session.branchId
+    )) {
+      throw new Error("The manager snapshot contains a user outside the permitted Cashier scope. No data was opened.");
+    }
+    const staffRows = users.map((user) => ({
+      user_id: s(user.id || user.user_id),
+      full_name: s(user.name || user.fullName || user.full_name),
+      username: s(user.username),
+      phone: s(user.phone),
+      role: s(user.role).toUpperCase(),
+      assigned_branch_id: s(user.branchId || user.branch_id || user.assigned_branch_id),
+      assigned_branch_name: s(user.branchName || user.branch_name || user.assigned_branch_name || branch.name),
+      is_active: user.isActive !== false && user.is_active !== false,
+      updated_at: user.updatedAt || user.updated_at || Date.now()
+    }));
+    return {
+      shop: {
+        id: session.shopId,
+        shop_name: session.shopName,
+        owner_username: session.ownerUsername,
+        owner_phone: session.ownerPhone,
+        subscription_status: s(snapshot.shopProfile.subscriptionStatus || snapshot.shopProfile.subscription_status).toUpperCase(),
+        subscription_expires_at: n(snapshot.shopProfile.subscriptionExpiresAt || snapshot.shopProfile.subscription_expires_at)
+      },
+      owner: {
+        username: session.assignedUsername,
+        full_name: session.assignedUserName,
+        role: session.role,
+        branch_id: session.branchId,
+        branch_name: session.branchName
+      },
+      snapshot,
+      snapshotUpdatedAt,
+      verifiedChunks,
+      payments: [],
+      codes: [],
+      devices: [],
+      branches,
+      transfers: rows(snapshot.stockTransfers),
+      staff: staffRows,
+      announcements: [],
+      serverTime: Date.now()
+    };
+  }
+
+  async function refreshStaffWorkspace(current: DesktopStaffSession, showBusy = false): Promise<DesktopStaffSession> {
+    if (showBusy) setBusy(true);
+    try {
+      const response = await callDesktopStaffAction<{ ok: true; snapshots: Snapshot[]; latestUpdatedAt: number; snapshotCount: number }>(
+        current, "sync_download"
+      );
+      const rawSnapshot = rows(response.data.snapshots)[0] as Snapshot | undefined;
+      if (!rawSnapshot || !isDesktopStaffSnapshot(rawSnapshot)) {
+        throw new Error("The shop has no complete signed cloud snapshot yet. Ask the business owner to synchronize the primary BeBoss terminal before joining this desktop.");
+      }
+      const latest = response.session;
+      const normalized = ensureSnapshot(rawSnapshot);
+      const nextCloud = staffCloudState(latest, normalized, Number(response.data.latestUpdatedAt) || 0, Number(response.data.snapshotCount) || 0);
+      setStaffSession(latest);
+      setCloud(nextCloud);
+      setOffline(false);
+      const identity = { username: latest.assignedUsername, phone: latest.assignedPhone || latest.ownerPhone };
+      setOwner(identity);
+      setView(latest.role === "CASHIER" ? "checkout" : "overview");
+      await window.beBossDesktop.local.saveBaseline(
+        latest.shopId, normalized as unknown as Record<string, unknown>, nextCloud.snapshotUpdatedAt
+      ).catch((error) => console.warn("[BeBoss desktop staff] Local baseline update failed.", error));
+      await saveCache(identity, nextCloud);
+      return latest;
+    } finally {
+      if (showBusy) setBusy(false);
+    }
+  }
+
+  async function authenticatedStaff(session: DesktopStaffSession) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      setOwner({ username: session.assignedUsername, phone: session.assignedPhone || session.ownerPhone });
+      setStaffSession(session);
+      await refreshStaffWorkspace(session);
+      setShowAuth(false);
+      setNotice("Signed in as " + session.role.toLowerCase() + " · " + session.branchName + ". BeBoss has verified this desktop's active staff assignment and branch scope.");
+    } catch (error) {
+      setOwner(null);
+      setStaffSession(null);
+      setCloud(null);
+      setError(errorText(error));
+      throw error;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function authenticated(credentials: OwnerCredentials) {
+    setStaffSession(null);
     setError("");
     const installationId = deviceId || await window.beBossDesktop.getDeviceId().catch(() => "");
     if (!isDesktopInstallId(installationId)) {
@@ -782,7 +893,13 @@ function NativeDesktopApp() {
     setNotice("");
     setShowAuth(true);
   }
-  async function refresh() { if (owner) await bootstrap(owner); }
+  async function refresh() {
+    if (staffSession) {
+      await refreshStaffWorkspace(staffSession, true);
+      return;
+    }
+    if (owner) await bootstrap(owner);
+  }
   async function saveDesktopPreferences(value: DesktopPreferences) {
     const next = normalizeDesktopPreferences(value);
     await window.beBossDesktop.secureStore.set("desktop-preferences", JSON.stringify(next));
@@ -1050,6 +1167,11 @@ function NativeDesktopApp() {
   }, [owner, cloud?.shop?.id, offline, showAuth, deviceId]);
 
   async function refreshManagement() {
+    if (staffSession) {
+      if (offline) throw new Error("Reconnect this assigned staff device before refreshing branch records.");
+      await refreshStaffWorkspace(staffSession, true);
+      return;
+    }
     if (!owner || offline) throw new Error("Reconnect the owner account before refreshing cloud management records.");
     const management = await callDesktopApi<{
       ok: true; shop: Row; devices: Row[]; branches: Row[]; transfers: Row[];
@@ -1075,6 +1197,7 @@ function NativeDesktopApp() {
   }
 
   async function callAction(action: Parameters<typeof callDesktopApi>[0], payload: Record<string, unknown>) {
+    if (staffSession) throw new Error("This action is reserved for the business owner. Your staff role can operate only within its assigned branch.");
     if (!owner || offline) throw new Error("Reconnect and verify the shop owner before changing cloud management records.");
     setBusy(true); setError(""); setNotice("");
     try {
@@ -1119,6 +1242,7 @@ function NativeDesktopApp() {
   }
 
   async function saveStaffAccess(input: StaffUpdate) {
+    if (staffSession) throw new Error("Branch staff privileges do not allow changing role policies from the desktop staff workspace. Use the manager's worker invitation controls or ask the business owner.");
     if (!owner || offline) throw new Error("Reconnect the owner account before editing staff access.");
     if (!input.userId.trim()) throw new Error("A staff account identifier is required.");
     setBusy(true); setError(""); setNotice("");
