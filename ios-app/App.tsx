@@ -116,6 +116,9 @@ function AppRoot(): React.JSX.Element {
       if (offer && offer.version !== dismissedIosStoreVersion) {
         setIosStoreUpdate(offer);
         setIosUpdateStatus('BeBoss ' + offer.version + ' is available in the Rwanda App Store.');
+      } else if (offer) {
+        setIosStoreUpdate(null);
+        setIosUpdateStatus('BeBoss ' + offer.version + ' is available. You chose Later; check again when you are ready.');
       } else {
         setIosStoreUpdate(null);
         setIosUpdateStatus('BeBoss is up to date with the latest public iPhone release.');
