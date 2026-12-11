@@ -61,7 +61,7 @@ function Read-ApkMetadata {
 
     $signature = Invoke-AndroidTool -Executable $ApkSigner -Arguments @("verify", "--print-certs", $ApkPath)
     $signatureText = $signature -join [Environment]::NewLine
-    $signerMatch = [regex]::Match($signatureText, "Signer #1 certificate SHA-256 digest:\\s*([A-Fa-f0-9]{64})")
+    $signerMatch = [regex]::Match($signatureText, "Signer #1 certificate SHA-256 digest:\s*([A-Fa-f0-9]{64})")
     if (-not $signerMatch.Success) {
         throw "Could not read a verified SHA-256 APK signer certificate from $ApkPath."
     }
@@ -99,14 +99,14 @@ if ($baseline.SignerSha256 -ne $update.SignerSha256) {
 }
 
 $deviceLines = Invoke-AndroidTool -Executable $adb -Arguments @("devices")
-$devices = @($deviceLines | Select-Object -Skip 1 | Where-Object { $_ -match "^\\S+\\s+device$" })
+$devices = @($deviceLines | Select-Object -Skip 1 | Where-Object { $_ -match "^\S+\s+device$" })
 if ($DeviceSerial) {
-    $selected = $devices | Where-Object { $_ -match ("^" + [regex]::Escape($DeviceSerial) + "\\s+device$") }
+    $selected = $devices | Where-Object { $_ -match ("^" + [regex]::Escape($DeviceSerial) + "\s+device$") }
     if (-not $selected) { throw "Android device '$DeviceSerial' is not connected and authorized. Check USB debugging and the RSA prompt." }
 } else {
     if ($devices.Count -eq 0) { throw "No authorized Android device is connected. Connect the phone by USB and accept its debugging prompt." }
     if ($devices.Count -gt 1) { throw "More than one Android device is connected. Rerun with -DeviceSerial from 'adb devices'." }
-    $DeviceSerial = ($devices[0] -split '\\s+')[0]
+    $DeviceSerial = ($devices[0] -split '\s+')[0]
 }
 
 $installed = Invoke-AndroidTool -Executable $adb -Arguments @("-s", $DeviceSerial, "shell", "dumpsys", "package", $PackageName)
