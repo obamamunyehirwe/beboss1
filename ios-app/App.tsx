@@ -84,6 +84,7 @@ function AppRoot(): React.JSX.Element {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [registered, setRegistered] = useState(false);
+  const [joinExistingMode, setJoinExistingMode] = useState(false);
   const [profileForm, setProfileForm] = useState(initialProfileForm);
   const [loginName, setLoginName] = useState('');
   const [loginSecret, setLoginSecret] = useState('');
@@ -1092,6 +1093,23 @@ function AppRoot(): React.JSX.Element {
     setBusy(true); setError('');
     try {
       const enrolled = await enrollIosDevice(ownerOtpUsername, ownerOtpPhone, ownerJoinCode, 'BeBoss iPhone');
+      // First-use installations can join an existing tenant without creating a
+      // second business. A temporary local owner row is immediately re-keyed to
+      // the invitation's verified staff identity by prepareEnrolledDeviceStaff.
+      if (!profile) {
+        await registerOwner({
+          shopName: enrolled.shopName,
+          ownerName: enrolled.ownerName || enrolled.assignedUserName || 'Shop Owner',
+          username: enrolled.ownerUsername,
+          phone: ownerOtpPhone,
+          pin: deviceLocalPin,
+          password: deviceLocalPassword,
+          address: '',
+          businessType: 'sector_retail',
+          currencyCode: 'RWF',
+          currencySymbol: 'RWF'
+        });
+      }
       const user = await prepareEnrolledDeviceStaff({
         shopId: enrolled.shopId,
         ownerUsername: enrolled.ownerUsername,
@@ -1106,6 +1124,7 @@ function AppRoot(): React.JSX.Element {
         pin: deviceLocalPin,
         password: deviceLocalPassword
       });
+      setRegistered(true);
       setActor(user);
       setLoginName(user.username);
       setDeviceLocalPin('');
@@ -1400,16 +1419,29 @@ function AppRoot(): React.JSX.Element {
   if (error && !snapshot) return <ErrorStartupView message={error} onRetry={() => { setLoading(true); initializeStore().then(() => loadSnapshot(null)).then(setSnapshot).catch((e: any) => setError(e.message)).finally(() => setLoading(false)); }} />;
   if (!registered || !profile) {
     return (
-      <AuthShell title="Set up your business" subtitle="Create the first owner account on this iPhone.">
-        <Field label="Shop name" value={profileForm.shopName} onChangeText={value => setProfileForm({ ...profileForm, shopName: value })} />
-        <Field label="Owner full name" value={profileForm.ownerName} onChangeText={value => setProfileForm({ ...profileForm, ownerName: value })} />
-        <Field label="Owner username" value={profileForm.username} autoCapitalize="none" onChangeText={value => setProfileForm({ ...profileForm, username: value })} />
-        <Field label="Rwanda phone number" value={profileForm.phone} keyboardType="phone-pad" onChangeText={value => setProfileForm({ ...profileForm, phone: value })} />
-        <Field label="Shop address" value={profileForm.address} onChangeText={value => setProfileForm({ ...profileForm, address: value })} />
-        <Field label="Owner PIN (4–6 digits)" value={profileForm.pin} secureTextEntry keyboardType="number-pad" onChangeText={value => setProfileForm({ ...profileForm, pin: value })} />
-        <Field label="Password" value={profileForm.password} secureTextEntry onChangeText={value => setProfileForm({ ...profileForm, password: value })} />
-        <ButtonPrimary title="Create encrypted shop workspace" onPress={doRegister} loading={busy} />
-        <Text style={styles.muted}>The four-day trial is recorded locally. Paid access and remote entitlement changes must be verified by BeBoss Cloud.</Text>
+      <AuthShell
+        title={joinExistingMode ? 'Join an existing shop' : 'Set up your business'}
+        subtitle={joinExistingMode ? 'Use the invitation created by the business owner or your branch manager.' : 'Create the first owner account on this iPhone.'}>
+        {joinExistingMode ? <>
+          <Field label="Registered shop-owner username" value={ownerOtpUsername} autoCapitalize="none" onChangeText={setOwnerOtpUsername} />
+          <Field label="Registered shop phone" value={ownerOtpPhone} keyboardType="phone-pad" onChangeText={setOwnerOtpPhone} />
+          <Field label="One-time Join Existing Shop code" value={ownerJoinCode} autoCapitalize="characters" onChangeText={setOwnerJoinCode} />
+          <Field label="Create local PIN for this device (4–6 digits)" value={deviceLocalPin} secureTextEntry keyboardType="number-pad" onChangeText={setDeviceLocalPin} />
+          <Field label="Create local password (8+ characters)" value={deviceLocalPassword} secureTextEntry onChangeText={setDeviceLocalPassword} />
+          <Text style={styles.muted}>The one-use invitation is validated by BeBoss Cloud and binds this iPhone to the exact staff member, role and branch chosen by the owner or branch manager. Your PIN and password stay encrypted on this iPhone.</Text>
+          <ButtonPrimary title="Join existing shop" onPress={enrollThisIphone} loading={busy} disabled={!cloudConfigured} />
+        </> : <>
+          <Field label="Shop name" value={profileForm.shopName} onChangeText={value => setProfileForm({ ...profileForm, shopName: value })} />
+          <Field label="Owner full name" value={profileForm.ownerName} onChangeText={value => setProfileForm({ ...profileForm, ownerName: value })} />
+          <Field label="Owner username" value={profileForm.username} autoCapitalize="none" onChangeText={value => setProfileForm({ ...profileForm, username: value })} />
+          <Field label="Rwanda phone number" value={profileForm.phone} keyboardType="phone-pad" onChangeText={value => setProfileForm({ ...profileForm, phone: value })} />
+          <Field label="Shop address" value={profileForm.address} onChangeText={value => setProfileForm({ ...profileForm, address: value })} />
+          <Field label="Owner PIN (4–6 digits)" value={profileForm.pin} secureTextEntry keyboardType="number-pad" onChangeText={value => setProfileForm({ ...profileForm, pin: value })} />
+          <Field label="Password" value={profileForm.password} secureTextEntry onChangeText={value => setProfileForm({ ...profileForm, password: value })} />
+          <ButtonPrimary title="Create encrypted shop workspace" onPress={doRegister} loading={busy} />
+          <Text style={styles.muted}>The four-day trial is recorded locally. Paid access and remote entitlement changes must be verified by BeBoss Cloud.</Text>
+        </>}
+        <ButtonSecondary title={joinExistingMode ? 'Back to create a new shop' : 'Join Existing Shop'} onPress={() => setJoinExistingMode(value => !value)} disabled={busy} />
         <Message error={error} notice={notice} />
       </AuthShell>
     );
