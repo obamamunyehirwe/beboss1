@@ -227,7 +227,7 @@ async function enrollDevice(req: Request, body: Row, config: { url: string; publ
 
 async function enrollDeviceFromInvitation(
   body: Row,
-  config: { url: string; serviceKey: string; publishableKey: string },
+  config: { url: string; serviceKey: string },
   admin: ReturnType<typeof createClient>
 ) {
   const username = text(body.username).trim().toLowerCase();
@@ -753,7 +753,7 @@ function snapshotRows(value: unknown): Row[] {
   return arrayRows(value);
 }
 function snapshotBranchId(row: Row): string {
-  return text(row.branchId || row.branch_id).trim();
+  return text(row.branchId || row.branch_id || row.assigned_branch_id).trim();
 }
 function approxEqual(left: unknown, right: unknown): boolean {
   const a = number(left);
@@ -788,12 +788,28 @@ function scopeIosSnapshotByDeviceRole(
   if (device.role === "MANAGER") {
     const sales = arrayRows(incoming.sales).filter(row => snapshotBranchId(row) === branchId);
     const saleIds = new Set(sales.map(row => text(row.id)));
+    const existingUsers = arrayRows(base.users).filter(row => snapshotBranchId(row) !== branchId);
+    const branchCashiers = arrayRows(incoming.users)
+      .filter(row => text(row.role).toUpperCase() === "CASHIER" &&
+        snapshotBranchId(row) === branchId && !!text(row.id || row.user_id).trim())
+      .map(row => ({
+        ...row,
+        role: "CASHIER",
+        branchId,
+        branchName: text(row.branchName || row.assigned_branch_name || branch.name),
+        canDeleteRecords: false,
+        canManageCollaborators: false,
+        canManageShopSettings: false,
+        canExportImportData: false
+      }));
+    const uniqueCashiers = new Map<string, Row>();
+    for (const user of branchCashiers) uniqueCashiers.set(text(user.id || user.user_id), user);
     return {
       ...incoming,
       shopProfile: base.shopProfile,
-      // Manager accounts can run branch operations, but cannot administer the
-      // tenant owner record, shop-wide staff directory or delete shop records.
-      users: [],
+      // Managers may publish only Cashier metadata from their own branch. Owner
+      // and other manager records remain sourced from the previously verified snapshot.
+      users: [...existingUsers, ...uniqueCashiers.values()],
       tombstones: [],
       products: arrayRows(incoming.products).filter(row => snapshotBranchId(row) === branchId),
       customers: arrayRows(incoming.customers),
@@ -960,6 +976,83 @@ function scopeIosSnapshotByDeviceRole(
   };
 }
 
+async function persistManagerBranchCashierDirectory(
+  admin: ReturnType<typeof createClient>,
+  device: IosDeviceContext,
+  incoming: Snapshot
+): Promise<number> {
+  if (device.role !== "MANAGER") return 0;
+  if (!device.branchId) throw new Error("The manager device has no verified branch assignment.");
+  const candidates = arrayRows(incoming.users).filter(row =>
+    text(row.role).toUpperCase() === "CASHIER" &&
+    snapshotBranchId(row) === device.branchId
+  );
+  if (!candidates.length) return 0;
+
+  const [branchReply, directoryReply] = await Promise.all([
+    admin.from("shop_branches").select("id,name,is_active")
+      .eq("shop_sync_key", device.shopId).eq("id", device.branchId).maybeSingle(),
+    admin.from("shop_users").select("user_id,username,role,assigned_branch_id,is_active")
+      .eq("shop_sync_key", device.shopId).limit(1000)
+  ]);
+  if (branchReply.error || !branchReply.data || branchReply.data.is_active !== true) {
+    throw new Error("The manager's assigned branch is not active in the cloud.");
+  }
+  if (directoryReply.error) throw new Error("The existing cloud staff directory could not be validated.");
+
+  const existing = (Array.isArray(directoryReply.data) ? directoryReply.data : []) as Row[];
+  const byId = new Map(existing.map(row => [text(row.user_id), row]));
+  const usernameOwners = new Map(existing.map(row => [text(row.username).trim().toLowerCase(), text(row.user_id)]));
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  const rows: Row[] = [];
+  const branchName = text(branchReply.data.name);
+
+  for (const raw of candidates) {
+    const userId = text(raw.id || raw.user_id).trim();
+    const username = text(raw.username).trim().toLowerCase();
+    const fullName = text(raw.name || raw.fullName || raw.full_name).trim();
+    if (!userId || userId.length > 120 || !/^[a-z0-9._-]{2,80}$/.test(username) ||
+        !fullName || fullName.length > 160) {
+      throw new Error("A branch Cashier record has an invalid ID, username, or full name.");
+    }
+    if (seenIds.has(userId) || seenNames.has(username)) {
+      throw new Error("The manager upload contains duplicate staff IDs or usernames.");
+    }
+    seenIds.add(userId);
+    seenNames.add(username);
+    const previous = byId.get(userId);
+    if (previous && (text(previous.role).toUpperCase() !== "CASHIER" ||
+        text(previous.assigned_branch_id) !== device.branchId)) {
+      throw new Error("The manager cannot update an owner, another manager, or a Cashier assigned to a different branch.");
+    }
+    const usernameOwner = usernameOwners.get(username);
+    if (usernameOwner && usernameOwner !== userId) {
+      throw new Error("The username @" + username + " is already assigned to another staff account in this shop.");
+    }
+    const isActive = typeof raw.isActive === "boolean" ? raw.isActive :
+      typeof raw.is_active === "boolean" ? raw.is_active : true;
+    rows.push({
+      id: device.shopId + "::" + userId,
+      shop_sync_key: device.shopId,
+      shop_name: device.shopName,
+      user_id: userId,
+      full_name: fullName,
+      username,
+      phone: text(raw.phone).trim().slice(0, 40),
+      role: "CASHIER",
+      assigned_branch_id: device.branchId,
+      assigned_branch_name: branchName,
+      is_active: isActive,
+      updated_at: Math.max(0, Math.floor(number(raw.updatedAt || raw.updated_at))) || Date.now()
+    });
+  }
+
+  const { error } = await admin.from("shop_users").upsert(rows, { onConflict: "id" });
+  if (error) throw new Error("The verified branch Cashier directory could not be synchronized: " + error.message);
+  return rows.length;
+}
+
 async function handleIosSnapshotAction(
   action: string,
   req: Request,
@@ -987,10 +1080,13 @@ async function handleIosSnapshotAction(
   }
 
   if (action === "sync_download") {
+    const scoped = cloud.snapshot
+      ? scopeIosSnapshotByDeviceRole(cloud.snapshot, cloud.snapshot, device)
+      : null;
     return {
       ok: true,
       latestUpdatedAt: cloud.latestUpdatedAt,
-      snapshots: cloud.snapshot ? [cloud.snapshot] : [],
+      snapshots: scoped ? [scoped] : [],
       snapshotCount: cloud.verifiedChunks
     };
   }
@@ -1186,9 +1282,21 @@ async function handleIosSnapshotAction(
         : "The uploaded snapshot generation was incomplete and has not replaced the last good cloud copy."
     };
   }
+  let staffDirectorySynced = true;
+  let managerStaffCount = 0;
+  if (device.role === "MANAGER") {
+    try {
+      managerStaffCount = await persistManagerBranchCashierDirectory(admin, device, rawIncoming);
+    } catch (directoryError) {
+      staffDirectorySynced = false;
+      console.error("[BeBoss iOS manager staff directory]", directoryError instanceof Error ? directoryError.message : "sync failed");
+    }
+  }
   return {
     ok: true,
     accepted: true,
+    staffDirectorySynced,
+    managerStaffCount,
     uploadedAt: number(result.uploadedAt) || now,
     latestUpdatedAt: number(result.latestUpdatedAt) || now,
     chunkCount: parts.length,
@@ -1572,7 +1680,7 @@ Deno.serve(async (req: Request) => {
       return json(200, result);
     }
     if (body.action === "enroll_invite") {
-      const result = await enrollDeviceFromInvitation(body, { url, serviceKey, publishableKey }, admin);
+      const result = await enrollDeviceFromInvitation(body, { url, serviceKey }, admin);
       return json(200, result);
     }
     if (body.action === "refresh") {
