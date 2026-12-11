@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { shopShareSignature, verifyAndDecodeToken } from "./_shared/snapshot-integrity.ts";
 import { isCompleteSnapshotGeneration, snapshotDeviceBaseId } from "./_shared/snapshot-generations.ts";
+import { isShopSubscriptionActive, shopSubscriptionLockMessage } from "./_shared/subscription.ts";
 import {
   createDeviceToken,
   DEVICE_ACCESS_TTL_MS,
@@ -38,6 +39,194 @@ function ownerPhoneE164(value: string): string {
   }
   return "+250" + local;
 }
+const BB3_ANDROID_PUBLIC_KEY_PEM = `-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEnH8Qg10M7lur8WocoKgklEJ98F6
+UF9J9ektcbwahKU79+sHZdQAejA76NlwNldXfWaZGFNYu+ziDItMapV7dA==
+-----END PUBLIC KEY-----`;
+
+function base64ToBytes(value: string): Uint8Array {
+  const binary = atob(value);
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+
+function derEcdsaToRawSignature(input: Uint8Array): Uint8Array {
+  let offset = 0;
+  if (input[offset++] !== 0x30) throw new Error("Invalid BB3 signature encoding.");
+  const sequenceLength = input[offset++];
+  if (sequenceLength !== input.length - 2 || input[offset++] !== 0x02) {
+    throw new Error("Invalid BB3 signature sequence.");
+  }
+  const readIntegerBody = () => {
+    const length = input[offset++];
+    if (!length || length > 33 || offset + length > input.length) {
+      throw new Error("Invalid BB3 signature integer length.");
+    }
+    let value = input.slice(offset, offset + length);
+    offset += length;
+    while (value.length > 32 && value[0] === 0) value = value.slice(1);
+    if (value.length > 32) throw new Error("Invalid BB3 signature integer size.");
+    const padded = new Uint8Array(32);
+    padded.set(value, 32 - value.length);
+    return padded;
+  };
+  const r = readIntegerBody();
+  if (input[offset++] !== 0x02) throw new Error("Invalid BB3 signature integer.");
+  const s = readIntegerBody();
+  if (offset !== input.length) throw new Error("Unexpected BB3 signature data.");
+  const raw = new Uint8Array(64);
+  raw.set(r, 0);
+  raw.set(s, 32);
+  return raw;
+}
+
+async function verifyIosBb3Signature(
+  code: string,
+  username: string,
+  phone: string,
+  planDigest: string
+): Promise<boolean> {
+  const parts = code.split("-");
+  if (parts.length !== 7 || parts[0] !== "BB3") return false;
+  const [kind, tier, dayText, expiryText, accountText, nonce, signatureText] = parts;
+  const days = Number(dayText);
+  const expiryDay = /^[A-F0-9]{3,8}$/.test(expiryText ?? "")
+    ? Number.parseInt(expiryText, 16) : Number.NaN;
+  if (kind !== "BB3" || !/^[A-Z]{2,12}$/.test(tier ?? "") ||
+      !/^\d{1,3}$/.test(dayText ?? "") || !Number.isInteger(days) || days < 1 || days > 800 ||
+      !Number.isFinite(expiryDay) || Math.floor(Date.now() / 86_400_000) > expiryDay ||
+      !/^[A-F0-9]{6}$/.test(accountText ?? "") ||
+      !/^[A-F0-9]{24}$/.test(nonce ?? "") ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(signatureText ?? "")) return false;
+  const accountHash = (await sha256Hex(
+    username.trim().toLowerCase() + ":" + normalizePhone(phone)
+  )).slice(0, 6).toUpperCase();
+  if (accountText !== accountHash || nonce !== planDigest.slice(0, 24).toUpperCase()) return false;
+  try {
+    const publicKey = await crypto.subtle.importKey(
+      "spki",
+      base64ToBytes(BB3_ANDROID_PUBLIC_KEY_PEM.replace(
+        /-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\s/g, ""
+      )),
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["verify"]
+    );
+    const signature = derEcdsaToRawSignature(base64ToBytes(signatureText));
+    const payloadBytes = new TextEncoder().encode(
+      "BB3:" + tier + ":" + dayText + ":" + expiryText + ":" + accountText + ":" + nonce
+    );
+    const signatureBuffer = new ArrayBuffer(signature.byteLength);
+    new Uint8Array(signatureBuffer).set(signature);
+    const payloadBuffer = new ArrayBuffer(payloadBytes.byteLength);
+    new Uint8Array(payloadBuffer).set(payloadBytes);
+    return await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" }, publicKey, signatureBuffer, payloadBuffer
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function redeemIosUnlockCode(
+  req: Request,
+  url: string,
+  publishableKey: string,
+  admin: ReturnType<typeof createClient>,
+  body: Row
+): Promise<Row> {
+  const device = await authorizeIosDevice(req, url, publishableKey);
+  if (device.role !== "OWNER") {
+    throw new Error("Only the registered shop owner can redeem a BeBoss BB3 unlock code.");
+  }
+  const rateKey = await sha256Hex(device.shopId + ":" + device.deviceId);
+  const rateResponse = await admin.rpc("consume_rate_limit", {
+    p_scope: "ios_unlock",
+    p_key_hash: rateKey,
+    p_max_hits: 8,
+    p_window_seconds: 900
+  });
+  const rate = Array.isArray(rateResponse.data) ? rateResponse.data[0] : rateResponse.data;
+  if (rateResponse.error || typeof rate?.allowed !== "boolean") {
+    throw new Error("Secure activation-code verification is temporarily unavailable.");
+  }
+  if (!rate.allowed) throw new Error("Too many activation attempts. Wait 15 minutes and try again.");
+
+  const rawCode = text(body.code).trim();
+  if (rawCode.length < 8 || rawCode.length > 512) throw new Error("Enter a complete BeBoss BB3 activation code.");
+  const rawParts = rawCode.split("-");
+  if (String(rawParts[0] ?? "").toUpperCase() !== "BB3" || rawParts.length !== 7) {
+    throw new Error("This iPhone accepts signed BB3 activation codes. Ask the owner or BeBoss administrator for a current BB3 code.");
+  }
+  const code = [
+    "BB3",
+    String(rawParts[1] ?? "").toUpperCase(),
+    rawParts[2],
+    String(rawParts[3] ?? "").toUpperCase(),
+    String(rawParts[4] ?? "").toUpperCase(),
+    String(rawParts[5] ?? "").toUpperCase(),
+    rawParts[6]
+  ].join("-");
+  const { data: codeRow, error: codeError } = await admin.from("unlock_codes")
+    .select("id,unlock_code,shop_username,shop_phone,tier_code,plan_days,status,plan_digest,amount_rwf")
+    .eq("unlock_code", code)
+    .eq("shop_username", device.ownerUsername)
+    .maybeSingle();
+  if (codeError) throw new Error("Could not verify the activation code against the BeBoss registry.");
+  if (!codeRow ||
+      text(codeRow.shop_username).trim().toLowerCase() !== device.ownerUsername ||
+      normalizePhone(text(codeRow.shop_phone)) !== normalizePhone(device.ownerPhone)) {
+    throw new Error("This activation code was not issued for the signed-in shop owner.");
+  }
+  const tier = text(codeRow.tier_code).trim().toUpperCase();
+  const days = number(codeRow.plan_days);
+  const parts = code.split("-");
+  const expiryText = text(parts[3]).toUpperCase();
+  const expiryDay = /^[A-F0-9]{3,8}$/.test(expiryText) ? Number.parseInt(expiryText, 16) : Number.NaN;
+  const accountHash = (await sha256Hex(
+    device.ownerUsername.toLowerCase() + ":" + normalizePhone(device.ownerPhone)
+  )).slice(0, 6).toUpperCase();
+  if (!/^[A-Z]{2,12}$/.test(tier) || !Number.isInteger(days) || days < 1 || days > 800 ||
+      String(parts[1]).toUpperCase() !== tier || Number(parts[2]) !== days ||
+      !Number.isFinite(expiryDay) || Math.floor(Date.now() / 86_400_000) > expiryDay ||
+      String(parts[4]).toUpperCase() !== accountHash ||
+      !/^[A-F0-9]{64}$/i.test(text(codeRow.plan_digest)) ||
+      !["ISSUED", "REDEEMED"].includes(text(codeRow.status).toUpperCase())) {
+    throw new Error("The activation code does not match the issued account, plan, status or expiry details.");
+  }
+  if (!(await verifyIosBb3Signature(code, device.ownerUsername, device.ownerPhone, text(codeRow.plan_digest)))) {
+    throw new Error("The BB3 cryptographic signature or payment-plan binding could not be verified.");
+  }
+  const { data: result, error } = await admin.rpc("redeem_beboss_unlock_code", {
+    p_shop_sync_key: device.shopId,
+    p_unlock_code_id: text(codeRow.id),
+    p_unlock_code: code,
+    p_plan_days: days
+  });
+  if (error || !result) {
+    throw new Error(error?.message || "The server could not activate the subscription for this shop.");
+  }
+  const entitlement = Array.isArray(result) ? result[0] : result;
+  if (!entitlement || !isShopSubscriptionActive(
+    entitlement.subscription_status,
+    entitlement.subscription_expires_at,
+    Date.now()
+  )) {
+    throw new Error("The activation code was accepted, but the shop entitlement could not be confirmed active. Refresh the device status and contact BeBoss support if this continues.");
+  }
+  return {
+    ok: true,
+    redeemed: true,
+    alreadyRedeemed: entitlement.already_redeemed === true,
+    tier,
+    days,
+    amountRwf: number(codeRow.amount_rwf),
+    redeemedAt: number(entitlement.redeemed_at),
+    subscriptionStatus: text(entitlement.subscription_status).toUpperCase(),
+    subscriptionExpiresAt: number(entitlement.subscription_expires_at),
+    serverTime: Date.now()
+  };
+}
+
 function ownerKey(username: string, phone: string): string {
   const user = username.trim().toLowerCase();
   const digits = normalizePhone(phone);
@@ -349,6 +538,9 @@ async function createManagerStaffInvitation(
   body: Row
 ): Promise<Row> {
   const manager = await authorizeIosDevice(req, url, publishableKey);
+  if (!isShopSubscriptionActive(manager.subscriptionStatus, manager.subscriptionExpiresAt)) {
+    throw new Error(shopSubscriptionLockMessage(manager.subscriptionStatus, manager.subscriptionExpiresAt));
+  }
   if (manager.role !== "MANAGER" || !manager.branchId || !manager.assignedUserId) {
     throw new Error("Only a verified branch manager can create a branch Cashier and issue its device invitation.");
   }
@@ -575,6 +767,8 @@ type IosDeviceContext = {
   branchId: string;
   branchName: string;
   actorName: string;
+  subscriptionStatus: "TRIAL" | "ACTIVE" | "EXPIRED" | "SUSPENDED";
+  subscriptionExpiresAt: number;
   publishableKey: string;
   serviceKey: string;
 };
@@ -623,7 +817,7 @@ async function authorizeIosDevice(
     auth: { persistSession: false, autoRefreshToken: false }
   });
   const shopResult = await scoped.from("shop_accounts")
-    .select("id,shop_name,owner_username,owner_phone,remote_kill_switch")
+    .select("id,shop_name,owner_username,owner_phone,remote_kill_switch,subscription_status,subscription_expires_at")
     .maybeSingle();
   const shop = shopResult.data as Row | null;
   if (shopResult.error || !shop || shop.remote_kill_switch === true) {
@@ -679,6 +873,8 @@ async function authorizeIosDevice(
     branchId,
     branchName: text(branchResult.data?.name || device.branch_name),
     actorName: text(staff.full_name || staff.username),
+    subscriptionStatus: text(shop.subscription_status).toUpperCase() as IosDeviceContext["subscriptionStatus"],
+    subscriptionExpiresAt: number(shop.subscription_expires_at),
     publishableKey,
     serviceKey: ""
   };
@@ -1420,12 +1616,17 @@ async function handleIosSnapshotAction(
       role: device.role,
       branchId: device.branchId,
       branchName: device.branchName,
-      canUpload: true,
+      canUpload: isShopSubscriptionActive(device.subscriptionStatus, device.subscriptionExpiresAt),
+      subscriptionStatus: device.subscriptionStatus,
+      subscriptionExpiresAt: device.subscriptionExpiresAt,
+      serverTime: Date.now(),
       latestUpdatedAt: cloud.latestUpdatedAt,
       snapshotCount: cloud.verifiedChunks,
-      reason: cloud.snapshot
-        ? "This iPhone is enrolled and can upload or download verified shop snapshots."
-        : "This iPhone is enrolled. The cloud does not yet contain a complete verified shop snapshot."
+      reason: isShopSubscriptionActive(device.subscriptionStatus, device.subscriptionExpiresAt)
+        ? (cloud.snapshot
+          ? "This iPhone is enrolled and can upload or download verified shop snapshots."
+          : "This iPhone is enrolled. The cloud does not yet contain a complete verified shop snapshot.")
+        : shopSubscriptionLockMessage(device.subscriptionStatus, device.subscriptionExpiresAt)
     };
   }
 
@@ -1495,6 +1696,11 @@ async function handleIosSnapshotAction(
       tokenCount: tokens.length,
       tokens
     };
+  }
+
+  if (action === "sync_upload" &&
+      !isShopSubscriptionActive(device.subscriptionStatus, device.subscriptionExpiresAt)) {
+    throw new Error(shopSubscriptionLockMessage(device.subscriptionStatus, device.subscriptionExpiresAt));
   }
 
   if (action !== "sync_upload" && action !== "share_import" && action !== "share_import_raw") {
@@ -2042,6 +2248,9 @@ Deno.serve(async (req: Request) => {
     if (body.action === "refresh") {
       const result = await refreshDevice(body, admin);
       return json(200, result);
+    }
+    if (body.action === "redeem_unlock_code") {
+      return json(200, await redeemIosUnlockCode(req, url, publishableKey, admin, body));
     }
     if (body.action === "lan_secret") {
       return json(200, await getIosLanSecret(req, url, publishableKey, admin));
