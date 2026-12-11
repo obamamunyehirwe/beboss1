@@ -1051,25 +1051,26 @@ class BeBossRepository(private val database: AppDatabase) {
             val cleanJoin = deviceJoinCode.trim().uppercase(Locale.ROOT)
             val shopSyncKey = SupabaseAdminClient.computeShopSyncKey(cleanUser, cleanPhone)
 
-            val remoteShop = SupabaseAdminClient.fetchShopAccountById(shopSyncKey)
-                ?: return@withContext JoinShopCloudResult(
-                    success = false,
-                    message = "Shop account '@$cleanUser' ($cleanPhone) not found in BeBoss Cloud. Ask owner to create account & sync online first."
-                )
-
             val hardwareDeviceId = SupabaseAdminClient.getOrCreateDeviceId(context)
-            // The server hashes and atomically redeems the invitation. A code can only
-            // be claimed by one physical installation; a retry is allowed only by that
-            // same stable hardware ID.
-            val matchedDevice = SupabaseAdminClient.redeemShopDeviceInvite(
-                shopSyncKey = shopSyncKey,
+            // The shared enrollment endpoint validates the owner identity + one-time
+            // invitation, binds this exact installation to its pre-assigned staff and
+            // branch slot, and stores a revocable device token in Android Keystore
+            // before any tenant data is read. This also works after legacy sync is retired.
+            val matchedDevice = SupabaseAdminClient.redeemAndEnrollAndroidStaffDevice(
+                ownerUsername = cleanUser,
+                ownerPhone = cleanPhone,
                 joinCode = cleanJoin,
                 hardwareDeviceId = hardwareDeviceId,
                 deviceName = thisDeviceName
             ) ?: return@withContext JoinShopCloudResult(
                 success = false,
-                message = "This Join Code is invalid, expired, already used on another device, or the assigned device/branch has been disabled."
+                message = "BeBoss could not validate this Join Existing Shop invitation or securely enroll this Android device. Check the shop username, registered phone, one-time code, network and assigned branch."
             )
+            val remoteShop = SupabaseAdminClient.fetchShopAccountById(shopSyncKey)
+                ?: return@withContext JoinShopCloudResult(
+                    success = false,
+                    message = "The invitation was redeemed and this Android device was securely registered, but the cloud shop profile could not yet be loaded. Retry Join Existing Shop on this same device; the single-use code remains bound to this installation."
+                )
             val remoteDevices = SupabaseAdminClient.fetchShopDevicesForShop(shopSyncKey)
                 .filterNot { it.id == matchedDevice.id } + matchedDevice
             val appCfg = SupabaseAdminClient.fetchPublicAppConfig()
