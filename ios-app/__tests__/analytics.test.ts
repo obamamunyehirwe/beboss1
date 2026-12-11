@@ -49,6 +49,20 @@ describe('Android analytics parity', () => {
     expect(result[0].performanceScore).toBeGreaterThanOrEqual(0);
     expect(result[0].performanceScore).toBeLessThanOrEqual(100);
   });
+  it('keeps closed branches visible in historical performance reports', () => {
+    const closed = branch('closed', { isActive: false, operationalStatus: 'CLOSED' });
+    const result = computeBranchPerformance(
+      [closed],
+      [sale('closed-sale', now - 86400000, 'closed', 'cashier-closed', null, 1)],
+      [],
+      'ALL_TIME',
+      now
+    );
+    expect(result).toHaveLength(1);
+    expect(result[0].branchId).toBe('closed');
+    expect(result[0].operationalStatus).toBe('CLOSED');
+    expect(result[0].salesCount).toBe(1);
+  });
   it('scores branches with no transactions as zero rather than neutral target attainment', () => {
     const result = computeBranchPerformance([branch('a')], [], [], 'ALL_TIME', now);
     expect(result[0].performanceScore).toBe(0);
