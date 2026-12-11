@@ -130,7 +130,7 @@ function AppRoot(): React.JSX.Element {
       const offer = appleOffer
         ? applyIosAdminReleaseMetadata(appleOffer, adminRelease)
         : null;
-      if (appleOffer && adminRelease?.version && adminRelease.storeUrl && !offer) {
+      if (appleOffer && adminRelease?.version && !offer) {
         setIosStoreUpdate(null);
         setIosUpdateStatus(translateBeBossCurrent('The iPhone update details do not match the published App Store listing.'));
         return;
