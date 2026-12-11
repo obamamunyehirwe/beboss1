@@ -1,6 +1,9 @@
 export type ResolvedDesktopTheme = "light" | "dark";
 export type DesktopThemePreference = ResolvedDesktopTheme | "system";
 
+export const DEFAULT_DESKTOP_THEME_PREFERENCE: DesktopThemePreference = "dark";
+export const DEFAULT_DESKTOP_LANGUAGE = "en" as const;
+
 /**
  * Keep first-run consent tied to the setup/privacy schema, not the application
  * release number. Older installations stored the app semver in this key;

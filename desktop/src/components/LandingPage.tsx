@@ -1,8 +1,9 @@
 import {
   ArrowDownRight, ArrowRight, BarChart3, Boxes, Building2, ClipboardCheck,
-  Cloud, Languages, LockKeyhole, Moon, ShieldCheck, Smartphone, Sun, Warehouse, Zap
+  Cloud, Languages, LockKeyhole, Moon, ShieldCheck, Smartphone, Sun, UserPlus, Users, Warehouse, Zap
 } from "lucide-react";
 import type { DesktopLanguage } from "../lib/i18n";
+import type { AuthEntryMode } from "./AuthScreen";
 import type { DesktopPreferences } from "../lib/types";
 
 type Copy = {
@@ -160,7 +161,7 @@ export function LandingPage({
   theme: DesktopPreferences["theme"];
   onLanguageChange: (value: DesktopLanguage) => void;
   onThemeChange: (value: DesktopPreferences["theme"]) => void;
-  onSignIn: () => void;
+  onSignIn: (mode: AuthEntryMode) => void;
   onOpenAdmin: () => void;
 }) {
   const t = COPY[language];
@@ -188,7 +189,7 @@ export function LandingPage({
           <button type="button" className="landing-theme" onClick={() => onThemeChange(isDark ? "light" : "dark")} aria-label={isDark ? "Switch to light appearance" : "Switch to dark appearance"} title={t.theme} aria-pressed={isDark}>
             {isDark ? <Sun size={17} /> : <Moon size={17} />}
           </button>
-          <button className="landing-login landing-login-small" onClick={onSignIn}>{t.signIn}<ArrowRight size={15} /></button>
+          <button className="landing-login landing-login-small" onClick={() => onSignIn("OWNER")}>{t.signIn}<ArrowRight size={15} /></button>
           <button className="landing-admin-entry" type="button" onClick={onOpenAdmin} title="Open the separately authenticated Master Admin Console"><ShieldCheck size={14} />Master Admin</button>
         </div>
       </header>
@@ -198,8 +199,24 @@ export function LandingPage({
           <span className="landing-eyebrow"><span />{t.eyebrow}</span>
           <h1 id="landing-title">{t.headline}<em>{t.accent}</em></h1>
           <p>{t.subtitle}</p>
+          <div className="landing-entry-grid" role="group" aria-label="Choose how to access your BeBoss shop">
+            <button type="button" className="landing-entry-card landing-entry-owner" onClick={() => onSignIn("OWNER")}>
+              <span className="landing-entry-icon"><Building2 size={21} /></span>
+              <span className="landing-entry-copy"><strong>Business owner</strong><small>Manage your shop, branches, finance and operations.</small></span>
+              <ArrowRight className="landing-entry-arrow" size={17} />
+            </button>
+            <button type="button" className="landing-entry-card" onClick={() => onSignIn("STAFF")}>
+              <span className="landing-entry-icon"><Users size={21} /></span>
+              <span className="landing-entry-copy"><strong>Staff sign in</strong><small>Open your assigned role and branch workspace.</small></span>
+              <ArrowRight className="landing-entry-arrow" size={17} />
+            </button>
+            <button type="button" className="landing-entry-card" onClick={() => onSignIn("JOIN")}>
+              <span className="landing-entry-icon"><UserPlus size={21} /></span>
+              <span className="landing-entry-copy"><strong>Join existing shop</strong><small>Redeem your shop invitation and register this desktop.</small></span>
+              <ArrowRight className="landing-entry-arrow" size={17} />
+            </button>
+          </div>
           <div className="landing-hero-actions">
-            <button className="landing-login" onClick={onSignIn}>{t.signIn}<ArrowRight size={17} /></button>
             <a className="landing-explore" href="#capabilities">{t.explore}<ArrowDownRight size={17} /></a>
           </div>
           <div className="landing-assurance"><ShieldCheck size={16} /><span>{t.trust}</span></div>
@@ -263,7 +280,7 @@ export function LandingPage({
       <section className="landing-security" id="security" aria-label={t.ownerAccess}>
         <div className="landing-security-symbol"><LockKeyhole size={23} /></div>
         <div><span className="landing-eyebrow">{t.ownerAccess}</span><strong>{t.footer}</strong></div>
-        <button className="landing-security-action" onClick={onSignIn}>{t.signIn}<ArrowRight size={16} /></button>
+        <button className="landing-security-action" onClick={() => onSignIn("OWNER")}>{t.signIn}<ArrowRight size={16} /></button>
       </section>
       <footer className="landing-footer"><span>© {new Date().getFullYear()} BeBoss Retail Operations</span><span>{t.platform}</span><a href="#top" className="landing-back-top">{t.backToTop} ↑</a></footer>
     </main>

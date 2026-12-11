@@ -61,7 +61,7 @@ const TEXT: Record<DesktopLanguage, WizardCopy> = {
     verificationBody: "The checks below verify the native desktop runtime and make a real request to the Supabase PostgreSQL Data API. A live cloud database connection is required to finish first-time setup and sign in; cached data is never treated as a confirmed cloud write.",
     runChecks: "Run system checks", retry: "Retry checks", checking: "Running native checks…",
     finishTag: "SETUP COMPLETE", finishTitle: "Your desktop workspace is ready.",
-    finishBody: "The Supabase cloud database and device security checks have passed. Continue to the BeBoss welcome page, then sign in with the shop owner's registered phone and SMS verification code.",
+    finishBody: "The Supabase cloud database and device security checks have passed. Continue to the BeBoss welcome page, then sign in with the registered shop owner username, phone number and password.",
     installPath: "Application data path", localDatabase: "Encrypted cache and retry store", pending: "Pending cloud writes",
     cloudWarning: "The Supabase PostgreSQL database API is unreachable. Connect this device to the internet and verify the cloud endpoint before finishing setup.",
     back: "Back", next: "Next", finish: "Finish setup", working: "Saving preferences…",

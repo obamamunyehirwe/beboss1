@@ -13,9 +13,9 @@ import { ensureSnapshot, errorText, isToday, n, rows, s } from "./lib/format";
 import { mergeSnapshots } from "./lib/snapshot-merge";
 import { parseDesktopUpdateOffer, type DesktopUpdateOffer } from "./lib/desktop-update";
 import { resolveDesktopNavigationShortcut } from "./lib/desktop-keyboard-shortcuts";
-import { INSTALLATION_SETUP_SCHEMA_VERSION, isInstallationSetupCurrent, resolveDesktopTheme, type ResolvedDesktopTheme } from "./lib/desktop-preferences";
+import { DEFAULT_DESKTOP_LANGUAGE, DEFAULT_DESKTOP_THEME_PREFERENCE, INSTALLATION_SETUP_SCHEMA_VERSION, isInstallationSetupCurrent, resolveDesktopTheme, type ResolvedDesktopTheme } from "./lib/desktop-preferences";
 import type { CloudState, DesktopPreferences, LanSyncResult, NavKey, ReceiptPayload, RestorePreview, Row, Snapshot } from "./lib/types";
-import { AuthScreen } from "./components/AuthScreen";
+import { AuthScreen, type AuthEntryMode } from "./components/AuthScreen";
 import { DeviceRestorePrompt } from "./components/DeviceRestorePrompt";
 import { DeviceRegistrationPrompt } from "./components/DeviceRegistrationPrompt";
 import { ReceiptPreview } from "./components/ReceiptPreview";
@@ -75,8 +75,8 @@ function desktopStorageScope(value: string) {
 }
 
 const DEFAULT_DESKTOP_PREFERENCES: DesktopPreferences = {
-  theme: "light", density: "comfortable", accent: "orange", defaultView: "welcome",
-  language: "en", autoSync: true, refreshMinutes: 5, reducedMotion: false
+  theme: DEFAULT_DESKTOP_THEME_PREFERENCE, density: "comfortable", accent: "orange", defaultView: "welcome",
+  language: DEFAULT_DESKTOP_LANGUAGE, autoSync: true, refreshMinutes: 5, reducedMotion: false
 };
 
 function normalizeDesktopPreferences(value: unknown): DesktopPreferences {
@@ -135,6 +135,7 @@ function NativeDesktopApp() {
   const [startupReady, setStartupReady] = useState(false);
   const [setupRequired, setSetupRequired] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
+  const [authMode, setAuthMode] = useState<AuthEntryMode>("OWNER");
   const [owner, setOwner] = useState<OwnerCredentials | null>(null);
   const [staffSession, setStaffSession] = useState<DesktopStaffSession | null>(null);
   const [cloud, setCloud] = useState<CloudState | null>(null);
@@ -428,7 +429,9 @@ function NativeDesktopApp() {
   }, [preferences.language, preferencesReady, owner, view, setupRequired]);
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "auto" });
+    const pageContent = document.querySelector<HTMLElement>(".page-content");
+    if (pageContent) pageContent.scrollTo({ top: 0, behavior: "auto" });
+    else window.scrollTo({ top: 0, behavior: "auto" });
   }, [view]);
 
   useEffect(() => {
@@ -961,9 +964,10 @@ function NativeDesktopApp() {
       setRestoreBusy(false);
     }
   }
-  function enterSignIn() {
-    // Do not treat a persisted access token or cached owner identity as a
-    // password. Every explicit desktop sign-in must pass the password form.
+  function enterSignIn(mode: AuthEntryMode = "OWNER") {
+    // Open the exact verified owner, staff or invitation flow selected on the landing screen.
+    // A cached identity never substitutes for the credentials required by that flow.
+    setAuthMode(mode);
     setError("");
     setNotice("");
     setShowAuth(true);
@@ -1627,7 +1631,7 @@ function NativeDesktopApp() {
           theme={effectiveTheme}
           onLanguageChange={(language: DesktopPreferences["language"]) => void saveDesktopPreferences({ ...preferences, language })}
           onThemeChange={(theme: DesktopPreferences["theme"]) => void saveDesktopPreferences({ ...preferences, theme })}
-          onSignIn={() => void enterSignIn()}
+          onSignIn={(mode: AuthEntryMode) => void enterSignIn(mode)}
           onOpenAdmin={() => setView("masterAdmin")}
         />
         {busy && <div className="global-loading"><LoaderCircle className="spin" size={26} /><span>Checking your owner session…</span></div>}
@@ -1636,7 +1640,7 @@ function NativeDesktopApp() {
     }
     return <>
       <AuthScreen onAuthenticated={authenticated} onStaffAuthenticated={authenticatedStaff}
-        onBack={() => { setShowAuth(false); setError(""); }} theme={effectiveTheme} />
+        initialMode={authMode} onBack={() => { setShowAuth(false); setError(""); }} theme={effectiveTheme} />
       {busy && <div className="global-loading"><LoaderCircle className="spin" size={26} /><span>Connecting to BeBoss Cloud…</span></div>}
       {error && <div className="login-error">{error}<button onClick={() => setError("")}><X size={15} /></button></div>}
     </>;

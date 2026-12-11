@@ -2510,3 +2510,67 @@ select option { background: var(--panel-bg); color: var(--text); }
   .staff-invite-submit { align-items:stretch; flex-direction:column; }
   .staff-invite-submit .btn-primary { width:100%; }
 }
+
+
+/* Entry mode chooser: every card opens its matching verified authentication flow. */
+.landing-entry-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:11px; width:100%; max-width:960px; margin-top:25px; }
+.landing-entry-card {
+  display:flex; align-items:center; gap:11px; min-width:0; min-height:92px; padding:14px;
+  border:1px solid rgba(145,173,211,.2); border-radius:15px; background:rgba(16,31,52,.78);
+  color:#edf4ff; text-align:left; cursor:pointer;
+  box-shadow:0 12px 28px rgba(0,0,0,.12),inset 0 1px rgba(255,255,255,.035);
+  transition:transform .18s ease,border-color .18s ease,background .18s ease,box-shadow .18s ease;
+}
+.landing-entry-card:hover { transform:translateY(-3px); border-color:rgba(255,157,105,.55); background:rgba(26,45,70,.94); box-shadow:0 16px 34px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.06); }
+.landing-entry-card:focus-visible { outline:2px solid #ffad7b; outline-offset:3px; }
+.landing-entry-owner { border-color:rgba(255,151,98,.48); background:linear-gradient(145deg,rgba(111,57,37,.48),rgba(19,34,54,.92)); }
+.landing-entry-icon { display:grid; flex:0 0 42px; width:42px; height:42px; place-items:center; border:1px solid rgba(255,163,112,.2); border-radius:12px; background:rgba(255,139,86,.12); color:#ffb083; }
+.landing-entry-copy { display:grid; flex:1; min-width:0; gap:4px; }
+.landing-entry-copy strong { color:inherit; font-size:11px; font-weight:850; line-height:1.35; }
+.landing-entry-copy small { color:#a8b9cf; font-size:9px; line-height:1.5; }
+.landing-entry-arrow { flex:0 0 17px; color:#ffad7b; transition:transform .18s ease; }
+.landing-entry-card:hover .landing-entry-arrow { transform:translateX(3px); }
+.landing-hero-actions { margin-top:14px; }
+
+/* Fixed application viewport; workspace body and navigation scroll independently. */
+.app-shell { height:100dvh; min-height:560px; overflow:hidden; }
+.app-shell .sidebar { height:100dvh; min-height:0; overscroll-behavior:contain; }
+.app-shell .main-area { height:100dvh; min-height:0; overflow:hidden; }
+.app-shell .page-content { flex:1 1 auto; min-height:0; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
+
+/* Use a slide-in navigation drawer before a mid-size desktop becomes cramped. */
+@media (max-width:980px) {
+  .app-shell { display:block; grid-template-columns:minmax(0,1fr); width:100%; min-width:0; height:100dvh; min-height:0; overflow:hidden; }
+  .app-shell .sidebar { position:fixed; z-index:50; top:0; bottom:0; left:0; width:min(84vw,310px); height:100dvh; min-height:0; transform:translateX(-105%); transition:transform .2s ease; box-shadow:18px 0 45px rgba(0,0,0,.28); }
+  .app-shell .sidebar.open { transform:translateX(0); }
+  .app-shell .sidebar-backdrop { position:fixed; z-index:45; display:block; inset:0; border:0; background:rgba(2,8,18,.66); }
+  .app-shell .mobile-menu { display:inline-grid !important; }
+  .app-shell .main-area { width:100%; height:100dvh; min-height:0; }
+  .app-shell .topbar { min-width:0; padding-inline:clamp(10px,2vw,18px); }
+  .app-shell .topbar-right { flex:0 0 auto; min-width:0; gap:7px; }
+  .app-shell .topbar-right .global-search,
+  .app-shell .topbar-right .desktop-language-control { display:none; }
+  .app-shell .page-content { width:100%; min-width:0; padding-inline:clamp(12px,2vw,20px); }
+}
+@media (min-width:981px) {
+  .app-shell .mobile-menu { display:none !important; }
+  .app-shell .sidebar { position:sticky; transform:none; }
+}
+@media (max-width:760px) {
+  html, body, #root { width:100%; min-width:0; max-width:100%; height:100%; }
+  body { overflow:hidden; }
+  .app-shell, .app-shell .main-area { height:100dvh; min-height:0; }
+  .app-shell .page-content { width:100%; min-width:0; max-width:100%; padding-inline:12px; padding-bottom:max(24px,env(safe-area-inset-bottom)); }
+  .app-shell .topbar { flex:0 0 auto; }
+  .app-shell .topbar-context small { display:none; }
+}
+@media (max-width:620px) {
+  .landing-entry-grid { grid-template-columns:minmax(0,1fr); gap:8px; margin-top:20px; }
+  .landing-entry-card { min-height:72px; padding:11px; border-radius:12px; }
+  .landing-entry-icon { flex-basis:36px; width:36px; height:36px; }
+}
+@media (max-width:390px) { .landing-entry-copy strong { font-size:10px; } .landing-entry-copy small { font-size:8px; } }
+@media (prefers-reduced-motion:reduce) {
+  .landing-entry-card, .landing-entry-arrow { transition:none !important; }
+  .landing-entry-card:hover { transform:none; }
+}

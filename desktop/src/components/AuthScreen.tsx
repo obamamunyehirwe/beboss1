@@ -13,6 +13,7 @@ import {
   type DesktopStaffSession
 } from "../lib/staff-device-auth";
 
+export type AuthEntryMode = "OWNER" | "STAFF" | "JOIN";
 type AuthLang = "EN" | "RW" | "FR" | "SW";
 
 type AuthCopy = {
@@ -150,12 +151,13 @@ const AUTH_COPY: Record<AuthLang, AuthCopy> = {
 };
 
 export function AuthScreen({
-  onAuthenticated, onStaffAuthenticated, onBack, theme
+  onAuthenticated, onStaffAuthenticated, onBack, theme, initialMode = "OWNER"
 }: {
   onAuthenticated: (owner: OwnerCredentials) => Promise<void>;
   onStaffAuthenticated: (staff: DesktopStaffSession) => Promise<void>;
   onBack: () => void;
   theme: DesktopPreferences["theme"];
+  initialMode?: AuthEntryMode;
 }) {
   const [lang, setLang] = useState<AuthLang>("EN");
   const [username, setUsername] = useState("");
@@ -164,7 +166,7 @@ export function AuthScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [mode, setMode] = useState<"OWNER" | "STAFF" | "JOIN">("OWNER");
+  const [mode, setMode] = useState<AuthEntryMode>(initialMode);
   const [staffUsername, setStaffUsername] = useState("");
   const [staffPassword, setStaffPassword] = useState("");
   const [joinOwnerUsername, setJoinOwnerUsername] = useState("");
@@ -316,9 +318,9 @@ export function AuthScreen({
         <button type="button" className="auth-back-home" onClick={onBack}><ArrowLeft size={14} />{t.backToHome}</button>
         <div className="auth-form-icon"><ShieldCheck size={23} /></div>
         <div className="auth-mode-switch" role="group" aria-label="BeBoss sign-in type">
-          <button type="button" className={"btn-outline small " + (mode === "OWNER" ? "active" : "")} onClick={() => { setMode("OWNER"); setError(""); setNotice(""); }}>Business owner</button>
-          <button type="button" className={"btn-outline small " + (mode === "STAFF" ? "active" : "")} onClick={() => { setMode("STAFF"); setError(""); setNotice(""); }}>Staff sign in</button>
-          <button type="button" className={"btn-outline small " + (mode === "JOIN" ? "active" : "")} onClick={() => { setMode("JOIN"); setError(""); setNotice(""); }}>Join existing shop</button>
+          <button type="button" className={"btn-outline small " + (mode === "OWNER" ? "active" : "")} aria-pressed={mode === "OWNER"} onClick={() => { setMode("OWNER"); setError(""); setNotice(""); }}>Business owner</button>
+          <button type="button" className={"btn-outline small " + (mode === "STAFF" ? "active" : "")} aria-pressed={mode === "STAFF"} onClick={() => { setMode("STAFF"); setError(""); setNotice(""); }}>Staff sign in</button>
+          <button type="button" className={"btn-outline small " + (mode === "JOIN" ? "active" : "")} aria-pressed={mode === "JOIN"} onClick={() => { setMode("JOIN"); setError(""); setNotice(""); }}>Join existing shop</button>
         </div>
         <span className="eyebrow muted">{mode === "OWNER" ? t.formEyebrow : mode === "STAFF" ? "BRANCH-ASSIGNED STAFF ACCESS" : "ONE-TIME SECURE INVITATION"}</span>
         <h2>{mode === "OWNER" ? t.formTitle : mode === "STAFF" ? "Welcome back, team member" : "Join your BeBoss shop"}</h2>

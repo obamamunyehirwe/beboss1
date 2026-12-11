@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  DEFAULT_DESKTOP_LANGUAGE,
+  DEFAULT_DESKTOP_THEME_PREFERENCE,
   INSTALLATION_SETUP_SCHEMA_VERSION,
   isInstallationSetupCurrent,
   resolveDesktopTheme,
 } from "./desktop-preferences.ts";
+
+test("fresh desktop preferences default to dark appearance and English", () => {
+  assert.equal(DEFAULT_DESKTOP_THEME_PREFERENCE, "dark");
+  assert.equal(DEFAULT_DESKTOP_LANGUAGE, "en");
+});
 
 test("system appearance resolves from the operating-system theme", () => {
   assert.equal(resolveDesktopTheme("system", "light"), "light");
