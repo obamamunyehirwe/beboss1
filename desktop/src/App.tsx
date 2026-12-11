@@ -301,7 +301,11 @@ function NativeDesktopApp() {
       }
       const pending = await window.beBossDesktop.local.pending(shopSyncKey);
       let next = { ...response, snapshot: ensureSnapshot(response.snapshot) } as CloudState;
-      if (pending.length) {
+      const serverSubscriptionStatus = s(response.shop?.subscription_status).trim().toUpperCase();
+      const serverSubscriptionExpiry = n(response.shop?.subscription_expires_at);
+      const serverEntitled = (serverSubscriptionStatus === "TRIAL" || serverSubscriptionStatus === "ACTIVE") &&
+        serverSubscriptionExpiry > Date.now();
+      if (pending.length && serverEntitled) {
         // A phone-to-desktop LAN recovery can be queued while the cloud is
         // unreachable and the cloud has never received a snapshot. Merge that
         // full-shop payload against an empty tenant snapshot, then use the same
@@ -316,6 +320,8 @@ function NativeDesktopApp() {
           await window.beBossDesktop.local.acknowledge(shopSyncKey, pending.map((item) => item.id));
           if (merge.conflictsResolved > 0) setNotice(`Reconnected and merged ${merge.conflictsResolved} concurrent record update(s) using BeBoss version and tombstone rules.`);
         }
+      } else if (pending.length && !serverEntitled) {
+        setNotice("Your shop subscription has expired or is suspended. Pending offline transactions are preserved in the encrypted queue and were not uploaded. Renew the shop to resume synchronization.");
       }
       setCloud(next); setOwner(credentials); setOffline(false);
       if (next.snapshot) {
