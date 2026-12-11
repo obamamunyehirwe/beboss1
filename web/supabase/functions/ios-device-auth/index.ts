@@ -554,7 +554,7 @@ async function authorizeIosDevice(
   const accessToken = text(req.headers.get("X-BeBoss-Device-Token")).trim();
   if (!/^(?:(?:IOS|DESKTOP):[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|ANDROID:[0-9a-fA-F-]{36}|DEV-[0-9A-Fa-f]{8})$/.test(deviceId) ||
       !isDeviceToken(accessToken)) {
-    throw new Error("A valid enrolled iPhone device credential is required.");
+    throw new Error("A valid enrolled BeBoss mobile or desktop device credential is required.");
   }
 
   // PostgREST resolves this pair through current_shop_sync_key(). Invalid device
@@ -578,13 +578,13 @@ async function authorizeIosDevice(
     .maybeSingle();
   const device = deviceResult.data as Row | null;
   if (deviceResult.error || !device || text(device.device_id) !== deviceId) {
-    throw new Error("This iPhone is not present in the active shop device registry.");
+    throw new Error("This device is not present in the active BeBoss shop device registry.");
   }
 
   const assignedUserId = text(device.assigned_user_id).trim();
   const role = text(device.role).toUpperCase();
   if (!assignedUserId || !["OWNER", "MANAGER", "CASHIER"].includes(role)) {
-    throw new Error("The iPhone is not assigned to an active shop staff account.");
+    throw new Error("This device is not assigned to an active shop staff account.");
   }
   const staffResult = await scoped.from("shop_users")
     .select("user_id,username,full_name,role,is_active,assigned_branch_id")
@@ -599,7 +599,7 @@ async function authorizeIosDevice(
   const branchId = text(device.branch_id).trim();
   const staffBranchId = text(staff.assigned_branch_id).trim();
   if (role !== "OWNER" && (!branchId || !staffBranchId || staffBranchId !== branchId)) {
-    throw new Error("This iPhone is not assigned to the same active branch as its staff account.");
+    throw new Error("This device is not assigned to the same active branch as its staff account.");
   }
   const branchResult = branchId
     ? await scoped.from("shop_branches").select("id,name,is_active").eq("id", branchId).maybeSingle()
@@ -899,7 +899,7 @@ function snapshotRows(value: unknown): Row[] {
   return arrayRows(value);
 }
 function snapshotBranchId(row: Row): string {
-  return text(row.branchId || row.branch_id || row.assigned_branch_id).trim();
+  return text(row.branchId || row.branch_id || row.assignedBranchId || row.assigned_branch_id).trim();
 }
 function approxEqual(left: unknown, right: unknown): boolean {
   const a = number(left);
