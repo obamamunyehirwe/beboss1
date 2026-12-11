@@ -451,6 +451,11 @@ jobs:
 
       - name: Run Android instrumentation smoke tests on an emulator
         uses: reactivecircus/android-emulator-runner@v2
+        # GitHub-hosted Linux runners may not expose KVM. The emulator action
+        # disables acceleration in that case; Android Emulator requires this
+        # explicit opt-in to use its slower software TCG CPU emulator.
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           arch: x86_64
