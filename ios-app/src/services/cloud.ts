@@ -466,7 +466,8 @@ export type IosUnlockRedemption = {
 
 export async function redeemIosUnlockCode(code: string): Promise<IosUnlockRedemption> {
   const normalized = code.trim();
-  if (!/^BB3-[A-Za-z0-9-]{20,500}$/.test(normalized)) {
+  if (normalized.split('-').length !== 7 ||
+      !/^BB3-[A-Za-z0-9+/_=-]{20,508}$/.test(normalized)) {
     throw new Error('Enter a complete signed BeBoss BB3 activation code.');
   }
   const reply = await postIosDeviceAction<{
