@@ -1218,6 +1218,60 @@ export async function saveStaff(input: {
   return staff;
 }
 
+export async function saveInvitedBranchCashier(input: {
+  id: string; name: string; username: string; phone: string; branchId: string; branchName: string;
+}, actor: Staff): Promise<Staff> {
+  requirePermission(actor, 'canManageCollaborators', 'invite branch staff');
+  if (actor.role !== 'MANAGER' || !actor.branchId || input.branchId !== actor.branchId) {
+    throw new Error('Only an assigned branch manager may add a Cashier to the manager’s own branch.');
+  }
+  const username = input.username.trim().toLowerCase();
+  if (!input.id || !input.name.trim() || !/^[a-z0-9._-]{2,80}$/.test(username)) {
+    throw new Error('The cloud invitation did not return a valid staff identity.');
+  }
+  const [idRow, usernameRow] = await Promise.all([
+    first<Row>('SELECT data FROM users WHERE id=?', [input.id]),
+    first<Row>('SELECT data FROM users WHERE username=? COLLATE NOCASE', [username])
+  ]);
+  const byId = idRow ? staffFromRow(idRow) : null;
+  const byUsername = usernameRow ? staffFromRow(usernameRow) : null;
+  if (byId && (byId.role !== 'CASHIER' || byId.branchId !== actor.branchId ||
+      byId.username.toLowerCase() !== username)) {
+    throw new Error('This invitation conflicts with an existing local owner, manager or different staff identity.');
+  }
+  if (byUsername && byUsername.id !== input.id) {
+    throw new Error('This username belongs to a different local staff account. Resolve the duplicate before syncing.');
+  }
+  const now = Date.now();
+  const staff: Staff = {
+    id: input.id,
+    name: input.name.trim(),
+    username,
+    phone: input.phone.trim(),
+    role: 'CASHIER',
+    branchId: actor.branchId,
+    branchName: input.branchName.trim(),
+    // This directory copy is not a login credential. The invitee creates their
+    // own PIN/password after redeeming the invitation on their enrolled device.
+    pinHash: '',
+    passwordHash: '',
+    isActive: true,
+    createdAt: byId?.createdAt || now,
+    updatedAt: now,
+    lastLoginAt: 0,
+    ...ROLE_PERMISSIONS.CASHIER
+  };
+  await transaction(async tx => {
+    await execute('INSERT INTO users(id,username,role,branch_id,active,data,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET username=excluded.username,role=excluded.role,branch_id=excluded.branch_id,active=excluded.active,data=excluded.data,updated_at=excluded.updated_at',
+      [staff.id, staff.username, staff.role, staff.branchId, 1, toJson(staff), staff.createdAt, staff.updatedAt], tx);
+    await enqueue('users', staff.id, byId ? 'UPDATE' : 'CREATE',
+      { ...staff, pinHash: '', passwordHash: '' }, tx);
+    await audit(actor, 'BRANCH_CASHIER_INVITED', staff.id,
+      'Created the local branch directory record for an Edge-Function-issued single-use staff/device invitation.', tx);
+  });
+  return staff;
+}
+
 export async function saveShopSettings(input: Partial<ShopProfile>, actor: Staff): Promise<ShopProfile> {
   requirePermission(actor, 'canManageShopSettings', 'change shop settings');
   const existing = await currentProfile();
