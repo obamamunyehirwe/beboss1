@@ -1943,6 +1943,8 @@ Deno.serve(async (req: Request) => {
       "finance_ledger_post", "finance_ledger_reverse",
       "branch_upsert", "branch_delete", "branch_reconcile",
       "staff_update", "transfer_create", "transfer_command",
+      "android_transfer_policy", "android_transfer_register_approval_key",
+      "android_transfer_sync", "record_device_branch_tombstones",
       "device_enroll", "device_create", "device_update", "device_set_active",
       "device_reinvite"
     ]);
