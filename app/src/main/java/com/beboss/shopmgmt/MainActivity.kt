@@ -335,6 +335,7 @@ private fun BeBossMainContent(
     var downloadedAndroidUpdate by remember { mutableStateOf<File?>(null) }
     var androidUpdateError by remember { mutableStateOf("") }
     var androidUpdateStatus by remember { mutableStateOf("Checking for the latest public Android release…") }
+    var dismissedAndroidUpdateId by remember { mutableStateOf("") }
 
     suspend fun checkForAndroidUpdate() {
         if (isCheckingAndroidUpdate || isDownloadingAndroidUpdate) return
@@ -355,6 +356,7 @@ private fun BeBossMainContent(
             val release = SupabaseAdminClient.fetchCurrentPublicAndroidRelease()
             if (previousRelease?.id != release?.id || previousRelease?.versionCode != release?.versionCode) {
                 downloadedAndroidUpdate = null
+                dismissedAndroidUpdateId = ""
             }
             currentPublicAndroidRelease = release
             androidUpdateStatus = when {
@@ -608,7 +610,55 @@ private fun BeBossMainContent(
             modifier = Modifier.fillMaxSize(),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                BeBossTopBar(
+                Column {
+                    if (updateAvailable && currentPublicAndroidRelease?.id != dismissedAndroidUpdateId) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            tonalElevation = 1.dp
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Sync,
+                                    contentDescription = "BeBoss update available",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        "BeBoss ${currentPublicAndroidRelease?.versionName.orEmpty()} is ready",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "Install over this app. Your shop data and pending sync work stay on this device.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    dismissedAndroidUpdateId = currentPublicAndroidRelease?.id.orEmpty()
+                                }) {
+                                    Text("Later")
+                                }
+                                TextButton(onClick = {
+                                    showAndroidUpdateDialog = true
+                                    updateScope.launch { checkForAndroidUpdate() }
+                                }) {
+                                    Text("Update")
+                                }
+                            }
+                        }
+                    }
+                    BeBossTopBar(
                     currentScreen = currentScreen,
                     shopProfile = shopProfile,
                     currentUser = currentUser,
@@ -630,7 +680,8 @@ private fun BeBossMainContent(
                         showAndroidUpdateDialog = true
                         updateScope.launch { checkForAndroidUpdate() }
                     }
-                )
+                    )
+                }
             },
             bottomBar = {
                 if (!useNavRail) {
@@ -1182,6 +1233,7 @@ private fun BeBossMainContent(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("Installed version: ${installedAndroidVersionName.ifBlank { "Unknown" }} · build ${installedAndroidVersionCode}")
+                    Text("Install this release over your existing BeBoss app. Do not uninstall BeBoss or clear its storage; Android keeps your shop database, settings and queued offline work when the app ID and signing certificate remain the same.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (isCheckingAndroidUpdate) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.size(19.dp), strokeWidth = 2.dp)
