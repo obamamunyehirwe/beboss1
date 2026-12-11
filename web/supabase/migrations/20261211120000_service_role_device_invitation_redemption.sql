@@ -102,7 +102,7 @@ create or replace function public.redeem_shop_device_invite(
 )
 returns jsonb
 language sql
-security invoker
+security definer
 set search_path = ''
 as $$
   select beboss_private.redeem_shop_device_invite(
