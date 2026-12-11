@@ -8,6 +8,10 @@ import {
 } from "../lib/cloud";
 import type { DesktopPreferences } from "../lib/types";
 import { errorText } from "../lib/format";
+import {
+  joinDesktopExistingShop, loginJoinedDesktopShop,
+  type DesktopStaffSession
+} from "../lib/staff-device-auth";
 
 type AuthLang = "EN" | "RW" | "FR" | "SW";
 
@@ -146,9 +150,10 @@ const AUTH_COPY: Record<AuthLang, AuthCopy> = {
 };
 
 export function AuthScreen({
-  onAuthenticated, onBack, theme
+  onAuthenticated, onStaffAuthenticated, onBack, theme
 }: {
   onAuthenticated: (owner: OwnerCredentials) => Promise<void>;
+  onStaffAuthenticated: (staff: DesktopStaffSession) => Promise<void>;
   onBack: () => void;
   theme: DesktopPreferences["theme"];
 }) {
@@ -159,6 +164,13 @@ export function AuthScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [mode, setMode] = useState<"OWNER" | "STAFF" | "JOIN">("OWNER");
+  const [staffUsername, setStaffUsername] = useState("");
+  const [staffPassword, setStaffPassword] = useState("");
+  const [joinOwnerUsername, setJoinOwnerUsername] = useState("");
+  const [joinOwnerPhone, setJoinOwnerPhone] = useState("");
+  const [invitationCode, setInvitationCode] = useState("");
+  const [joinPassword, setJoinPassword] = useState("");
   const t = AUTH_COPY[lang];
 
   useEffect(() => {
@@ -172,6 +184,16 @@ export function AuthScreen({
           const parsed = JSON.parse(identity) as OwnerCredentials;
           if (parsed.username) setUsername(parsed.username);
           if (parsed.phone) setPhone(parsed.phone);
+        }
+        const staffId = await window.beBossDesktop.getDeviceId().catch(() => "");
+        const savedStaff = staffId
+          ? await window.beBossDesktop.secureStore.get("desktop-staff-device-session:DESKTOP:" + staffId.toLowerCase())
+          : null;
+        if (alive && savedStaff) {
+          try {
+            const parsed = JSON.parse(savedStaff) as DesktopStaffSession;
+            if (parsed.assignedUsername) setStaffUsername(parsed.assignedUsername);
+          } catch { /* corrupted credential metadata is rejected by the login service */ }
         }
       } catch { /* identity and language prefill are best-effort */ }
     })();
@@ -207,6 +229,34 @@ export function AuthScreen({
       const owner = credentials();
       await signInOwnerWithPassword(owner, password);
       await finishAuthentication(owner);
+    } catch (e) { setError(errorText(e)); }
+    finally { setBusy(false); }
+  }
+
+  async function handleStaffSignIn(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const staff = await loginJoinedDesktopShop(staffUsername, staffPassword);
+      setStaffPassword("");
+      await onStaffAuthenticated(staff);
+    } catch (e) { setError(errorText(e)); }
+    finally { setBusy(false); }
+  }
+
+  async function handleJoinExistingShop(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const staff = await joinDesktopExistingShop({
+        ownerUsername: joinOwnerUsername,
+        ownerPhone: joinOwnerPhone,
+        invitationCode,
+        localPassword: joinPassword
+      });
+      setJoinPassword("");
+      setInvitationCode("");
+      await onStaffAuthenticated(staff);
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
   }
@@ -263,11 +313,18 @@ export function AuthScreen({
         </div>
         <button type="button" className="auth-back-home" onClick={onBack}><ArrowLeft size={14} />{t.backToHome}</button>
         <div className="auth-form-icon"><ShieldCheck size={23} /></div>
-        <span className="eyebrow muted">{t.formEyebrow}</span>
-        <h2>{t.formTitle}</h2>
-        <p className="muted">{t.formSubtitle}</p>
+        <div className="auth-mode-switch" role="group" aria-label="BeBoss sign-in type">
+          <button type="button" className={"btn-outline small " + (mode === "OWNER" ? "active" : "")} onClick={() => { setMode("OWNER"); setError(""); setNotice(""); }}>Business owner</button>
+          <button type="button" className={"btn-outline small " + (mode === "STAFF" ? "active" : "")} onClick={() => { setMode("STAFF"); setError(""); setNotice(""); }}>Staff sign in</button>
+          <button type="button" className={"btn-outline small " + (mode === "JOIN" ? "active" : "")} onClick={() => { setMode("JOIN"); setError(""); setNotice(""); }}>Join existing shop</button>
+        </div>
+        <span className="eyebrow muted">{mode === "OWNER" ? t.formEyebrow : mode === "STAFF" ? "BRANCH-ASSIGNED STAFF ACCESS" : "ONE-TIME SECURE INVITATION"}</span>
+        <h2>{mode === "OWNER" ? t.formTitle : mode === "STAFF" ? "Welcome back, team member" : "Join your BeBoss shop"}</h2>
+        <p className="muted">{mode === "OWNER" ? t.formSubtitle :
+          mode === "STAFF" ? "Sign in using the staff username assigned to this desktop and the local password created when this device joined the shop. Device identity, staff role and branch are revalidated by BeBoss Cloud." :
+          "Enter your shop owner's registered username and Rwanda phone, then redeem the single-use invitation created by the owner or your branch manager. The invitation binds this desktop to one staff identity and branch. Create a local desktop password; it is protected by the operating-system credential vault and PBKDF2."}</p>
 
-        <form onSubmit={handleSignIn} className="auth-form">
+        {mode === "OWNER" ? <form onSubmit={handleSignIn} className="auth-form">
           <label>{t.usernameLabel}
             <input value={username} onChange={(e) => setUsername(e.target.value)} minLength={2} maxLength={80} autoComplete="username" required placeholder={t.usernamePlaceholder} />
           </label>
@@ -277,16 +334,45 @@ export function AuthScreen({
           <label>{t.passwordLabel}
             <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" autoComplete="current-password" minLength={6} maxLength={128} required placeholder={t.passwordPlaceholder} />
           </label>
-
-          {error && <div className="inline-alert error"><AlertTriangle size={16} />{error}</div>}
-          {notice && <div className="inline-alert info"><ShieldCheck size={16} />{notice}</div>}
-
           <button className="btn-primary full" disabled={busy}>
             {busy ? <LoaderCircle className="spin" size={18} /> : <ShieldCheck size={18} />}
             {busy ? t.busy : t.signInBtn}
           </button>
-        </form>
-        <div className="auth-secure"><ShieldCheck size={15} /> {t.secureNote}</div>
+        </form> : mode === "STAFF" ? <form onSubmit={handleStaffSignIn} className="auth-form">
+          <label>Assigned staff username
+            <input value={staffUsername} onChange={(e) => setStaffUsername(e.target.value)} minLength={2} maxLength={80} autoComplete="username" required placeholder="your.staff.username" />
+          </label>
+          <label>Local desktop password
+            <input value={staffPassword} onChange={(e) => setStaffPassword(e.target.value)} type="password" autoComplete="current-password" minLength={8} maxLength={128} required />
+          </label>
+          <button className="btn-primary full" disabled={busy}>
+            {busy ? <LoaderCircle className="spin" size={18} /> : <ShieldCheck size={18} />}
+            {busy ? "Verifying staff and device…" : "Sign in to assigned shop"}
+          </button>
+        </form> : <form onSubmit={handleJoinExistingShop} className="auth-form">
+          <label>Registered shop-owner username
+            <input value={joinOwnerUsername} onChange={(e) => setJoinOwnerUsername(e.target.value)} autoCapitalize="none" minLength={2} maxLength={80} required placeholder="shop.owner" />
+          </label>
+          <label>Registered shop phone
+            <input value={joinOwnerPhone} onChange={(e) => setJoinOwnerPhone(e.target.value)} type="tel" autoComplete="tel" required placeholder="+250 7XX XXX XXX" />
+          </label>
+          <label>One-time invitation code
+            <input value={invitationCode} onChange={(e) => setInvitationCode(e.target.value.toUpperCase())} autoCapitalize="characters" required maxLength={100} placeholder="BB-…" />
+          </label>
+          <label>Create local desktop password
+            <input value={joinPassword} onChange={(e) => setJoinPassword(e.target.value)} type="password" autoComplete="new-password" minLength={8} maxLength={128} required />
+          </label>
+          <button className="btn-primary full" disabled={busy}>
+            {busy ? <LoaderCircle className="spin" size={18} /> : <ShieldCheck size={18} />}
+            {busy ? "Validating invitation and registering device…" : "Join Existing Shop"}
+          </button>
+        </form>}
+
+        {error && <div className="inline-alert error"><AlertTriangle size={16} />{error}</div>}
+        {notice && <div className="inline-alert info"><ShieldCheck size={16} />{notice}</div>}
+        <div className="auth-secure"><ShieldCheck size={15} /> {mode === "OWNER" ? t.secureNote :
+          mode === "STAFF" ? "Staff PIN/password hashes are never uploaded. This desktop uses its own local password plus a revocable device token, and every cloud read/write is checked against the assigned role and branch." :
+          "Invitation codes are single-use and expire. The server binds this device to the staff account, branch and role before storing a revocable device credential."}</div>
       </div>
     </div>
   </div>;
