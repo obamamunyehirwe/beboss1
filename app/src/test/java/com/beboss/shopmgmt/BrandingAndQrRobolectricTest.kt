@@ -106,9 +106,29 @@ class BrandingAndQrRobolectricTest {
         assertEquals(seal, parsed.seal)
         assertEquals(25000.0, parsed.totalAmount ?: 0.0, 0.01)
 
+        val fractionalSale = sale.copy(totalAmount = 25000.75)
+        val fractionalPayload = QrCodeGenerator.buildReceiptQrPayload(
+            fractionalSale,
+            profile,
+            ReceiptGenerator.computeOfflineReceiptSeal(fractionalSale, profile)
+        )
+        val fractionalParsed = QrCodeGenerator.parseReceiptQrPayload(fractionalPayload)
+        assertNotNull(fractionalParsed)
+        assertEquals(25000.75, fractionalParsed!!.totalAmount ?: 0.0, 0.001)
+
         val qrBitmap = QrCodeGenerator.generateQrBitmap(payload, sizePx = 256)
         assertEquals(256, qrBitmap.width)
         assertEquals(256, qrBitmap.height)
+    }
+
+    @Test
+    fun `qr generation rejects empty payload instead of returning a fake blank image`() {
+        try {
+            QrCodeGenerator.generateQrBitmap("   ", sizePx = 256)
+            throw AssertionError("Expected an empty QR payload to be rejected.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message?.contains("cannot be blank") == true)
+        }
     }
 
     @Test

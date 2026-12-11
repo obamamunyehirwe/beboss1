@@ -25,7 +25,7 @@ object QrCodeGenerator {
         fgColor: Int = Color.parseColor("#0F172A"),
         bgColor: Int = Color.WHITE
     ): Bitmap {
-        val safeContent = content.ifBlank { "BEBOSS-POS" }
+        require(content.isNotBlank()) { "Receipt QR content cannot be blank." }
         val targetSize = sizePx.coerceIn(128, 1024)
         return try {
             val hints = mapOf(
@@ -52,10 +52,11 @@ object QrCodeGenerator {
             Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
                 setPixels(pixels, 0, width, 0, 0, width, height)
             }
-        } catch (_: Throwable) {
-            Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888).apply {
-                eraseColor(bgColor)
-            }
+        } catch (error: Exception) {
+            throw IllegalStateException(
+                "BeBoss could not generate a scannable receipt QR code. Check the payload size and content.",
+                error
+            )
         }
     }
 
@@ -71,7 +72,8 @@ object QrCodeGenerator {
     ): String {
         val safeShop = profile.shopName.replace("|", " ").trim().take(28)
         val totalCents = MoneyUtils.toCents(sale.totalAmount)
-        return "BEBOSS|RCPT|${sale.receiptNumber}|$seal|${sale.totalAmount.toLong()}|${profile.currencySymbol}|${sale.saleDate}|$safeShop|$totalCents"
+        val preciseAmount = MoneyUtils.centsToDouble(totalCents)
+        return "BEBOSS|RCPT|${sale.receiptNumber}|$seal|$preciseAmount|${profile.currencySymbol}|${sale.saleDate}|$safeShop|$totalCents"
     }
 
     fun parseReceiptQrPayload(raw: String): ParsedReceiptQr? {
@@ -83,7 +85,8 @@ object QrCodeGenerator {
             if (parts.size >= 4) {
                 val receiptNo = parts[2].trim()
                 val seal = parts[3].trim()
-                val amount = parts.getOrNull(4)?.toDoubleOrNull()
+                val amountFromCents = parts.getOrNull(8)?.toLongOrNull()?.let(MoneyUtils::centsToDouble)
+                val amount = amountFromCents ?: parts.getOrNull(4)?.toDoubleOrNull()
                 if (receiptNo.isNotBlank() && seal.isNotBlank()) {
                     return ParsedReceiptQr(receiptNo, seal, amount)
                 }
