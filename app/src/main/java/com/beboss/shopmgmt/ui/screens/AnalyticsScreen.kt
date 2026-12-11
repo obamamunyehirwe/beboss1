@@ -111,6 +111,15 @@ fun AnalyticsScreen(
         sales.filter { it.saleDate >= reportPeriodStart && it.saleDate <= reportPeriodEnd },
         branchIdFilter
     )
+    val reportBranchMetrics = branchPerformanceMetrics.filter {
+        AnalyticsEngine.matchesBranch(it.branchId, branchIdFilter)
+    }
+    val reportStaffMetrics = staffPerformanceMetrics.filter {
+        AnalyticsEngine.matchesBranch(it.branchId, branchIdFilter)
+    }
+    val reportReorderSuggestions = reorderSuggestions.filter {
+        AnalyticsEngine.matchesBranch(it.branchId, branchIdFilter)
+    }
     val periods = listOf(
         AnalyticsPeriod.TODAY,
         AnalyticsPeriod.THIS_WEEK,
@@ -151,7 +160,7 @@ fun AnalyticsScreen(
                     if (canExport) {
                         ReportExportActionsCard(
                             context, selectedPeriod, summary, topProducts, categoryShares, shopProfile, language,
-                            reportSales, branchIdFilter, branchPerformanceMetrics, staffPerformanceMetrics, customerAgingSummary, reorderSuggestions,
+                            reportSales, branchIdFilter, reportBranchMetrics, reportStaffMetrics, customerAgingSummary, reportReorderSuggestions,
                             canViewProfit
                         )
                     }
@@ -197,7 +206,7 @@ fun AnalyticsScreen(
                 if (canExport) {
                     item { ReportExportActionsCard(
                             context, selectedPeriod, summary, topProducts, categoryShares, shopProfile, language,
-                            reportSales, branchIdFilter, branchPerformanceMetrics, staffPerformanceMetrics, customerAgingSummary, reorderSuggestions,
+                            reportSales, branchIdFilter, reportBranchMetrics, reportStaffMetrics, customerAgingSummary, reportReorderSuggestions,
                             canViewProfit
                         ) }
                 }
