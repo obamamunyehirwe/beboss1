@@ -16,6 +16,8 @@ import com.beboss.shopmgmt.data.model.ReorderSuggestion
 import com.beboss.shopmgmt.data.model.Sale
 import com.beboss.shopmgmt.data.model.SaleItem
 import com.beboss.shopmgmt.data.model.StaffPerformanceMetric
+import com.beboss.shopmgmt.data.model.User
+import com.beboss.shopmgmt.data.model.UserRole
 import com.beboss.shopmgmt.data.model.TopProductReport
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -234,7 +236,8 @@ class AnalyticsEngine(
             sales: List<Sale>,
             period: AnalyticsPeriod,
             branchIdFilter: String = "ALL",
-            branches: List<Branch> = emptyList()
+            branches: List<Branch> = emptyList(),
+            workers: List<User> = emptyList()
         ): List<StaffPerformanceMetric> {
             val (startTime, _) = period.getRange()
             val scoped = filterSalesByBranch(sales, branchIdFilter).filter { it.saleDate >= startTime }
@@ -261,8 +264,29 @@ class AnalyticsEngine(
                         branchName = branchNames[branchId] ?: if (branchId == "main_branch") "Main branch" else "Branch"
                     )
                 }
-            val peersByBranch = aggregates.groupBy { it.branchId }
-            return aggregates.map { staff ->
+            val seeded = aggregates.toMutableList()
+            workers.filter { it.isActive && it.role != UserRole.OWNER }.forEach { worker ->
+                val assignedBranchId = worker.assignedBranchId.ifBlank { "unassigned" }
+                if (branchIdFilter != "ALL" && assignedBranchId != branchIdFilter) return@forEach
+                if (seeded.none { it.branchId == assignedBranchId && it.cashierId == worker.id }) {
+                    seeded.add(
+                        StaffPerformanceMetric(
+                            cashierId = worker.id,
+                            cashierName = worker.name.ifBlank { worker.username },
+                            salesCount = 0,
+                            revenue = 0.0,
+                            profit = 0.0,
+                            avgOrderValue = 0.0,
+                            totalDiscountsGiven = 0.0,
+                            branchId = assignedBranchId,
+                            branchName = branchNames[assignedBranchId]
+                                ?: worker.assignedBranchName.ifBlank { "Unassigned / all branches" }
+                        )
+                    )
+                }
+            }
+            val peersByBranch = seeded.groupBy { it.branchId }
+            return seeded.map { staff ->
                 val peers = peersByBranch[staff.branchId].orEmpty()
                 val maxSales = peers.maxOfOrNull { it.salesCount }?.coerceAtLeast(1) ?: 1
                 val maxOrderValue = peers.maxOfOrNull { it.avgOrderValue }?.coerceAtLeast(1.0) ?: 1.0
@@ -270,7 +294,7 @@ class AnalyticsEngine(
                 val orderScore = staff.avgOrderValue / maxOrderValue * 100.0
                 val marginPercent = if (staff.revenue > 0.0) staff.profit / staff.revenue * 100.0 else 0.0
                 val marginScore = (marginPercent / 30.0 * 100.0).coerceIn(0.0, 100.0)
-                staff.copy(performanceScore = (0.4 * salesScore + 0.3 * orderScore + 0.3 * marginScore).roundToInt())
+                staff.copy(performanceScore = if (staff.salesCount > 0) (0.4 * salesScore + 0.3 * orderScore + 0.3 * marginScore).roundToInt() else 0)
             }.sortedByDescending { it.revenue }
         }
 

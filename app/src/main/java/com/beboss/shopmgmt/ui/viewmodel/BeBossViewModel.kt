@@ -473,8 +473,8 @@ class BeBossViewModel(application: Application) : AndroidViewModel(application) 
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val staffPerformanceMetrics: StateFlow<List<StaffPerformanceMetric>> =
-        combine(branches, scopedSales, _selectedAnalyticsPeriod) { branchList, sales, period ->
-            AnalyticsEngine.computeStaffPerformance(sales, period, branches = branchList)
+        combine(allUsers, branches, scopedSales, _selectedAnalyticsPeriod) { workers, branchList, sales, period ->
+            AnalyticsEngine.computeStaffPerformance(sales, period, branches = branchList, workers = workers)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val customerAgingSummary: StateFlow<CustomerAgingSummary> =

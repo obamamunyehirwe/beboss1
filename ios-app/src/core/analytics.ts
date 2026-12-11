@@ -1,4 +1,4 @@
-import { Branch, Customer, Product, Sale } from './types';
+import { Branch, Customer, Product, Sale, Staff } from './types';
 
 export type BranchPerformanceMetric = {
   branchId: string; branchName: string; branchCode: string; operationalStatus: string;
@@ -70,7 +70,8 @@ export function computeBranchPerformance(
 }
 
 export function computeStaffPerformance(
-  sales: Sale[], period: AnalyticsPeriod, branchId = 'ALL', nowMs = Date.now(), branches: Branch[] = []
+  sales: Sale[], period: AnalyticsPeriod, branchId = 'ALL', nowMs = Date.now(),
+  branches: Branch[] = [], workers: Staff[] = []
 ): StaffPerformanceMetric[] {
   const start = periodStart(period, nowMs);
   const groups = new Map<string, Sale[]>();
@@ -82,13 +83,23 @@ export function computeStaffPerformance(
       const key = saleBranchId + '\u001f' + id + '\u001f' + name;
       groups.set(key, [...(groups.get(key) || []), sale]);
     });
+  for (const worker of workers) {
+    if (!worker.isActive || worker.role === 'OWNER') continue;
+    const workerBranchId = worker.branchId || 'unassigned';
+    if (branchId !== 'ALL' && branchId && workerBranchId !== branchId) continue;
+    const workerName = worker.name.trim() || worker.username.trim() || 'Staff member';
+    const key = workerBranchId + '\u001f' + worker.id + '\u001f' + workerName;
+    if (!groups.has(key)) groups.set(key, []);
+  }
   const branchNames = new Map(branches.map(branch => [branch.id, branch.name]));
   const aggregates = Array.from(groups.entries()).map(([key, rows]) => {
     const [saleBranchId, cashierId, cashierName] = key.split('\u001f');
     const revenue = rows.reduce((sum, sale) => sum + sale.totalAmount, 0);
+    const rosterWorker = workers.find(worker => worker.id === cashierId);
     return {
       cashierId, cashierName, branchId: saleBranchId,
-      branchName: branchNames.get(saleBranchId) || (saleBranchId === 'main_branch' ? 'Main branch' : 'Branch'),
+      branchName: branchNames.get(saleBranchId) || (saleBranchId === 'main_branch' ? 'Main branch' :
+        saleBranchId === 'unassigned' ? 'Unassigned / all branches' : rosterWorker?.branchName || 'Branch'),
       salesCount: rows.length, revenue,
       profit: rows.reduce((sum, sale) => sum + sale.totalProfit, 0),
       averageOrderValue: revenue / Math.max(1, rows.length),
@@ -107,7 +118,8 @@ export function computeStaffPerformance(
     const orderScore = row.averageOrderValue / maxAverageOrder * 100;
     const marginPercent = row.revenue > 0 ? row.profit / row.revenue * 100 : 0;
     const marginScore = Math.min(100, Math.max(0, marginPercent / 30 * 100));
-    return { ...row, performanceScore: Math.round(0.4 * salesScore + 0.3 * orderScore + 0.3 * marginScore) };
+    return { ...row, performanceScore: row.salesCount > 0
+      ? Math.round(0.4 * salesScore + 0.3 * orderScore + 0.3 * marginScore) : 0 };
   }).sort((a, b) => b.revenue - a.revenue);
 }
 

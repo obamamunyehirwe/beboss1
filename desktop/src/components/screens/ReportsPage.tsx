@@ -243,6 +243,19 @@ export function ReportsPage({ snapshot }: { snapshot: Snapshot | null }) {
     current.count += 1;
     staff.set(key, current);
   }
+  for (const user of rows(snapshot?.users)) {
+    if (user.isActive === false || s(user.role).toUpperCase() === "OWNER") continue;
+    const cashierId = s(user.id) || s(user.username);
+    const cashierName = s(user.name) || s(user.fullName) || s(user.username) || "Staff member";
+    if (!cashierId) continue;
+    const assignedBranchId = s(user.assignedBranchId);
+    const branchId = assignedBranchId || "unassigned";
+    if (branchFilter !== "ALL" && branchId !== branchFilter) continue;
+    const key = branchId + "\\u001f" + cashierId;
+    if (!staff.has(key)) staff.set(key, {
+      branchId, cashierId, cashierName, revenue: 0, profit: 0, discounts: 0, count: 0
+    });
+  }
   const staffRows = [...staff.values()];
   const staffByBranch = new Map<string, typeof staffRows>();
   for (const row of staffRows) staffByBranch.set(row.branchId, [...(staffByBranch.get(row.branchId) ?? []), row]);
@@ -257,8 +270,10 @@ export function ReportsPage({ snapshot }: { snapshot: Snapshot | null }) {
     const performanceScore = Math.round(0.4 * salesScore + 0.3 * orderScore + 0.3 * marginScore);
     const branch = allBranches.find((item) => s(item.id) === row.branchId);
     const mainBranch = allBranches.find((item) => item.isMainBranch === true);
-    return { ...row, branchName: s(branch?.name) || (row.branchId === "main_branch" ? s(mainBranch?.name) || "Main branch" : "Branch"),
-      averageOrder: row.revenue / Math.max(1, row.count), marginPercent, performanceScore };
+    const rosterUser = rows(snapshot?.users).find((user) => (s(user.id) || s(user.username)) === row.cashierId);
+    return { ...row, branchName: s(branch?.name) || s(rosterUser?.assignedBranchName) ||
+      (row.branchId === "main_branch" ? s(mainBranch?.name) || "Main branch" : row.branchId === "unassigned" ? "Unassigned / all branches" : "Branch"),
+      averageOrder: row.revenue / Math.max(1, row.count), marginPercent, performanceScore: row.count > 0 ? performanceScore : 0 };
   }).sort((a, b) => b.revenue - a.revenue);
 
   const productById = new Map(products.map((product) => [s(product.id), product]));

@@ -1812,7 +1812,7 @@ function AppRoot(): React.JSX.Element {
       analyticsPeriod,
       now.getTime()
     ).filter(item => effectiveBranch === 'ALL' || item.branchId === effectiveBranch);
-    const staffPerformance = computeStaffPerformance(filteredSales, analyticsPeriod, effectiveBranch, now.getTime(), snapshot?.branches || []);
+    const staffPerformance = computeStaffPerformance(filteredSales, analyticsPeriod, effectiveBranch, now.getTime(), snapshot?.branches || [], snapshot?.staff || []);
     const categoryBreakdown = computeCategorySalesBreakdown(filteredSales);
     const customerAging = computeCustomerAging(snapshot?.customers || [], snapshot?.sales || [], now.getTime());
     const reorderSuggestions = buildReorderSuggestions(filteredProducts, snapshot?.sales || [], {
