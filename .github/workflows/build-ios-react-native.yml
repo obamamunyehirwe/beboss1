@@ -56,9 +56,9 @@ jobs:
         working-directory: ios-app
         run: cp .env.example .env
 
-      - name: Install React Native dependencies
+      - name: Install React Native dependencies from the lockfile
         working-directory: ios-app
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Type-check the application
         working-directory: ios-app
