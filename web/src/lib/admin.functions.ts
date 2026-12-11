@@ -25,27 +25,6 @@ async function requirePermission(context: Ctx, permission: string) {
 
 
 
-async function audit(context: Ctx, email: string, action: string, target: string, details: string) {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { error } = await supabaseAdmin.from("admin_audit_logs").insert({
-    id: crypto.randomUUID(),
-    admin_email: email,
-    action,
-    target_id: target,
-    details,
-    created_at: Date.now(),
-  });
-  if (error) {
-    console.error("[BeBoss audit] The business mutation may already be committed, but its audit event was not saved.", {
-      action,
-      error: error.message,
-    });
-    throw new Error(
-      `The ${action} action may already have been saved, but its audit record could not be persisted. Refresh the affected record before retrying to avoid duplicate or conflicting changes.`,
-    );
-  }
-}
-
 /**
  * Post-mutation audit write for sensitive administrative actions that have not
  * yet been moved to transactional database RPCs. This request runs after the
@@ -1051,10 +1030,10 @@ export const saveAppConfig = createServerFn({ method: "POST" })
   .validator((d: z.infer<typeof configSchema>) => configSchema.parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requireAdmin(ctx);
+    await requireAdmin(ctx);
     const { error } = await ctx.supabase.from("app_config").upsert({ id: "global", ...data, per_device_fee_rwf: 2_000, min_app_version: data.min_app_version || "2.3.0", updated_at: Date.now() });
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, "SAVE_APP_CONFIG", "global", `MTN ${data.mtn_momo_code || data.mtn_momo_phone} • Airtel ${data.airtel_money_phone} • device 2000 FRw/month • APK ${data.apk_version}`);
+    // The database trigger records this mutation atomically with the config row.
     return { ok: true };
   });
 
@@ -1270,10 +1249,16 @@ export const updateContactMessage = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requirePermission(ctx, "inbox.manage");
-    const { error } = await ctx.supabase.from("contact_messages").update({ status: data.status, admin_reply_note: data.note, updated_at: new Date().toISOString() }).eq("id", data.id);
+    await requirePermission(ctx, "inbox.manage");
+    const { data: updated, error } = await ctx.supabase
+      .from("contact_messages")
+      .update({ status: data.status, admin_reply_note: data.note, updated_at: new Date().toISOString() })
+      .eq("id", data.id)
+      .select("id")
+      .maybeSingle();
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, "UPDATE_INBOX", data.id, data.status);
+    if (!updated) throw new Error("Inbox message not found or access denied.");
+    // The database trigger writes a PII-safe audit event in this transaction.
     return { ok: true };
   });
 
@@ -1282,13 +1267,16 @@ export const deleteContactMessage = createServerFn({ method: "POST" })
   .validator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
-    const admin = await requirePermission(ctx, "inbox.manage");
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: message, error: readError } = await supabaseAdmin.from("contact_messages").select("name,email,status").eq("id", data.id).maybeSingle();
-    if (readError || !message) throw new Error(readError?.message ?? "Inbox message not found.");
-    const { error } = await supabaseAdmin.from("contact_messages").delete().eq("id", data.id);
+    await requirePermission(ctx, "inbox.manage");
+    const { data: deleted, error } = await ctx.supabase
+      .from("contact_messages")
+      .delete()
+      .eq("id", data.id)
+      .select("id")
+      .maybeSingle();
     if (error) throw new Error(error.message);
-    await audit(ctx, admin.email, "DELETE_INBOX_MESSAGE", data.id, String(message.status ?? "unknown"));
+    if (!deleted) throw new Error("Inbox message not found or access denied.");
+    // Use the caller-scoped client so the atomic trigger records the real actor.
     return { ok: true };
   });
 

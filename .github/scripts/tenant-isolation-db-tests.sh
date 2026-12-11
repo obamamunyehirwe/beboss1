@@ -117,6 +117,8 @@ psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/admin_team_atomicity.sql
 psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/admin_release_audit_atomicity.sql
 echo "Running transactional shop, payment, device, snapshot and owner audit regression tests."
 psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/sensitive_admin_audit_atomicity.sql
+echo "Running atomic Master Admin configuration and inbox audit regression tests."
+psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/admin_config_inbox_audit_atomicity.sql
 echo "Running owner OTP destination-throttle regression tests."
 psql -X -v ON_ERROR_STOP=1 -f web/supabase/tests/owner_otp_phone_throttle.sql
 echo "Running normalized owner Auth phone lookup regression tests."
