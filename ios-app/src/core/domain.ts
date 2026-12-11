@@ -151,8 +151,11 @@ export function compareHlcVersions(
 }
 export function makeId(): string { return bytesToHex(QuickCrypto.randomBytes(16)); }
 export function isSubscriptionActive(profile: { subscriptionStatus: string; subscriptionExpiresAt: number }, trustedNow = Date.now()): boolean {
-  if (profile.subscriptionStatus === 'SUSPENDED' || profile.subscriptionStatus === 'EXPIRED') return false;
-  return trustedNow < profile.subscriptionExpiresAt;
+  const status = String(profile.subscriptionStatus || '').trim().toUpperCase();
+  const expiry = Number(profile.subscriptionExpiresAt);
+  return (status === 'TRIAL' || status === 'ACTIVE') &&
+    Number.isFinite(expiry) && expiry > 0 &&
+    Number.isFinite(trustedNow) && expiry > trustedNow;
 }
 
 
