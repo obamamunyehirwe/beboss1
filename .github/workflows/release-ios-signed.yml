@@ -222,6 +222,8 @@ jobs:
 
       - name: Clean signing material
         if: always()
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
         shell: bash
         run: |
           KEYCHAIN_PATH="$RUNNER_TEMP/beboss-signing.keychain-db"
