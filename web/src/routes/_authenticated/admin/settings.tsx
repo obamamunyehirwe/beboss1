@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { LoadingBlock, PageHeader, useAdminAction } from "@/components/admin/ui";
 import { useAdminCtx } from "@/hooks/use-admin-ctx";
@@ -33,6 +34,10 @@ type Cfg = {
   apk_version: string;
   min_app_version: string;
   support_email: string;
+  ios_app_version: string;
+  ios_app_build: string;
+  ios_app_store_url: string;
+  ios_release_notes: string;
 };
 
 function SettingsPage() {
@@ -102,6 +107,24 @@ function SettingsPage() {
             <F label="Latest app version" v={cfg.apk_version} on={(v) => set("apk_version", v)} />
             <F label="Minimum required version" v={cfg.min_app_version} on={(v) => set("min_app_version", v)} hint="Older app versions can be blocked from cloud access when a critical update is required." />
             <F label="APK download link" v={cfg.apk_download_url} on={(v) => set("apk_download_url", v)} hint="Set automatically when you publish a release" />
+          </div>
+          <div className="mt-4 space-y-3 rounded-xl border border-border p-3">
+            <div>
+              <h3 className="text-sm font-semibold">iPhone / iOS App Store release</h3>
+              <p className="mt-1 text-xs text-muted-foreground">First submit and publish the signed iOS binary through App Store Connect. Then enter the exact public App Store version and listing URL here. BeBoss displays an update only after Apple exposes that same version to customers; this setting never installs an IPA directly.</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <F label="Published iOS version" v={cfg.ios_app_version} on={(v) => set("ios_app_version", v)} hint="Must match the version currently visible in the App Store, e.g. 1.1.0." />
+              <F label="iOS build number" v={cfg.ios_app_build} on={(v) => set("ios_app_build", v)} inputMode="numeric" hint="CFBundleVersion from the published build." />
+              <div className="sm:col-span-2">
+                <F label="Official iOS App Store URL" v={cfg.ios_app_store_url} on={(v) => set("ios_app_store_url", v)} hint="HTTPS URL on apps.apple.com for the BeBoss iPhone app." />
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label>iOS release notes</Label>
+                <Textarea rows={3} maxLength={3000} value={cfg.ios_release_notes} onChange={(e) => set("ios_release_notes", e.target.value)} placeholder="Describe the published iPhone improvements." />
+                <p className="text-xs text-muted-foreground">{cfg.ios_release_notes.length}/3000 characters. These notes are displayed with the matching App Store update.</p>
+              </div>
+            </div>
           </div>
           <div className="rounded-2xl border border-border bg-muted/40 p-4">
             <div className="flex flex-wrap items-end justify-between gap-3">
