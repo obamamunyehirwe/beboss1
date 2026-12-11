@@ -30,8 +30,8 @@ This document defines the supported update contract for Android, iPhone and BeBo
 ### Windows, macOS and Linux desktop
 
 1. Admin publishes a signed platform installer in **Admin → App Releases → Desktop releases**.
-2. BeBoss checks the server-side public release endpoint and validates platform, monotonically newer semantic version, installer name, size, SHA-256 and trusted same-origin download endpoint.
-3. The app opens the verified BeBoss installer download. The user runs the installer over the existing installation. Windows uses the current-user NSIS in-place upgrade; macOS uses the signed/notarized app bundle; Linux replaces the distributed AppImage.
+2. BeBoss checks the server-side public release endpoint and validates the platform, newer semantic version, installer filename, size metadata, SHA-256 format and trusted same-origin HTTPS download URL. The current desktop client does not independently re-hash the downloaded installer bytes, so do not describe the download as client-side checksum-verified.
+3. The app opens the BeBoss installer download from the trusted release endpoint. The user runs the installer over the existing installation. Windows uses the current-user NSIS in-place upgrade; macOS uses the signed/notarized app bundle; Linux replaces the distributed AppImage.
 4. The present desktop flow is a **user-approved installer update**, not a silent Tauri binary updater. Do not describe it as an automatic background install. Tauri's native updater must remain disabled until a separate updater keypair, signed updater artifacts and release endpoint are provisioned.
 
 ## Data-preservation invariants
