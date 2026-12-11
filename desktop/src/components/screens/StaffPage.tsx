@@ -1,6 +1,6 @@
 import type React from "react";
 import { useMemo, useState } from "react";
-import { Check, Search, ShieldCheck, Users, UserCheck, UserX, SlidersHorizontal, RefreshCw, LockKeyhole, Info } from "lucide-react";
+import { Check, Search, ShieldCheck, Users, UserCheck, UserX, SlidersHorizontal, RefreshCw, LockKeyhole, Info, Copy, UserPlus, KeyRound } from "lucide-react";
 import { downloadCsv, errorText, rows, s } from "../../lib/format";
 import type { CloudState, Row, Snapshot } from "../../lib/types";
 import { Empty, Modal, PageHeading, StatCard, StatusPill } from "../ui";
@@ -50,8 +50,10 @@ function defaultsForRole(role: string): StaffPermissions {
   };
 }
 
-export function StaffPage({ cloud, snapshot, onSaveStaff, offline }: {
-  cloud: CloudState; snapshot: Snapshot | null; onSaveStaff: (value: StaffUpdate) => Promise<void>; offline: boolean
+export function StaffPage({ cloud, snapshot, onSaveStaff, offline, canInviteBranchCashier = false, managerBranchName = "", onCreateStaffInvite }: {
+  cloud: CloudState; snapshot: Snapshot | null; onSaveStaff: (value: StaffUpdate) => Promise<void>; offline: boolean;
+  canInviteBranchCashier?: boolean; managerBranchName?: string;
+  onCreateStaffInvite?: (value: { fullName: string; username: string; phone: string; deviceName?: string }) => Promise<Row>;
 }) {
   const [editing, setEditing] = useState<Row | null>(null);
   const [role, setRole] = useState<"MANAGER" | "CASHIER">("CASHIER");
@@ -71,6 +73,13 @@ export function StaffPage({ cloud, snapshot, onSaveStaff, offline }: {
   const [bulkSaving, setBulkSaving] = useState(false);
   const [bulkProgress, setBulkProgress] = useState("");
   const [bulkError, setBulkError] = useState("");
+  const [newStaffName, setNewStaffName] = useState("");
+  const [newStaffUsername, setNewStaffUsername] = useState("");
+  const [newStaffPhone, setNewStaffPhone] = useState("");
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteError, setInviteError] = useState("");
+  const [inviteResult, setInviteResult] = useState<Row | null>(null);
+  const [copyState, setCopyState] = useState("");
 
   const staff = rows(cloud.staff);
   const branches = rows(cloud.branches).filter((b) => b.is_active);
@@ -208,7 +217,53 @@ export function StaffPage({ cloud, snapshot, onSaveStaff, offline }: {
 
   return <div className="page-stack">
     <PageHeading eyebrow="PEOPLE · IDENTITY · GOVERNANCE" title="Staff & access control"
-      description="Manage staff roles, assigned branches, operating status and the same granular permissions synchronized by the Android app." />
+      description={canInviteBranchCashier
+        ? "Create Cashier identities for your assigned branch and issue secure one-time invitations. Business-owner and cross-branch controls stay locked."
+        : "Manage staff roles, assigned branches, operating status and the same granular permissions synchronized by the Android app."} />
+    {canInviteBranchCashier && <section className="panel staff-invite-panel">
+      <div className="staff-directory-toolbar">
+        <div><span className="eyebrow muted">BRANCH STAFF ENROLMENT</span><h3>Add a Cashier to {managerBranchName || "your branch"}</h3>
+          <p>The cloud creates a Cashier account and an unpaired device slot. The staff member redeems the one-time code on desktop, Android or iOS and chooses a local sign-in password.</p>
+        </div>
+      </div>
+      <form className="staff-basic-grid" onSubmit={(event) => {
+        event.preventDefault();
+        if (!onCreateStaffInvite) return;
+        setInviteBusy(true); setInviteError(""); setCopyState(""); setInviteResult(null);
+        void onCreateStaffInvite({
+          fullName: newStaffName, username: newStaffUsername, phone: newStaffPhone,
+          deviceName: newStaffName.trim() + " · BeBoss staff device"
+        }).then((result) => {
+          setInviteResult(result);
+          setNewStaffName(""); setNewStaffUsername(""); setNewStaffPhone("");
+        }).catch((error) => setInviteError(errorText(error))).finally(() => setInviteBusy(false));
+      }}>
+        <label>Staff full name<input value={newStaffName} onChange={(event) => setNewStaffName(event.target.value)} required maxLength={160} placeholder="Full name" /></label>
+        <label>Unique staff username<input value={newStaffUsername} onChange={(event) => setNewStaffUsername(event.target.value.toLowerCase())} required minLength={2} maxLength={80} pattern="[a-z0-9._-]{2,80}" placeholder="staff.username" /></label>
+        <label>Phone number (optional)<input value={newStaffPhone} onChange={(event) => setNewStaffPhone(event.target.value)} maxLength={40} placeholder="+250 7XX XXX XXX" /></label>
+        <div className="staff-invite-submit">
+          <span className="staff-credential-note"><LockKeyhole size={14} /> CASHIER only · assigned to {managerBranchName || "this branch"}</span>
+          <button type="submit" className="btn-primary" disabled={offline || inviteBusy || !onCreateStaffInvite}>
+            {inviteBusy ? <RefreshCw size={15} className="spin" /> : <UserPlus size={15} />}
+            {inviteBusy ? "Creating staff and invite…" : "Create Cashier & issue invitation"}
+          </button>
+        </div>
+      </form>
+      {inviteError && <div className="inline-alert error">{inviteError}</div>}
+      {inviteResult && <div className="staff-invite-result">
+        <div><span className="eyebrow muted">ONE-TIME JOIN EXISTING SHOP CODE</span><strong>{s(inviteResult.invitation?.joinCode)}</strong>
+          <small>{s(inviteResult.staff?.fullName)} · @{s(inviteResult.staff?.username)} · {s(inviteResult.staff?.branchName)}</small>
+          <small>Expires {inviteResult.invitation?.expiresAt ? new Date(Number(inviteResult.invitation.expiresAt)).toLocaleString() : "in 60 minutes"} · single-use · tied to one device</small>
+        </div>
+        <button type="button" className="btn-outline small" onClick={() => {
+          const code = s(inviteResult.invitation?.joinCode);
+          if (!code) return;
+          void navigator.clipboard.writeText(code).then(() => setCopyState("Invitation copied")).catch(() => setCopyState("Copy failed; select the code manually."));
+        }}><Copy size={14} /> Copy code</button>
+        {copyState && <small>{copyState}</small>}
+        <p>Monthly additions: FRw 1,000 for the extra worker and FRw 1,000 for the additional device. The business owner retains shop-wide billing and device oversight.</p>
+      </div>}
+    </section>}
     <div className="staff-security-note"><ShieldCheck size={18} /><span><strong>Credential isolation is active.</strong> Staff PINs and password hashes remain on the registered Android owner terminal. Desktop edits only synchronized access policy and cannot read or export credentials.</span><LockKeyhole size={17} /></div>
     <div className="stat-grid four">
       <StatCard label="Enrolled staff" value={staff.length.toLocaleString()} sub="Cloud-registered staff identities" icon={Users} tone="blue" />
@@ -220,7 +275,7 @@ export function StaffPage({ cloud, snapshot, onSaveStaff, offline }: {
       <div className="staff-directory-toolbar">
         <div><span className="eyebrow muted">STAFF DIRECTORY</span><h3>Enrolled shop users</h3><p>Access changes are saved to the cloud staff registry and signed shared snapshot.</p></div>
         <div className="staff-directory-tools">
-          <button className="btn-outline small" type="button" onClick={exportStaffDirectory}><Users size={13} /> Export CSV</button>
+          {!canInviteBranchCashier && <button className="btn-outline small" type="button" onClick={exportStaffDirectory}><Users size={13} /> Export CSV</button>}
           <label className="staff-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name, username or branch" /></label>
           <select value={stateFilter} onChange={(event) => setStateFilter(event.target.value as typeof stateFilter)} aria-label="Filter staff by state">
             <option value="ALL">All states</option><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option>
@@ -230,7 +285,7 @@ export function StaffPage({ cloud, snapshot, onSaveStaff, offline }: {
           </select>
         </div>
       </div>
-      {selectedIds.length > 0 && <section className="staff-bulk-panel">
+      {!canInviteBranchCashier && selectedIds.length > 0 && <section className="staff-bulk-panel">
         <div className="staff-bulk-heading"><div><strong>{selectedStaff.length} selected staff accounts</strong><small>Bulk changes are submitted through the same owner-authorized cloud operation as individual edits.</small></div><button type="button" className="text-action" disabled={bulkSaving} onClick={() => setSelectedIds([])}>Clear selection</button></div>
         <div className="staff-bulk-controls">
           <label>Role<select value={bulkRole} disabled={bulkSaving} onChange={(event) => setBulkRole(event.target.value as typeof bulkRole)}><option value="KEEP">Keep current role</option><option value="MANAGER">Set Manager</option><option value="CASHIER">Set Cashier</option></select></label>
@@ -241,7 +296,7 @@ export function StaffPage({ cloud, snapshot, onSaveStaff, offline }: {
         {bulkProgress && <p className="staff-bulk-progress">{bulkProgress}</p>}
         {bulkError && <div className="inline-alert error">{bulkError}</div>}
       </section>}
-      <div className="staff-table-wrap"><table className="staff-table"><thead><tr><th><input type="checkbox" aria-label="Select all visible staff" checked={selectableFiltered.length > 0 && selectableFiltered.every((user) => selectedIds.includes(s(user.user_id)))} disabled={!selectableFiltered.length || offline || bulkSaving} onChange={(event) => toggleFilteredSelection(event.target.checked)} /></th><th>Staff member</th><th>Role</th><th>Branch</th><th>Permissions</th><th>Operating state</th><th></th></tr></thead><tbody>
+      <div className="staff-table-wrap"><table className="staff-table"><thead><tr>{!canInviteBranchCashier && <th><input type="checkbox" aria-label="Select all visible staff" checked={selectableFiltered.length > 0 && selectableFiltered.every((user) => selectedIds.includes(s(user.user_id)))} disabled={!selectableFiltered.length || offline || bulkSaving} onChange={(event) => toggleFilteredSelection(event.target.checked)} /></th>}<th>Staff member</th><th>Role</th><th>Branch</th><th>Permissions</th><th>Operating state</th><th></th></tr></thead><tbody>
         {filtered.map((user) => {
           const profile = rows(snapshot?.users).find((item) =>
             s(item.id) === s(user.user_id) ||
@@ -249,19 +304,19 @@ export function StaffPage({ cloud, snapshot, onSaveStaff, offline }: {
           );
           const permissionCount = profile ? PERMISSIONS.filter((item) => profile[item.key] === true).length : null;
           return <tr key={s(user.user_id)}>
-            <td><input type="checkbox" aria-label={"Select " + (s(user.full_name) || s(user.username))} checked={selectedIds.includes(s(user.user_id))} disabled={offline || bulkSaving || s(user.role).toUpperCase() === "OWNER"} onChange={(event) => toggleStaffSelection(s(user.user_id), event.target.checked)} /></td>
+            {!canInviteBranchCashier && <td><input type="checkbox" aria-label={"Select " + (s(user.full_name) || s(user.username))} checked={selectedIds.includes(s(user.user_id))} disabled={offline || bulkSaving || s(user.role).toUpperCase() === "OWNER"} onChange={(event) => toggleStaffSelection(s(user.user_id), event.target.checked)} /></td>}
             <td><div className="staff-person"><span>{s(user.full_name).slice(0,1).toUpperCase() || "•"}</span><strong>{s(user.full_name) || s(user.username)}</strong></div><small className="staff-username">@{s(user.username)}</small></td>
             <td><StatusPill value={s(user.role)} /></td>
             <td>{s(user.assigned_branch_name) || "All branches"}</td>
             <td>{permissionCount == null ? <span className="staff-permission-unavailable">Not synchronized</span> : <span className="staff-permission-count">{permissionCount} / 12 enabled</span>}</td>
             <td><StatusPill value={user.is_active === false ? "INACTIVE" : "ACTIVE"} /></td>
-            <td><button className="btn-outline small" disabled={offline || saving || s(user.role).toUpperCase() === "OWNER"} onClick={() => open(user)}>Manage access</button></td>
+            <td>{!canInviteBranchCashier && <button className="btn-outline small" disabled={offline || saving || s(user.role).toUpperCase() === "OWNER"} onClick={() => open(user)}>Manage access</button>}</td>
           </tr>;
         })}
       </tbody></table></div>
       {!filtered.length && <Empty title={staff.length ? "No staff match these filters" : "No staff synchronized"} description={staff.length ? "Adjust your search or filters to see other staff accounts." : "Enroll staff on the registered Android owner terminal, where secure PIN and password enrollment is completed. Their account and permissions then synchronize here."} icon={Users} />}
     </section>
-    {editing && <Modal title={"Manage " + (s(editing.full_name) || s(editing.username))} onClose={() => !saving && setEditing(null)}>
+    {!canInviteBranchCashier && editing && <Modal title={"Manage " + (s(editing.full_name) || s(editing.username))} onClose={() => !saving && setEditing(null)}>
       <form className="staff-access-form" onSubmit={(event) => void save(event)}>
         <div className="staff-edit-identity"><span className="staff-profile-avatar">{s(editing.full_name).slice(0,1).toUpperCase() || "•"}</span><div><strong>{s(editing.full_name) || s(editing.username)}</strong><small>@{s(editing.username)} · {s(editing.phone) || "No phone listed"}</small></div><StatusPill value={active ? "ACTIVE" : "INACTIVE"} /></div>
         <div className="staff-basic-grid">
